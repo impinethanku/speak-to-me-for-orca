@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Menus and settings follow Orca's language: English or Simplified Chinese. The status bar, spoken notes and shortcut labels follow it too.
+- Chinese replies are read with Chinese insertions for code, tables, IDs and websites; Chinese link labels that only say "open" or "view" are skipped.
+- SSML declares the voice's language, so Chinese voices are tagged `zh-CN`; Chinese sentences no longer get an extra English full stop.
+- Added `README.zh-CN.md`.
+
 ## 1.5.0
 
 - Server voices: read with any OpenAI-compatible TTS server, such as [audio.cpp](https://github.com/0xShug0/audio.cpp), openedai-speech, LocalAI or OpenAI itself. Open **Server voice** under the gear, enter the address and a model, a voice or both (and an API key if your server needs one), then try it with **Test the server voice**. Text read in a server voice goes to that server only, and a server voice never falls back to Microsoft.
@@ -22,6 +29,7 @@
 - On Linux and Mac, the settings file in the temp folder, which holds your server's API key, can be read only by you.
 - Security reports now go to GitHub's private form.
 - README: offline voices, server voices, several chats at once, and links to our other Orca plugins.
+
 
 ## 1.4.0
 

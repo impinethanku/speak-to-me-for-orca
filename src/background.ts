@@ -12,7 +12,8 @@ import { botFolder } from "./bots.ts";
 import { createPlayer, playOnce, PlayerError, type AudioFormat, type Player } from "./player.ts";
 import type { Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
-import { splitSentences } from "./text.ts";
+import { speechLangOf, splitSentences } from "./text.ts";
+import { localeOf, translate, type Locale } from "./i18n.ts";
 import { isOfflineVoice, mayFallBack, type ServerConfig } from "./voices.ts";
 
 export type Prefs = {
@@ -22,6 +23,8 @@ export type Prefs = {
   include: "answer" | "full";
   /** Read the agent's notes as it writes them, before the answer. On unless turned off. */
   notes?: boolean;
+  /** The panel's UI language, so the status bar and spoken notes match it. */
+  locale?: Locale;
   /** The TTS server the "api:" voices speak with, set in the panel. */
   apiTts?: ServerConfig;
   /** Advanced, off unless turned on: a question the agent waits on is read before older replies. */
@@ -243,7 +246,7 @@ export const waitingUp = () =>
 
 /** `ready` is false until the panel has been opened once: it holds the voice and the other settings. */
 /** `speaking` names the chat being read aloud now ("bot · chat title"), empty in silence. */
-export type State = { muted: boolean; ready: boolean; problem: string; speaking: string; sounding: boolean; waiting: string[]; waitingCount: number };
+export type State = { muted: boolean; ready: boolean; problem: string; speaking: string; sounding: boolean; waiting: string[]; waitingCount: number; locale: Locale };
 let onState: ((state: State) => void) | undefined;
 /** A reply this worker reads aloud now (not a spoken note), with its chat's name for the status bar. */
 let workerShown: { label: string; chat?: Chat } | undefined;
@@ -252,6 +255,8 @@ let sounding = false;
 /** The chat being read aloud now, for the status bar item that opens it. */
 let speakingChat: { id: string; bot: string } | undefined;
 export const readingChat = () => speakingChat;
+/** The panel's UI language, for messages the worker writes without a panel request. */
+export const currentLocale = (): Locale => localeOf(prefs?.locale);
 const showState = () =>
   onState?.({
     muted,
@@ -262,6 +267,7 @@ const showState = () =>
     // The panel and the status bar show what is next: up to three waiting items, and how many there are in all.
     waiting: queue.slice(0, 3).map((q) => chatLabel(q.chat) || q.chat.title),
     waitingCount: queue.length,
+    locale: localeOf(prefs?.locale),
   });
 /** The last waiting list the state carried: the worker is only told when it changes. */
 let waitingSig = "";
@@ -321,7 +327,10 @@ export async function setMuted(next: boolean, announce = false) {
   stopReading();
   showState();
   deps?.log(`Speak to Me: auto-read ${muted ? "off" : "on"}`);
-  if (announce) await say(muted ? "Speak to Me off." : "Speak to Me on.");
+  if (announce) {
+    const lang = speechLangOf(prefs?.voice ?? "");
+    await say(translate(lang === "zh" ? "zh-CN" : "en", muted ? "speech.autoReadOff" : "speech.autoReadOn"));
+  }
 }
 
 /** A spoken note whose speech takes longer than this is dropped: heard late, it would only confuse. */
@@ -678,7 +687,8 @@ async function tick() {
     // running, "From charly, three minutes ago" is what ties the voice back to the agent.
     const waited = Date.now() - next.since;
     const ago = prefs.sayWaited && waited >= 90_000 ? `, ${timeAgo(waited)}` : "";
-    const from = conversationId === chat.id || introduced.has(reply.id) ? "" : `From ${botName(chat)}${ago}. `;
+    const lang = speechLangOf(voiceOf(chat) ?? prefs.voice, reply.answer);
+    const from = conversationId === chat.id || introduced.has(reply.id) ? "" : ago ? translate(lang === "zh" ? "zh-CN" : "en", "speech.fromWaited", { bot: botName(chat), ago: ago.slice(2) }) : translate(lang === "zh" ? "zh-CN" : "en", "speech.from", { bot: botName(chat) });
     deps.log(`Speak to Me: reading ${note ? "a note from " : interrupt ? "a question from " : ""}${reply.id}`);
     // When its notes were already read, only the answer is left to read.
     const only = note ?? interrupt ?? ((notesQueued.get(reply.id) ?? 0) > 0 && (prefs.notes ?? true) ? reply.answer : undefined);
@@ -700,10 +710,12 @@ function shifted(value: string, delta: number, unit: string): string {
 
 /** "a minute ago", "three minutes ago", hours past sixty: for the spoken intro of a waiting reply. */
 function timeAgo(ms: number): string {
+  const lang = speechLangOf(prefs?.voice ?? "");
+  const t = (key: "time.minuteAgo" | "time.minutesAgo" | "time.hourAgo" | "time.hoursAgo", params?: Record<string, number>) => translate(lang === "zh" ? "zh-CN" : "en", key, params);
   const m = Math.round(ms / 60_000);
-  if (m < 60) return m <= 1 ? "a minute ago" : `${m} minutes ago`;
+  if (m < 60) return m <= 1 ? t("time.minuteAgo") : t("time.minutesAgo", { n: m });
   const h = Math.round(m / 60);
-  return h <= 1 ? "an hour ago" : `${h} hours ago`;
+  return h <= 1 ? t("time.hourAgo") : t("time.hoursAgo", { n: h });
 }
 
 /** The voice service failed before a word was heard: the reply waits and is tried again. False when it was tried enough. */
@@ -758,7 +770,9 @@ type ReadOptions = { from?: string; only?: string; tone?: "question" | "note"; s
 async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
   if (!deps || !prefs) return;
   const { from = "", only, source } = options;
-  const body = speakable(only ?? (prefs.include === "full" ? reply.full : reply.answer), prefs.rules);
+  const voice = options.voice ?? prefs.voice;
+  const raw = only ?? (prefs.include === "full" ? reply.full : reply.answer);
+  const body = speakable(raw, prefs.rules, true, speechLangOf(voice, raw));
   // Only links, or only lines that are left out: "From Iris." alone would say nothing.
   if (!/[\p{L}\p{N}]/u.test(body)) return;
   const introducedNow = !introduced.has(reply.id);
@@ -780,7 +794,6 @@ async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
   showSpeaking();
   const { signal } = controller;
   const { rate, pitch, volume, lang } = prefs;
-  const voice = options.voice ?? prefs.voice;
   const parts = pieces(from + body);
   // The language overrides the global voice's language; a bot's own voice keeps its own.
   // With "Questions higher, notes faster" on, questions rise a little in pitch and notes run a little

@@ -1,0 +1,19 @@
+/** The plugin's own UI strings. Orca's language packs translate Orca, not this panel. */
+import { en, type MessageKey } from "./locales/en.ts";
+import { zhCN } from "./locales/zh-CN.ts";
+
+export type { MessageKey };
+export type Locale = "en" | "zh-CN";
+export type Params = Record<string, string | number>;
+
+/** `zh`, `zh-CN`, `zh-Hans-CN` and `zh-SG` are Simplified Chinese; Traditional Chinese falls back to English for now. */
+export const localeOf = (tag?: string | null): Locale => {
+  const value = (tag ?? "").toLowerCase();
+  return /^zh(?:-(?:hans|cn|sg)(?:-.*)?)?$/.test(value) ? "zh-CN" : "en";
+};
+
+export const translate = (locale: Locale, key: MessageKey, params?: Params): string => {
+  const text = (locale === "zh-CN" ? zhCN : en)[key] ?? en[key];
+  if (!params) return text;
+  return text.replace(/\{(\w+)\}/g, (all, name: string) => (Object.hasOwn(params, name) ? String(params[name]) : all));
+};

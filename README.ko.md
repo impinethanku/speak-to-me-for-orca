@@ -1,6 +1,6 @@
 # Speak to Me for Orca
 
-[English](README.md)
+[English](README.md) · [简体中文](README.zh-CN.md)
 
 <p align="center"><a href="https://github.com/impinethanku/speak-to-me-for-orca/releases"><img src="docs/badges/release.svg" alt="release" height="28"></a> <a href="LICENSE"><img src="docs/badges/license.svg" alt="license" height="28"></a> <a href="https://orca.dev/download"><img src="docs/badges/orca.svg" alt="Orca version" height="28"></a> <a href="#%EC%84%A4%EC%B9%98"><img src="docs/badges/platforms.svg" alt="platforms" height="28"></a></p>
 
@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/853a3833-e805-4354-b223-b188cc09b556
 
 책상에서 떨어져 있어도 에이전트가 하는 말을 이어폰으로 듣고 싶었습니다. Speak to Me는 최근 활동한 Orca 채팅 최대 40개에서 새 답이 오면 소리 내어 읽어 줍니다. 사이드바를 닫아도 계속 읽습니다.
 
-한국어 답은 한국어로 읽습니다. 메뉴와 설정은 영어로 나옵니다.
+한국어와 중국어 답은 각각 한국어와 중국어로 읽습니다. 메뉴와 설정은 Orca의 언어를 따라 영어 또는 중국어 간체로 표시됩니다.
 
 Windows, Mac, Linux에서 쓸 수 있습니다. Microsoft 온라인 목소리는 셋 다에서 되고, 읽을 글이 Microsoft로 전송됩니다. 인터넷 없이 쓰는 목소리는 셋 다에 있습니다. Windows와 macOS에 들어 있는 목소리, Linux의 `espeak-ng`와 `flite`, 따로 설치하는 `pocket-tts`나 `sherpa-onnx` 모델, `SPEAK_TO_ME_TTS_CMD`에 지정한 명령을 쓸 수 있습니다.
 

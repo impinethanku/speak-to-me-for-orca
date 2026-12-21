@@ -22,6 +22,7 @@ import * as bg from "./background.ts";
 import { botFolder, bots } from "./bots.ts";
 import { FILE as KEYS_FILE, setShortcut, shortcuts } from "./shortcuts.ts";
 import { label } from "./keys.ts";
+import { translate, type MessageKey, type Params } from "./i18n.ts";
 import { fit, TEXT_MAX, TIP_MAX } from "./fit.ts";
 import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
 import { offlineSynthesize, offlineVoices } from "./engines.ts";
@@ -153,7 +154,7 @@ async function list(force = false) {
       try {
         chats = await chat.conversations();
       } catch (error) {
-        problems.push(`Could not read Orca's chats: ${(error as Error).message}`);
+        problems.push(translate(bg.currentLocale(), "errors.chatsUnreadable", { message: (error as Error).message }));
       }
     }
     const nativeIds = new Set(chats.flatMap((c) => c.nativeIds));
@@ -161,7 +162,7 @@ async function list(force = false) {
     try {
       terminals = await terminal.conversations(nativeIds);
     } catch (error) {
-      problems.push(`Could not read terminal transcripts: ${(error as Error).message}`);
+      problems.push(translate(bg.currentLocale(), "errors.transcriptsUnreadable", { message: (error as Error).message }));
     }
     known.clear();
     for (const c of [...chats, ...terminals]) known.set(c.id, c);
@@ -175,7 +176,7 @@ async function list(force = false) {
 async function find(id: string): Promise<Known> {
   if (!known.has(id)) await list(true);
   const c = known.get(id);
-  if (!c) throw Object.assign(new Error("That conversation is no longer listed."), { code: "action_failed" });
+  if (!c) throw Object.assign(new Error(translate(bg.currentLocale(), "errors.conversationGone")), { code: "action_failed" });
   return c;
 }
 
@@ -264,7 +265,7 @@ const activate: Activate = (orca) => {
   orca.panels.handle("shortcuts", () => shortcuts());
   orca.panels.handle("setShortcut", (input) => {
     const { command = "", key = "" } = (input ?? {}) as { command?: string; key?: string };
-    const result = setShortcut(command, key);
+    const result = setShortcut(command, key, undefined, bg.currentLocale());
     bg.refreshState(); // the tooltips name the keys
     anywhere(); // and the keys outside Orca follow
     return result;
@@ -327,7 +328,8 @@ const activate: Activate = (orca) => {
   });
   // The status bar item shows on/off; having one also keeps this worker running, so replies are read
   // after a restart and Orca does not stop it when idle.
-  bg.watchState(({ muted, ready, problem, speaking, sounding, waiting, waitingCount }) => {
+  bg.watchState(({ muted, ready, problem, speaking, sounding, waiting, waitingCount, locale }) => {
+    const t = (key: MessageKey, params?: Params) => translate(locale, key, params);
     // The keys in use now, as the person set them in the panel; none set, none named.
     let keys: Record<string, string> = {};
     try {
@@ -335,18 +337,19 @@ const activate: Activate = (orca) => {
     } catch {
       // the tooltips just leave the key out
     }
-    const hint = (command: "toggleAutoRead" | "skip") => (keys[command] ? ` (${label(keys[command], process.platform)})` : "");
+    const hint = (command: "toggleAutoRead" | "skip") => (keys[command] ? (locale === "zh-CN" ? `（${label(keys[command], process.platform, locale)}）` : ` (${label(keys[command], process.platform, locale)})`) : "");
+    const end = locale === "zh-CN" ? "。" : ".";
     const named = fit(speaking, TEXT_MAX);
     // With several sessions talking at once the depth says how much is still waiting, and the tooltip
     // names what is next, so nothing arrives out of nowhere.
     const depth = waitingCount > 0 ? ` +${waitingCount}` : "";
     const nextUp = waiting.length ? ` Next: ${waiting.join("; ")}.` : "";
     void orca.host
-      .call("statusBar.update", named ? { id: "reading", visible: true, text: `${named}${depth}`, tone: "warning", tooltip: fit(`Reading ${named}. Click to open the chat.${nextUp}`, TIP_MAX) } : { id: "reading", visible: false })
+      .call("statusBar.update", named ? { id: "reading", visible: true, text: `${named}${depth}`, tone: "warning", tooltip: fit(`${t("status.reading", { name: named })}${nextUp}`, TIP_MAX) } : { id: "reading", visible: false })
       .catch(() => {});
     // Shown while a reply sounds, whether or not its chat has a name to show.
     void orca.host
-      .call("statusBar.update", { id: "stop", visible: sounding, tooltip: `Stop this reply and go on to the next one waiting${hint("skip")}.` })
+      .call("statusBar.update", { id: "stop", visible: sounding, tooltip: `${t("status.stop")}${hint("skip")}${end}` })
       .catch(() => {});
     void orca.host
       .call("statusBar.update", {
@@ -356,12 +359,12 @@ const activate: Activate = (orca) => {
         icon: muted ? "pause" : !ready ? "info" : problem ? "warning" : "play",
         tone: muted || !ready ? "neutral" : problem ? "warning" : "accent",
         tooltip: muted
-          ? `Paused: not reading replies aloud. Click to turn on${hint("toggleAutoRead")}.`
+          ? `${t("status.paused")}${hint("toggleAutoRead")}${end}`
           : !ready
-            ? "Open the Speak to Me panel once to start reading replies aloud."
+            ? t("status.notReady")
             : problem
-              ? fit(`The last reply was not read: ${problem}. Press the shortcut for the latest reply to try again.`, TIP_MAX)
-              : `Reading new replies aloud. Click to pause${hint("toggleAutoRead")}.`,
+              ? fit(t("status.problem", { problem }), TIP_MAX)
+              : `${t("status.readingNew")}${hint("toggleAutoRead")}${end}`,
       })
       .catch(() => {});
   });

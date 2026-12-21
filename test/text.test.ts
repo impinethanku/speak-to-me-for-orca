@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { align, signed, splitSentences, stripMarkdown, voiceName, wordAt } from "../src/text.ts";
+import { align, signed, speechLangOf, splitSentences, stripMarkdown, voiceName, wordAt } from "../src/text.ts";
 
 const b = (text: string, i: number) => ({ text, offset: i * 1e7, duration: 5e6 });
 
@@ -116,4 +116,22 @@ test("a lone surrogate before a long word does not stop the splitter", () => {
 
 test("stripMarkdown leaves no stray commas or gaps around a table", () => {
   assert.equal(stripMarkdown("Keys:\n\n| Key | Does |\n|---|---|\n| M | mutes |\n"), "Keys:\n\nKey, Does\nM, mutes");
+});
+
+test("Chinese code blocks get a Chinese placeholder", () => {
+  assert.equal(stripMarkdown("代码：\n```\nconst a = 1;\n```", "zh"), "代码：\n（代码块）");
+});
+
+test("Chinese long sentences are split at Chinese punctuation", () => {
+  const text = "甲".repeat(250) + "，" + "乙".repeat(250);
+  const parts = splitSentences(text);
+  assert.ok(parts.length > 1);
+  assert.equal(parts.map((p) => p.text).join(""), text);
+  assert.ok(parts[0].text.endsWith("，"));
+});
+
+test("the inserted language follows the reply before the voice", () => {
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "你好，世界"), "zh");
+  assert.equal(speechLangOf("zh-CN-XiaoxiaoNeural", "Hello"), "zh");
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "Hello"), "en");
 });

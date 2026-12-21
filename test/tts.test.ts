@@ -128,3 +128,8 @@ test("listVoices keeps only the fields the panel uses", async () => {
     net.fetch = realFetch;
   }
 });
+
+test("SSML declares the voice's language", () => {
+  assert.match(ssml("你好", { ...prosody, voice: "zh-CN-XiaoxiaoNeural" }), /xml:lang='zh-CN'/);
+  assert.match(ssml("Hello", prosody), /xml:lang='en-US'/);
+});

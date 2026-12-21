@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULTS, free, label, type Command } from "./keys.ts";
+import { translate, type Locale } from "./i18n.ts";
 
 export const FILE = join(homedir(), ".orca", "keybindings.json");
 const PLUGIN = "impinethanku.speak-to-me";
@@ -54,17 +55,17 @@ export function shortcuts(file = FILE) {
 }
 
 /** Saves `key` ("" for none) for `command` and leaves everything else in the file as it was. */
-export function setShortcut(command: string, key: string, file = FILE) {
-  if (!COMMANDS.includes(command as Command)) throw new Error("Unknown shortcut.");
+export function setShortcut(command: string, key: string, file = FILE, locale: Locale = "en") {
+  if (!COMMANDS.includes(command as Command)) throw new Error(translate(locale, "shortcuts.unknown"));
   const mine = command as Command;
   const { current, defaults, groups } = shortcuts(file);
   const allowed = !key || (key === DEFAULTS[mine] && defaults.includes(key)) || groups.some((g) => g.keys.includes(key));
-  if (!allowed || (key && COMMANDS.some((c) => c !== mine && current[c] === key))) throw new Error(`${label(key, process.platform)} is already used.`);
+  if (!allowed || (key && COMMANDS.some((c) => c !== mine && current[c] === key))) throw new Error(translate(locale, "shortcuts.inUse", { key: label(key, process.platform, locale) }));
   let document: Json;
   try {
     document = read(file);
   } catch {
-    throw new Error(`Orca's shortcut file could not be read, so nothing was changed: ${file}`);
+    throw new Error(translate(locale, "shortcuts.unreadable", { file }));
   }
   const platforms = object(document.platforms);
   const here = { ...object(platforms[platform()]), [id(mine)]: key ? [key] : [] };
