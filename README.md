@@ -147,9 +147,28 @@ Offline voices are marked **On this computer (offline)** in the voice list. On a
 
 If your usual voice is offline but a bot has an online one, that bot's replies go to Microsoft.
 
+
 **Several sessions at once.** When replies wait in line, the status bar adds their count to the chat being read (`charly · fix-logging +2`) and its tooltip names the next ones; the panel's replies view shows an "Up next" line. Four more switches sit under **Advanced** in Reading settings; each is off unless turned on there. **Questions first** reads a question an agent is waiting on ahead of older answers, since the session is parked until you answer. **Say how long it waited** adds the wait to a reply from another chat that waited over a minute and a half ("From charly, three minutes ago"). **Questions higher, notes faster** reads questions a touch higher and notes a touch faster than answers, so you can tell them apart without looking. **Log voice timings** writes one timing line per reply to the plugin log — how long the first audio took, how long synthesis took per piece, and the total — enough to compare voices or TTS servers; the log itself is Orca's own.
 
 **Server voices.** In the voice settings you can point Speak to Me at any OpenAI-compatible TTS server — a local one like [audio.cpp](https://github.com/0xShug0/audio.cpp) or openedai-speech, or a hosted one like OpenAI's own API. Set the address, an optional API key, and a voice or model; the voice joins the list as `api:<voice>` under **Your TTS server**, and the Test button plays a sentence so you can check the setup in one click. The speed setting is sent as OpenAI `speed` (0.25–4). Text read in a server voice goes to that server only. A server voice never falls back to Microsoft. If a bot's online voice fails and your usual voice is on your server, your server reads that reply.
+
+
+### GPT-SoVITS
+
+Speak to Me can use a GPT-SoVITS server you run yourself.
+
+1. Start the API:
+
+   ```sh
+   python api_v2.py -a 127.0.0.1 -p 9880
+   ```
+
+2. Put a reference audio file on the GPT-SoVITS server and note its path there.
+3. In Settings → Voice → GPT-SoVITS, enter the server URL, reference audio path, prompt text, prompt language and text language.
+4. Select GPT-SoVITS in the voice list and press the speaker to test it.
+
+The reference audio path is a path on the GPT-SoVITS server, not on the computer running Orca. GPT-SoVITS has no word timings, so word highlighting is not available; pitch and volume are not supported, and speed maps to the server's speed factor. Text is sent to the configured server. The API has no authentication, so keep it on a trusted network.
+
 
 ### What gets read
 
@@ -181,7 +200,10 @@ The panel follows Orca's light or dark theme. Its menus and settings follow Orca
 
 - Speak to Me reads your chats on your computer and never changes them. It doesn't keep a history of your replies. When playback or offline voice synthesis needs temporary audio or text files, Speak to Me deletes those files afterward.
 - **Online voices** send the text being read to the speech service behind Edge's Read Aloud. You don't need an account to use online voices.
+
 - **Offline voices** that come with the system or the engines above keep the text on your computer. Your own command may send it elsewhere, and server voices send it to your server.
+- **GPT-SoVITS voices** send the text being read to the GPT-SoVITS server you configured.
+
 
 <details>
 <summary><b>What it reads and saves</b></summary>

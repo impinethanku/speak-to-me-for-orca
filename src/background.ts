@@ -15,6 +15,7 @@ import { speakable, type SpeechRules } from "./speech.ts";
 import { speechLangOf, splitSentences } from "./text.ts";
 import { localeOf, translate, type Locale } from "./i18n.ts";
 import { isOfflineVoice, mayFallBack, type ServerConfig } from "./voices.ts";
+import { isGptSovitsVoice, type GptSovitsConfig } from "./gptsovits.ts";
 
 export type Prefs = {
   autoRead: boolean;
@@ -27,6 +28,8 @@ export type Prefs = {
   locale?: Locale;
   /** The TTS server the "api:" voices speak with, set in the panel. */
   apiTts?: ServerConfig;
+  /** GPT-SoVITS server and reference voice. */
+  gptsovits?: GptSovitsConfig;
   /** Advanced, off unless turned on: a question the agent waits on is read before older replies. */
   questionsFirst?: boolean;
   /** Advanced, off unless turned on: a reply that waited over ninety seconds says how long in its intro. */
@@ -197,6 +200,8 @@ export function panelPulse(visible: boolean, next: Prefs | undefined, playing?: 
 export const readingNow = () => reading !== undefined;
 export const isMuted = () => muted;
 
+
+
 /**
  * The panel started or stopped playing a reply: two voices at once help nobody. `sounded` is false while its
  * speech is still being made: if that fails, nothing was heard and the reply keeps its turn here.
@@ -257,6 +262,8 @@ let speakingChat: { id: string; bot: string } | undefined;
 export const readingChat = () => speakingChat;
 /** The panel's UI language, for messages the worker writes without a panel request. */
 export const currentLocale = (): Locale => localeOf(prefs?.locale);
+/** The panel's settings, for speech paths that do not receive a request body. */
+export const currentPrefs = () => prefs;
 const showState = () =>
   onState?.({
     muted,
@@ -347,7 +354,7 @@ async function say(text: string) {
     const { voice, rate, pitch, volume, lang } = prefs;
     // A server voice needs its server's settings, as a reply read aloud has them. It never falls
     // back: a note that the server could not say is left unsaid, never sent to Microsoft instead.
-    const made = deps.speak({ text, voice, rate, pitch, volume, lang, server: prefs.apiTts }, signal);
+    const made = deps.speak({ text, voice, rate, pitch, volume, lang, server: prefs.apiTts, gptsovits: prefs.gptsovits }, signal);
     made.catch(() => {});
     const late = new Promise<never>((_, reject) => {
       limit = setTimeout(() => (controller.abort(), reject(new Error("too slow"))), NOTE_LIMIT_MS);
@@ -360,7 +367,9 @@ async function say(text: string) {
     announcing = undefined;
     reading = controller;
     const last = clip.boundaries.at(-1);
-    await playOnce(Buffer.from(clip.audio, "base64"), last ? (last.offset + last.duration) / HNS + TAIL : undefined, signal, (clip.format as AudioFormat) ?? "mp3");
+    const format = isGptSovitsVoice(voice) ? ((prefs.gptsovits?.mediaType ?? "ogg") as AudioFormat) : (clip.format as AudioFormat) ?? "mp3";
+    await playOnce(Buffer.from(clip.audio, "base64"), last ? (last.offset + last.duration) / HNS + TAIL : undefined, signal, format);
+
   } catch {
     // the spoken note is only a courtesy
   } finally {
@@ -764,6 +773,32 @@ function pieces(text: string): string[] {
   return out;
 }
 
+/** GPT-SoVITS returns whole clips and has no word timings; play each piece as it arrives. */
+async function readGptSovits(parts: string[], prosody: { voice: string; rate: string; pitch: string; volume: string }, controller: AbortController, unread: (error: Error) => void) {
+  const { signal } = controller;
+  let stream: Player | undefined;
+  let heardSome = false;
+  try {
+    for (const part of parts) {
+      if (signal.aborted) return;
+      const clip = await deps!.speak({ text: part, ...prosody, gptsovits: prefs?.gptsovits }, signal);
+      if (signal.aborted) return;
+      const format = (prefs?.gptsovits?.mediaType ?? "ogg") as AudioFormat;
+      stream ??= createPlayer(format, signal);
+      stream.write(Buffer.from(clip.audio, "base64"));
+      heardSome = true;
+    }
+    await stream?.end();
+    if (!signal.aborted) setProblem("");
+  } catch (error) {
+    if (signal.aborted) return;
+    if (heardSome) setProblem((error as Error).message);
+    else unread(error as Error);
+  } finally {
+    endReading(controller);
+  }
+}
+
 /** `item`: the queued entry being read, for a play in the panel to take over; none for a reply read with the shortcut. */
 type ReadOptions = { from?: string; only?: string; tone?: "question" | "note"; source?: ReadingFrom; voice?: string; label?: string; chat?: Chat; again?: () => boolean; item?: Queued };
 
@@ -795,6 +830,8 @@ async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
   const { signal } = controller;
   const { rate, pitch, volume, lang } = prefs;
   const parts = pieces(from + body);
+  if (isGptSovitsVoice(voice)) return readGptSovits(parts, { voice, rate, pitch, volume }, controller, unread);
+
   // The language overrides the global voice's language; a bot's own voice keeps its own.
   // With "Questions higher, notes faster" on, questions rise a little in pitch and notes run a little
   // faster: with several sessions read one after another, the delivery itself says what kind of
@@ -813,6 +850,7 @@ async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
   const t0 = Date.now();
   const synthMs: number[] = [];
   let firstAudioMs = 0;
+
   const make = async (t: string) => {
     const started = Date.now();
     try {
@@ -853,10 +891,12 @@ async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
     }
   } catch (error) {
     if (!signal.aborted) deps.log(`Speak to Me: could not read aloud: ${(error as Error).message}`);
-    // The bot's own voice may be gone; nothing was heard yet, so the usual one reads it — but never
+    // The bot's own voice may be gone; nothing was heard yet, so the usual one reads it ? but never
     // on a more exposed service: text meant for this computer or the person's server is never sent
     // to Microsoft instead.
-    if (!signal.aborted && !stream && voice !== prefs.voice && mayFallBack(voice, prefs.voice)) {
+    const sameGpt = isGptSovitsVoice(voice) === isGptSovitsVoice(prefs.voice);
+    if (!signal.aborted && !stream && voice !== prefs.voice && mayFallBack(voice, prefs.voice) && sameGpt) {
+
       if (introducedNow) introduced.delete(reply.id);
       return read(reply, { ...options, voice: undefined });
     }

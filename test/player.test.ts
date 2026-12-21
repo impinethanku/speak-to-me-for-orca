@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { filePlayer, fixturePlayer } from "../src/player.ts";
+import * as background from "../src/background.ts";
 
 const never = new AbortController().signal;
 
@@ -20,6 +21,7 @@ test("WAV pieces play one at a time, never concatenated", async () => {
   await player.end();
   assert.deepEqual(played, [a, b, c]);
 });
+
 
 test("a piece written while another plays is not joined to it", async () => {
   const played: Buffer[] = [];
@@ -110,3 +112,31 @@ test("without ffplay a reading still ends, through playOnce and the player creat
     wav.write(Buffer.from("RIFF....WAVEb"));
     await wav.end();
   }));
+
+test("a GPT-SoVITS voice is read through the worker as OGG", async () => {
+  const reply = { id: "chat:A:1", conversationId: "chat:A", at: 0, prompt: "Hi", fromAgent: false, answer: "Short.", full: "Short.", done: true, idle: true, ready: true };
+  const spoken: string[] = [];
+  background.start({
+    chats: async () => [], revisions: async () => new Map(), chatReplies: async () => [], lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: "chat:A", fingerprint: "" }), replies: async () => [reply],
+    speak: async (input) => {
+      spoken.push((input as { text: string }).text);
+      return { audio: Buffer.from("OggS").toString("base64"), boundaries: [] };
+    },
+    synth: async () => { throw new Error("unused"); },
+    log: () => {},
+  });
+  background.panelPulse(false, {
+    autoRead: true, wanted: "current", include: "answer", rules: {}, voice: "gptsovits:default",
+    rate: "+0%", pitch: "+0Hz", volume: "+0%",
+    gptsovits: { url: "http://127.0.0.1:9880", refAudioPath: "ref.wav", promptText: "Ref.", promptLang: "zh", textLang: "zh", mediaType: "ogg" },
+  } as never);
+  try {
+    await background.readLatest();
+    for (let i = 0; i < 50 && !spoken.length; i++) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(spoken.length, 1);
+    assert.equal(spoken[0], "Short.");
+  } finally {
+    background.stop();
+  }
+});

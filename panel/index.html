@@ -36,6 +36,52 @@
           <button id="favourite" class="icon-button star" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z" /></svg></button>
         </div>
         <p id="voice-note" class="help"></p>
+        <details id="gptsovits-group">
+          <summary><span data-i18n="voice.gptSovits">GPT-SoVITS</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+          <div class="rows more-body">
+            <label class="row"><span data-i18n="voice.gptUrl">Server URL</span><input id="gpt-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" /></label>
+            <label class="row"><span data-i18n="voice.gptRefAudio">Reference audio path</span><input id="gpt-ref" type="text" autocomplete="off" spellcheck="false" /></label>
+            <label class="row"><span data-i18n="voice.gptPromptText">Prompt text</span><input id="gpt-prompt" type="text" autocomplete="off" spellcheck="false" /></label>
+            <label class="row"><span data-i18n="voice.gptPromptLang">Prompt language</span>
+              <span class="select"><select id="gpt-prompt-lang">
+                <option value="zh">zh</option>
+                <option value="en">en</option>
+                <option value="auto">auto</option>
+                <option value="ja">ja</option>
+                <option value="ko">ko</option>
+                <option value="yue">yue</option>
+                <option value="all_zh">all_zh</option>
+                <option value="all_ja">all_ja</option>
+                <option value="all_yue">all_yue</option>
+                <option value="all_ko">all_ko</option>
+                <option value="auto_yue">auto_yue</option>
+              </select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
+            </label>
+            <label class="row"><span data-i18n="voice.gptTextLang">Text language</span>
+              <span class="select"><select id="gpt-text-lang">
+                <option value="zh">zh</option>
+                <option value="en">en</option>
+                <option value="auto">auto</option>
+                <option value="ja">ja</option>
+                <option value="ko">ko</option>
+                <option value="yue">yue</option>
+                <option value="all_zh">all_zh</option>
+                <option value="all_ja">all_ja</option>
+                <option value="all_yue">all_yue</option>
+                <option value="all_ko">all_ko</option>
+                <option value="auto_yue">auto_yue</option>
+              </select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
+            </label>
+            <label class="row"><span data-i18n="voice.gptMedia">Audio format</span>
+              <span class="select"><select id="gpt-media">
+                <option value="ogg">OGG</option>
+                <option value="wav">WAV</option>
+                <option value="aac">AAC</option>
+              </select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
+            </label>
+          </div>
+          <p class="help" data-i18n="voice.gptHelp">Start GPT-SoVITS api_v2.py separately. The reference audio path is a path on the GPT-SoVITS server, not on this computer. Text is sent to that server. Word highlighting and pitch are not supported.</p>
+        </details>
         <div id="favourites" class="favourites" role="group" aria-label="Favourite voices" data-i18n-aria-label="voice.favourites"></div>
         <div class="row"><label for="lang" data-i18n="voice.language">Language</label><span class="select"><select id="lang"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span></div>
         <p class="help" data-i18n="voice.languageHelp">Shows only voices in this language, and online voices read in it. Detect shows every voice and reads in the voice's own language.</p>

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add GPT-SoVITS as a third speech provider: configure a server URL, reference audio path, prompt text and languages, then pick GPT-SoVITS from the voice list.
+- GPT-SoVITS works for panel playback and background reading. OGG is the default to stay under Orca's 1 MiB panel result limit, with WAV as a fallback.
+- GPT-SoVITS has no word timings, so word highlighting, pitch and volume are not available.
 - Menus and settings follow Orca's language: English or Simplified Chinese. The status bar, spoken notes and shortcut labels follow it too.
 - Chinese replies are read with Chinese insertions for code, tables, IDs and websites; Chinese link labels that only say "open" or "view" are skipped.
 - SSML declares the voice's language, so Chinese voices are tagged `zh-CN`; Chinese sentences no longer get an extra English full stop.
