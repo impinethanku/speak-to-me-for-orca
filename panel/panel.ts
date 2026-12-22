@@ -12,6 +12,7 @@ import { freshVoices, isApiVoice, isOfflineVoice, listedVoice, mayFallBack, offe
 import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command } from "../src/keys.ts";
+import { resetSettings } from "./reset.ts";
 
 /** Sentences synthesized ahead of the one playing, one request at a time (the service throttles bursts). */
 const PREFETCH = 6;
@@ -1174,9 +1175,8 @@ function hear(delay = 350, voice = settings.voice) {
     }
   }, delay);
 }
-// Favourites, bot voices and the "Don't read" lists survive a reset: they are collections, not settings to undo.
 ui.reset.addEventListener("click", () => {
-  setSettings({ ...defaults, rules: { ...defaultRules }, favourites: settings.favourites, botVoices: settings.botVoices, mutedBots: settings.mutedBots, mutedWords: settings.mutedWords });
+  setSettings(resetSettings(defaults, defaultRules, settings));
   void loadShortcuts(); // the lists of keys outside Orca show the defaults again
 });
 // The plugin's page on GitHub, for bug reports and suggestions. Only where Orca can open a browser.
