@@ -485,7 +485,14 @@ const runner = (dir: string, bare: string, git: (cwd: string, ...a: string[]) =>
 
 /** Runs a workflow script the way GitHub runs `shell: bash` steps. */
 const start = (r: { clone: string; script: string }, env: Record<string, string>) => {
-  const child = spawn("bash", ["--noprofile", "--norc", "-eo", "pipefail", r.script], { cwd: r.clone, env, stdio: ["ignore", "pipe", "pipe"] });
+  // Off Windows the run gets a process group of its own, so stopTree can end
+  // everything it started, not only bash.
+  const child = spawn("bash", ["--noprofile", "--norc", "-eo", "pipefail", r.script], {
+    cwd: r.clone,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: process.platform !== "win32",
+  });
   let out = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (out += d));
@@ -494,6 +501,45 @@ const start = (r: { clone: string; script: string }, env: Record<string, string>
 };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Ends a run and every process under it: killing bash alone leaves its git and the processes git started. */
+const stopTree = (child: ReturnType<typeof spawn>) => {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
+    else process.kill(-child.pid, "SIGKILL");
+  } catch {
+    // It ended on its own in the meantime.
+  }
+};
+
+/**
+ * What a push waits in: it ends once the test lets this run through (go.<id>),
+ * the test gives up (stop), or the test process is gone. It is one node
+ * process that checks a few times a second, not a sleep process every 10 ms.
+ */
+const GATE_WAIT = [
+  'import { existsSync, rmSync } from "node:fs";',
+  'import { join } from "node:path";',
+  "const [gate, id, testPid] = process.argv.slice(2);",
+  "const alive = (pid) => {",
+  "  try {",
+  "    process.kill(pid, 0);",
+  "    return true;",
+  "  } catch (e) {",
+  '    return e.code === "EPERM";',
+  "  }",
+  "};",
+  "const look = () => {",
+  '  if (existsSync(join(gate, "stop")) || !alive(Number(testPid))) process.exit(1);',
+  "  const go = join(gate, `go.${id}`);",
+  "  if (!existsSync(go)) return setTimeout(look, 10);",
+  "  rmSync(go);",
+  "  process.exit(0);",
+  "};",
+  "look();",
+  "",
+].join("\n");
 
 test("six credits runs that start from the same main all get into the READMEs", async (t) => {
   const path = nodePath();
@@ -504,6 +550,7 @@ test("six credits runs that start from the same main all get into the READMEs", 
   }
   const dir = mkdtempSync(join(tmpdir(), "credits-wf-"));
   const runs: ReturnType<typeof start>[] = [];
+  let passed = false;
   try {
     const { bare, git } = origin(dir);
     const numbers = [41, 42, 43, 44, 45, 46];
@@ -517,14 +564,16 @@ test("six credits runs that start from the same main all get into the READMEs", 
     const bin = join(dir, "bin");
     mkdirSync(gate);
     mkdirSync(bin);
+    writeFileSync(join(dir, "gate-wait.mjs"), GATE_WAIT);
     writeFileSync(
       join(bin, "git"),
       [
         "#!/usr/bin/env bash",
+        // Once the test has given up, every git call fails, so the run ends soon.
+        '[ ! -e "$CREDITS_GATE/stop" ] || exit 1',
         'if [ "$1" = push ]; then',
         '  : > "$CREDITS_GATE/wait.$RUN_ID"',
-        '  while [ ! -e "$CREDITS_GATE/go.$RUN_ID" ]; do sleep 0.01; done',
-        '  rm -f "$CREDITS_GATE/go.$RUN_ID"',
+        '  node "$CREDITS_GATE_WAIT" "$CREDITS_GATE" "$RUN_ID" "$CREDITS_TEST_PID" || exit 1',
         '  status=0; "$REAL_GIT" "$@" || status=$?',
         '  : > "$CREDITS_GATE/done.$RUN_ID"',
         '  exit "$status"',
@@ -537,7 +586,15 @@ test("six credits runs that start from the same main all get into the READMEs", 
     const exited = new Set<number>();
     const results = new Map<number, { code: number | null; out: string }>();
     setups.forEach((r, i) => {
-      const run = start(r, { ...r.env, PATH: `${bin}${delimiter}${path}`, REAL_GIT: realGit, CREDITS_GATE: gate, RUN_ID: String(numbers[i]) });
+      const run = start(r, {
+        ...r.env,
+        PATH: `${bin}${delimiter}${path}`,
+        REAL_GIT: realGit,
+        CREDITS_GATE: gate,
+        CREDITS_GATE_WAIT: join(dir, "gate-wait.mjs"),
+        CREDITS_TEST_PID: String(process.pid),
+        RUN_ID: String(numbers[i]),
+      });
       runs.push(run);
       run.done.then((res) => {
         results.set(numbers[i], res);
@@ -546,9 +603,10 @@ test("six credits runs that start from the same main all get into the READMEs", 
     });
     const waiting = (n: number) => existsSync(join(gate, `wait.${n}`));
     const deadline = Date.now() + 60_000;
+    const inTime = (what: string) => assert.ok(Date.now() < deadline, `timed out ${what}: ${JSON.stringify([...results])}`);
     let rounds = 0;
     while (exited.size < numbers.length) {
-      assert.ok(Date.now() < deadline, `timed out: ${JSON.stringify([...results])}`);
+      inTime("waiting for the runs to reach the gate");
       const going = numbers.filter((n) => !exited.has(n));
       if (!going.every((n) => waiting(n) || exited.has(n))) {
         await pause(10);
@@ -558,7 +616,10 @@ test("six credits runs that start from the same main all get into the READMEs", 
       for (const n of going.filter(waiting)) {
         rmSync(join(gate, `wait.${n}`));
         writeFileSync(join(gate, `go.${n}`), "");
-        while (!existsSync(join(gate, `done.${n}`)) && !exited.has(n)) await pause(5);
+        while (!existsSync(join(gate, `done.${n}`)) && !exited.has(n)) {
+          inTime(`waiting for the push of #${n}`);
+          await pause(5);
+        }
         rmSync(join(gate, `done.${n}`), { force: true });
       }
       // Let the turned-away runs reach the gate again, or finish.
@@ -572,10 +633,20 @@ test("six credits runs that start from the same main all get into the READMEs", 
       for (const n of numbers) assert.equal(text.split(`(${url(n)})`).length, 2, `${file} lists #${n} once`);
       assert.equal(text.split(READMES[file as keyof typeof READMES].lead).length, 2, file);
     }
+    passed = true;
   } finally {
-    for (const r of runs) if (r.child.exitCode === null) r.child.kill();
-    await Promise.all(runs.map((r) => r.done));
-    rmSync(dir, { recursive: true, force: true });
+    // The stop file ends every push still at the gate and every git call after
+    // it; stopTree ends what is left, such as a push that hangs. Waiting for
+    // the runs is bounded too, so a failure shows its reason instead of hanging.
+    if (existsSync(join(dir, "gate"))) writeFileSync(join(dir, "gate", "stop"), "");
+    for (const r of runs) stopTree(r.child);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<boolean>((resolve) => (timer = setTimeout(resolve, 10_000, false)));
+    const closed = await Promise.race([Promise.all(runs.map((r) => r.done)).then(() => true), late]);
+    clearTimeout(timer);
+    // On Windows a process that is still closing can hold a file for a moment.
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    if (passed) assert.ok(closed, "a run's processes did not end");
   }
 });
 
