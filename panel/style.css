@@ -142,7 +142,7 @@ summary,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 34px;
+  min-height: 36px;
 }
 
 .rows .row {
@@ -415,9 +415,9 @@ summary,
   margin-top: -6px;
 }
 
-/* A row is 4px taller than its control. */
+/* A row is 6px taller than its control. */
 .group > :is(.row, .rows) + .help {
-  margin-top: -8px;
+  margin-top: -9px;
 }
 
 .field {
