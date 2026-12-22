@@ -137,6 +137,38 @@ test("serverSynthesize asks for no voice when only a model is set, and for a voi
   assert.equal(bodies[2].voice, "af_sky");
 });
 
+test("a voice saved under the model's name asks for the voice box's voice once one is written there", async (t) => {
+  const { serverSynthesize } = await import("../src/servervoice.ts");
+  const { createServer } = await import("node:http");
+  const bodies: Record<string, unknown>[] = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      bodies.push(JSON.parse(body));
+      res.writeHead(200, { "content-type": "audio/wav" });
+      res.end(new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, r));
+  const { port } = server.address() as { port: number };
+  t.after(() => server.close());
+  const url = `http://localhost:${port}`;
+  const say = async (voice: string, server: object) => {
+    await serverSynthesize("hi", { voice, rate: "+0%", server: { url, ...server } } as never);
+    return bodies.at(-1)!;
+  };
+  // Saved under the model, or under a model set before: the voice box's voice is asked for.
+  assert.equal((await say("api:kokoro", { model: "kokoro", voice: "af_bella" })).voice, "af_bella");
+  assert.equal((await say("api:tts-1", { model: "kokoro", voice: "af_bella", oldModels: ["tts-1"] })).voice, "af_bella");
+  // With the box empty, still no voice at all.
+  assert.equal("voice" in (await say("api:tts-1", { model: "kokoro", voice: "", oldModels: ["tts-1"] })), false);
+  // A voice that really has the model's name, written in the box, is sent by that name.
+  assert.equal((await say("api:kokoro", { model: "kokoro", voice: "kokoro" })).voice, "kokoro");
+  // Any other saved voice (a bot's own) is sent as it is.
+  assert.equal((await say("api:af_sky", { model: "kokoro", voice: "af_bella", oldModels: ["tts-1"] })).voice, "af_sky");
+});
+
 test("a server voice is no sign that the online voices came: the saved ones stay, are asked for again, and the online voice's user is told", async () => {
   const { freshVoices } = await import("../src/voices.ts");
   const ava = { ShortName: "en-US-AvaNeural", Locale: "en-US", Gender: "Female" };

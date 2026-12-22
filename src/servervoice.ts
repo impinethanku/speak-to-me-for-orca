@@ -50,7 +50,11 @@ export async function serverSynthesize(text: string, prosody: Prosody, signal?: 
     // With only a model set, the listed voice carries the model's name ("api:tts-1"): that is not a
     // voice the server knows, so none is asked for and the server uses its own. The same for a voice
     // saved under a model set before (`oldModels`): changing the model never sends the old one as a voice.
-    const modelOnly = !config.voice?.trim() && (name === config.model?.trim() || !!config.oldModels?.includes(name));
+    // Once a voice is written in its box, a voice saved under a model's name asks for that one instead,
+    // unless the box holds that very name. Any other saved voice (a bot's own) is asked for as it is.
+    const box = config.voice?.trim() ?? "";
+    const modelName = name === config.model?.trim() || !!config.oldModels?.includes(name);
+    const voice = !modelName || name === box ? name : box || undefined;
     const rate = Number(String(prosody.rate).replace(/[^0-9.+-]/g, "")) || 0;
     const speed = Math.min(4, Math.max(0.25, 1 + rate / 100));
     const response = await fetch(speechUrl(config.url), {
@@ -61,7 +65,7 @@ export async function serverSynthesize(text: string, prosody: Prosody, signal?: 
       },
       body: JSON.stringify({
         model: config.model?.trim() || "tts-1",
-        ...(modelOnly ? {} : { voice: name }),
+        ...(voice === undefined ? {} : { voice }),
         input: text,
         response_format: "wav",
         speed,
