@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   READMES,
   addPullRequest,
@@ -377,4 +378,194 @@ test("release notes list outside pull requests merged since the previous tag, on
     assert.throws(() => go(bodyFile, "x.md", "-bad"));
     assert.throws(() => go(bodyFile, "x.md", "v9.9.9"));
   });
+});
+
+// --- the credits workflow's own shell code, against local git repositories ---
+
+/** The `run:` block of the "Commit changed credits" step, as it is in credits.yml. */
+const workflowRun = () => {
+  const lines = readFileSync(join(import.meta.dirname, "../.github/workflows/credits.yml"), "utf8").split(/\r?\n/);
+  const step = lines.findIndex((l) => l.includes("name: Commit changed credits"));
+  const at = lines.findIndex((l, i) => i > step && /^\s*run: \|\s*$/.test(l));
+  assert.ok(step >= 0 && at > step, "run block not found in credits.yml");
+  const indent = lines[at].search(/\S/);
+  const body: string[] = [];
+  for (const l of lines.slice(at + 1)) {
+    if (l.trim() !== "" && l.search(/\S/) <= indent) break;
+    body.push(l);
+  }
+  const cut = Math.min(...body.filter((l) => l.trim() !== "").map((l) => l.search(/\S/)));
+  return body.map((l) => l.slice(cut)).join("\n") + "\n";
+};
+
+/** Where git is for bash, or '' when there is no bash that can run git and node. */
+const bashGit = (path: string) => {
+  try {
+    const out = execFileSync("bash", ["-c", "node --version >/dev/null && command -v git"], { encoding: "utf8", env: { ...process.env, PATH: path }, stdio: ["ignore", "pipe", "ignore"] });
+    return out.trim();
+  } catch {
+    return "";
+  }
+};
+
+const nodePath = () => `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`;
+
+/** A bare "origin" with the real READMEs and script on main, in a fresh folder. */
+const origin = (dir: string) => {
+  const work = join(dir, "work");
+  const bare = join(dir, "origin.git");
+  mkdirSync(join(work, "scripts"), { recursive: true });
+  cpSync(join(import.meta.dirname, "../scripts/credits.mjs"), join(work, "scripts/credits.mjs"));
+  for (const file of Object.keys(READMES)) cpSync(join(import.meta.dirname, "..", file), join(work, file));
+  const git = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  git(work, "init", "-q", "-b", "main");
+  git(work, "add", ".");
+  git(work, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "start");
+  git(dir, "clone", "-q", "--bare", work, bare);
+  return { bare, git };
+};
+
+/** Clones origin at depth 1, like actions/checkout, and writes the merged pull request's event file. */
+const runner = (dir: string, bare: string, git: (cwd: string, ...a: string[]) => string, n: number) => {
+  const clone = join(dir, `run${n}`);
+  git(dir, "clone", "-q", "--depth", "1", "--branch", "main", pathToFileURL(bare).href, clone);
+  const temp = join(dir, `temp${n}`);
+  mkdirSync(temp);
+  const event = join(temp, "event.json");
+  writeFileSync(event, JSON.stringify({ action: "closed", pull_request: api(n, `Change ${n}`, `person${n}`, ["bug"]) }));
+  writeFileSync(join(temp, "run.sh"), workflowRun());
+  return {
+    clone,
+    script: join(temp, "run.sh"),
+    env: {
+      ...process.env,
+      GITHUB_EVENT_NAME: "pull_request_target",
+      GITHUB_EVENT_PATH: event,
+      GITHUB_REPOSITORY: REPO,
+      GITHUB_REPOSITORY_OWNER: OWNER,
+      RUNNER_TEMP: temp,
+      PR_NUMBER: String(n),
+      CREDITS_RETRY_SECONDS: "0",
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "commit.gpgsign",
+      GIT_CONFIG_VALUE_0: "false",
+    } as Record<string, string>,
+  };
+};
+
+/** Runs a workflow script the way GitHub runs `shell: bash` steps. */
+const start = (r: { clone: string; script: string }, env: Record<string, string>) => {
+  const child = spawn("bash", ["--noprofile", "--norc", "-eo", "pipefail", r.script], { cwd: r.clone, env, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  const done = new Promise<{ code: number | null; out: string }>((resolve) => child.on("close", (code) => resolve({ code, out })));
+  return { child, done };
+};
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("six credits runs that start from the same main all get into the READMEs", async (t) => {
+  const path = nodePath();
+  const realGit = bashGit(path);
+  if (!realGit) {
+    t.skip("no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-wf-"));
+  const runs: ReturnType<typeof start>[] = [];
+  try {
+    const { bare, git } = origin(dir);
+    const numbers = [41, 42, 43, 44, 45, 46];
+    // Every run clones main before any of them pushes, so all six overlap.
+    const setups = numbers.map((n) => runner(dir, bare, git, n));
+    // Each push waits at a gate. A round starts once every run still going is
+    // at the gate, and lets the pushes through one at a time, always in the
+    // same order: only the first of a round can win, so the last run is turned
+    // away five times before it gets in.
+    const gate = join(dir, "gate");
+    const bin = join(dir, "bin");
+    mkdirSync(gate);
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "git"),
+      [
+        "#!/usr/bin/env bash",
+        'if [ "$1" = push ]; then',
+        '  : > "$CREDITS_GATE/wait.$RUN_ID"',
+        '  while [ ! -e "$CREDITS_GATE/go.$RUN_ID" ]; do sleep 0.01; done',
+        '  rm -f "$CREDITS_GATE/go.$RUN_ID"',
+        '  status=0; "$REAL_GIT" "$@" || status=$?',
+        '  : > "$CREDITS_GATE/done.$RUN_ID"',
+        '  exit "$status"',
+        "fi",
+        'exec "$REAL_GIT" "$@"',
+        "",
+      ].join("\n"),
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    const exited = new Set<number>();
+    const results = new Map<number, { code: number | null; out: string }>();
+    setups.forEach((r, i) => {
+      const run = start(r, { ...r.env, PATH: `${bin}${delimiter}${path}`, REAL_GIT: realGit, CREDITS_GATE: gate, RUN_ID: String(numbers[i]) });
+      runs.push(run);
+      run.done.then((res) => {
+        results.set(numbers[i], res);
+        exited.add(numbers[i]);
+      });
+    });
+    const waiting = (n: number) => existsSync(join(gate, `wait.${n}`));
+    const deadline = Date.now() + 60_000;
+    let rounds = 0;
+    while (exited.size < numbers.length) {
+      assert.ok(Date.now() < deadline, `timed out: ${JSON.stringify([...results])}`);
+      const going = numbers.filter((n) => !exited.has(n));
+      if (!going.every((n) => waiting(n) || exited.has(n))) {
+        await pause(10);
+        continue;
+      }
+      rounds++;
+      for (const n of going.filter(waiting)) {
+        rmSync(join(gate, `wait.${n}`));
+        writeFileSync(join(gate, `go.${n}`), "");
+        while (!existsSync(join(gate, `done.${n}`)) && !exited.has(n)) await pause(5);
+        rmSync(join(gate, `done.${n}`), { force: true });
+      }
+      // Let the turned-away runs reach the gate again, or finish.
+      await pause(20);
+    }
+    for (const n of numbers) assert.equal(results.get(n)?.code, 0, `#${n}: ${results.get(n)?.out}`);
+    assert.ok(rounds >= numbers.length, `only ${rounds} rounds`);
+    assert.match(results.get(46)!.out, /rejected/);
+    for (const file of Object.keys(READMES)) {
+      const text = git(dir, "--git-dir", bare, "show", `main:${file}`);
+      for (const n of numbers) assert.equal(text.split(`(${url(n)})`).length, 2, `${file} lists #${n} once`);
+      assert.equal(text.split(READMES[file as keyof typeof READMES].lead).length, 2, file);
+    }
+  } finally {
+    for (const r of runs) if (r.child.exitCode === null) r.child.kill();
+    await Promise.all(runs.map((r) => r.done));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the credits run fails with an error when every push is refused", async (t) => {
+  const path = nodePath();
+  if (!bashGit(path)) {
+    t.skip("no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-wf-"));
+  try {
+    const { bare, git } = origin(dir);
+    writeFileSync(join(bare, "hooks/pre-receive"), "#!/bin/sh\necho refused >&2\nexit 1\n");
+    chmodSync(join(bare, "hooks/pre-receive"), 0o755);
+    const r = runner(dir, bare, git, 47);
+    const { code, out } = await start(r, { ...r.env, PATH: path }).done;
+    assert.equal(code, 1, out);
+    assert.match(out, /::error::could not push the credits after \d+ tries/);
+    for (const file of Object.keys(READMES)) assert.ok(!git(dir, "--git-dir", bare, "show", `main:${file}`).includes(`(${url(47)})`));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

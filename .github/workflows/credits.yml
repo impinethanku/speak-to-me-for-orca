@@ -49,17 +49,23 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Another merge may push first; start again from the new main.
-          for attempt in 1 2 3; do
+          # Other merges may push first, several at once: each time, start
+          # again from the new main and build the READMEs again. Every run
+          # that is still waiting gets in within as many tries as there are
+          # runs, and the random part of the wait keeps them from pushing in
+          # step. CREDITS_RETRY_SECONDS only exists so the tests need not wait.
+          tries=10
+          delay=${CREDITS_RETRY_SECONDS:-3}
+          for ((attempt = 1; attempt <= tries; attempt++)); do
             node scripts/credits.mjs readme --pr-json "$pr_json" --owner "$GITHUB_REPOSITORY_OWNER" --repo "$GITHUB_REPOSITORY"
             if git diff --quiet -- README.md README.ko.md; then exit 0; fi
             git add README.md README.ko.md
             git commit -m "README: credit #$PR_NUMBER"
             if git push origin HEAD:main; then exit 0; fi
-            [ "$attempt" = 3 ] && break
+            [ "$attempt" = "$tries" ] && break
             git fetch origin main
             git reset --hard origin/main
-            sleep $((attempt * 5))
+            sleep $(( (attempt < 5 ? attempt : 5) * delay + RANDOM % (delay + 1) ))
           done
-          echo "::error::could not push the credits after 3 tries"
+          echo "::error::could not push the credits after $tries tries"
           exit 1
