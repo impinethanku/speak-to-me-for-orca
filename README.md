@@ -193,6 +193,11 @@ The panel follows Orca's light or dark theme.
 
 To turn the plugin off completely, run `orca plugin disable impinethanku.speak-to-me`.
 
+## More for Orca
+
+- [Ask Me](https://github.com/impinethanku/ask-me-for-orca): answer your agents' questions from a small window
+- [CoT](https://github.com/impinethanku/cot-for-orca): keep your agent's thoughts open beside the chat
+
 ## Feedback
 
 If you find a bug or have a suggestion, please leave an [issue](https://github.com/impinethanku/speak-to-me-for-orca/issues).

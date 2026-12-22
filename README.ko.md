@@ -224,6 +224,11 @@ Orca 1.4.248 이상이 필요합니다. Windows 11, macOS 15, Ubuntu 26.04에서
 
 플러그인을 완전히 끄려면 `orca plugin disable impinethanku.speak-to-me`를 실행합니다.
 
+## 다른 Orca 플러그인
+
+- [Ask Me](https://github.com/impinethanku/ask-me-for-orca): 에이전트의 질문을 작은 창으로 알려 줍니다
+- [CoT](https://github.com/impinethanku/cot-for-orca): 에이전트의 생각을 채팅 옆에 펼쳐 둡니다
+
 ## 의견
 
 버그를 찾았거나 제안 사항이 있으면 [이슈](https://github.com/impinethanku/speak-to-me-for-orca/issues)를 남겨 주세요.
