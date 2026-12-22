@@ -28,6 +28,12 @@ const P14 = pr(14, "Offline voices on every OS");
 const P15 = pr(15, "Stop the player when the panel closes", "zed", ["bug"]);
 const readme = (body: string) => `# Title\n\n## Feedback\n\nIssues welcome.\n\n## Credits\n\n${body}\n`;
 const LEAD = EN.lead;
+// The tests that add pull requests to copies of the real READMEs take numbers past every one those
+// READMEs list, so the lines merged since never make a test's pull request "already listed".
+const LISTED = Object.keys(READMES).flatMap((file) =>
+  [...readFileSync(join(import.meta.dirname, "..", file), "utf8").matchAll(/\/pull\/(\d+)\)/g)].map((m) => Number(m[1])),
+);
+const NEW = 1 + Math.max(0, ...LISTED);
 
 test("skipReason credits people and skips bots, the owner and odd names", () => {
   assert.equal(skipReason("espetro", "User", OWNER), "");
@@ -276,11 +282,13 @@ const api = (n: number, title: string, login: string, labels: string[], extra: R
 test("the real READMEs list each pull request once, in merge order, through the command line", () => {
   sandbox((dir, run, put) => {
     const go = (p: unknown, name = "pr.json") => run("readme", "--pr-json", put(name, p), "--owner", OWNER, "--repo", REPO);
-    go({ action: "closed", pull_request: api(14, P14.title, "espetro", ["enhancement"]) });
-    go(api(15, P15.title, "zed", ["bug"]));
+    const first = pr(NEW, P14.title, "espetro", ["enhancement"]);
+    const second = pr(NEW + 1, P15.title, "zed", ["bug"]);
+    assert.match(go({ action: "closed", pull_request: api(NEW, P14.title, "espetro", ["enhancement"]) }), /README\.md: added/);
+    assert.match(go(api(NEW + 1, P15.title, "zed", ["bug"])), /README\.md: added/);
     const read = () => Object.keys(READMES).map((f) => readFileSync(join(dir, f), "utf8"));
     const once = read();
-    assert.match(go(api(14, P14.title, "espetro", ["enhancement"])), /already listed/);
+    assert.match(go(api(NEW, P14.title, "espetro", ["enhancement"])), /already listed/);
     // Bots, the owner, unmerged and other-branch pull requests change nothing.
     assert.match(go(api(30, "Bump", "dependabot[bot]", [], { user: { login: "dependabot[bot]", type: "Bot" } })), /skipped/);
     assert.match(go(api(31, "Mine", OWNER, [])), /skipped/);
@@ -291,8 +299,15 @@ test("the real READMEs list each pull request once, in merge order, through the 
       const text = once[i];
       const heading = READMES[file as keyof typeof READMES].heading;
       const section = text.slice(text.indexOf(`\n${heading}\n`) + heading.length + 1).split(/\n#{1,2} /)[0];
-      assert.ok(section.trimEnd().endsWith(`\n\n${readmeLine(P14, REPO)}\n${readmeLine(P15, REPO)}`), section.slice(-400));
+      // After the lines already there, which stay as they were, in the order they were merged, each once.
+      const real = readFileSync(join(import.meta.dirname, "..", file), "utf8");
+      const listed = (t: string) =>
+        t.slice(t.indexOf(`\n${heading}\n`) + heading.length + 1).split(/\n#{1,2} /)[0].split("\n").filter((l) => l.startsWith("- "));
+      assert.deepEqual(listed(text), [...listed(real), readmeLine(first, REPO), readmeLine(second, REPO)]);
+      assert.ok(section.trimEnd().endsWith(`\n${readmeLine(first, REPO)}\n${readmeLine(second, REPO)}`), section.slice(-400));
+      for (const n of [NEW, NEW + 1]) assert.equal(text.split(`(${url(n)})`).length, 2, `${file} lists #${n} once`);
       assert.ok(section.includes(`\n\n${READMES[file as keyof typeof READMES].lead}\n\n`));
+      assert.equal(text.split(READMES[file as keyof typeof READMES].lead).length, 2, file);
     }
   });
 });
@@ -301,7 +316,9 @@ test("the command line leaves both READMEs alone when one heading is missing", (
   sandbox((dir, run, put) => {
     writeFileSync(join(dir, "README.ko.md"), "# 제목\n");
     const before = readFileSync(join(dir, "README.md"), "utf8");
-    assert.throws(() => run("readme", "--pr-json", put("pr.json", api(14, "T", "espetro", [])), "--owner", OWNER, "--repo", REPO));
+    // A pull request README.md doesn't list, so a write to it would show.
+    assert.ok(!before.includes(`(${url(NEW)})`));
+    assert.throws(() => run("readme", "--pr-json", put("pr.json", api(NEW, "T", "espetro", [])), "--owner", OWNER, "--repo", REPO));
     assert.equal(readFileSync(join(dir, "README.md"), "utf8"), before);
   });
 });
@@ -332,9 +349,9 @@ test("the command line works when started through a symbolic link to its folder"
       const run = (...args: string[]) =>
         execFileSync(process.execPath, [join(link, "scripts/credits.mjs"), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
       assert.throws(() => run(), /usage/);
-      const out = run("readme", "--pr-json", put("pr.json", api(14, P14.title, "espetro", ["enhancement"])), "--owner", OWNER, "--repo", REPO);
-      assert.match(out, /README\.md: added #14/);
-      for (const file of Object.keys(READMES)) assert.ok(readFileSync(join(dir, file), "utf8").includes(`(${url(14)})`), file);
+      const out = run("readme", "--pr-json", put("pr.json", api(NEW, P14.title, "espetro", ["enhancement"])), "--owner", OWNER, "--repo", REPO);
+      assert.match(out, new RegExp(`README\\.md: added #${NEW}\\b`));
+      for (const file of Object.keys(READMES)) assert.ok(readFileSync(join(dir, file), "utf8").includes(`(${url(NEW)})`), file);
     } finally {
       rmSync(outer, { recursive: true, force: true });
     }
@@ -344,10 +361,11 @@ test("the command line works when started through a symbolic link to its folder"
 test("hostile titles through the command line add one clean line to each README", () => {
   sandbox((dir, run, put) => {
     for (const [i, title] of HOSTILE.entries()) {
-      run("readme", "--pr-json", put("pr.json", api(100 + i, title, "espetro", ["bug"])), "--owner", OWNER, "--repo", REPO);
+      run("readme", "--pr-json", put("pr.json", api(NEW + i, title, "espetro", ["bug"])), "--owner", OWNER, "--repo", REPO);
     }
+    const ours = HOSTILE.map((_, i) => `(${url(NEW + i)})`);
     for (const file of Object.keys(READMES)) {
-      const added = readFileSync(join(dir, file), "utf8").split("\n").filter((l) => l.includes("/pull/1") && l.startsWith("- "));
+      const added = readFileSync(join(dir, file), "utf8").split("\n").filter((l) => l.startsWith("- ") && ours.some((u) => l.includes(u)));
       assert.equal(added.length, HOSTILE.length);
       for (const l of added) assert.match(l, /^- \*\*Fix\*\* \[.*\]\(https:\/\/github\.com\/impinethanku\/speak-to-me-for-orca\/pull\/\d+\) by \[@espetro\]\(https:\/\/github\.com\/espetro\)$/);
     }
@@ -553,7 +571,7 @@ test("six credits runs that start from the same main all get into the READMEs", 
   let passed = false;
   try {
     const { bare, git } = origin(dir);
-    const numbers = [41, 42, 43, 44, 45, 46];
+    const numbers = [0, 1, 2, 3, 4, 5].map((i) => NEW + i);
     // Every run clones main before any of them pushes, so all six overlap.
     const setups = numbers.map((n) => runner(dir, bare, git, n));
     // Each push waits at a gate. A round starts once every run still going is
@@ -627,7 +645,7 @@ test("six credits runs that start from the same main all get into the READMEs", 
     }
     for (const n of numbers) assert.equal(results.get(n)?.code, 0, `#${n}: ${results.get(n)?.out}`);
     assert.ok(rounds >= numbers.length, `only ${rounds} rounds`);
-    assert.match(results.get(46)!.out, /rejected/);
+    assert.match(results.get(numbers[5])!.out, /rejected/);
     for (const file of Object.keys(READMES)) {
       const text = git(dir, "--git-dir", bare, "show", `main:${file}`);
       for (const n of numbers) assert.equal(text.split(`(${url(n)})`).length, 2, `${file} lists #${n} once`);
@@ -661,11 +679,11 @@ test("the credits run fails with an error when every push is refused", async (t)
     const { bare, git } = origin(dir);
     writeFileSync(join(bare, "hooks/pre-receive"), "#!/bin/sh\necho refused >&2\nexit 1\n");
     chmodSync(join(bare, "hooks/pre-receive"), 0o755);
-    const r = runner(dir, bare, git, 47);
+    const r = runner(dir, bare, git, NEW);
     const { code, out } = await start(r, { ...r.env, PATH: path }).done;
     assert.equal(code, 1, out);
     assert.match(out, /::error::could not push the credits after \d+ tries/);
-    for (const file of Object.keys(READMES)) assert.ok(!git(dir, "--git-dir", bare, "show", `main:${file}`).includes(`(${url(47)})`));
+    for (const file of Object.keys(READMES)) assert.ok(!git(dir, "--git-dir", bare, "show", `main:${file}`).includes(`(${url(NEW)})`));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
