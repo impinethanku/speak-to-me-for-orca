@@ -80,6 +80,13 @@ test("only a new message in the chat being read stops the reading", async () => 
   }
 });
 
+test("the unread part of an answer skips what streaming already read", () => {
+  const heard = new Set(["Start."]);
+  assert.equal(background.unreadAnswer("Start. Rest of the answer.", 6, heard), "Rest of the answer.");
+  assert.equal(background.unreadAnswer("Start. Rest of the answer.", 0, heard), "Rest of the answer.");
+  assert.equal(background.unreadAnswer("Start.", 6, heard), "");
+});
+
 test("streaming starts reading a complete sentence before the reply is ready", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 4_000_000 });
   const run = async (seconds: number) => {

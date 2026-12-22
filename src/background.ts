@@ -411,6 +411,7 @@ export function skip() {
     settled.add(id);
     for (let i = queue.length - 1; i >= 0; i--) if (queue[i].reply.id === id) queue.splice(i, 1);
     liveHeard.delete(id);
+    liveAt.delete(id);
     liveSince.delete(id);
   }
   stopReading();
@@ -497,11 +498,22 @@ function questionKeys(r: Reply): string[] {
 
 /** Reply id -> complete sentences already queued while the answer was still being written. */
 const liveHeard = new Map<string, Set<string>>();
+/** Reply id -> characters of the answer already covered by streamed sentences. */
+const liveAt = new Map<string, number>();
 /** Reply id -> when its unfinished answer first had text, so a note is not read before a tool call follows. */
 const liveSince = new Map<string, number>();
 /** A sentence is complete when it ends with terminal punctuation; a heading or list item waits for the final answer. */
 const completeSentence = (text: string) => /[.!?\u3002\uff01\uff1f\u2026]\s*$/.test(text);
 const LIVE_WAIT_MS = 1_500;
+
+
+/** What is left of an answer after streaming, with sentences already heard left out. */
+export function unreadAnswer(answer: string, at = 0, heard?: Set<string>): string | undefined {
+  const remaining = answer.slice(Math.max(0, Math.min(at, answer.length)));
+  if (!at && !heard?.size) return undefined;
+  const sentences = splitSentences(remaining).filter((sentence) => !heard?.has(sentence.text));
+  return sentences.length ? sentences.map((sentence) => sentence.text).join(" ") : "";
+}
 
 /** Replies already introduced with "From <bot>.", so their later parts don't repeat it. */
 const introduced = new Set<string>();
@@ -645,15 +657,24 @@ async function tick() {
         remember(r);
         // A chat made since then can have its first answer before it is first seen here: that one is new.
         const old = first && r.at <= startedAt;
-        if (!r.live) liveSince.delete(r.id);
+        if (!r.live) {
+          liveSince.delete(r.id);
+          if ((liveAt.get(r.id) ?? 0) > r.answer.length) liveAt.delete(r.id);
+        }
         // Notes the agent finished while still working are read straight away, in order.
         const had = notesQueued.get(r.id) ?? 0;
         const notes = r.notes ?? [];
         if (notes.length > had) {
           notesQueued.set(r.id, notes.length);
           if (!old && !r.fromAgent && !settled.has(r.id) && (prefs.notes ?? true)) {
-            const heard = liveHeard.get(r.id);
-            for (const note of notes.slice(had)) if (!heard?.has(note)) queue.push({ reply: r, chat, at: 0, since: Date.now(), note });
+            const heard = liveHeard.get(r.id) ?? new Set<string>();
+            for (const note of notes.slice(had)) {
+              const sentences = splitSentences(note).map((sentence) => sentence.text);
+              const fresh = sentences.filter((text) => !heard.has(text));
+              if (fresh.length) queue.push({ reply: r, chat, at: 0, since: Date.now(), note: fresh.join(" ") });
+              for (const text of sentences) heard.add(text);
+            }
+            liveHeard.set(r.id, heard);
           }
         }
         // Streaming: read the complete sentences of the unfinished answer, but not a note that a tool call may follow.
@@ -662,15 +683,19 @@ async function tick() {
           if (since === undefined) liveSince.set(r.id, Date.now());
           else if (Date.now() - since >= LIVE_WAIT_MS) {
             const heard = liveHeard.get(r.id) ?? new Set<string>();
+            let at = liveAt.get(r.id) ?? 0;
             const fresh: string[] = [];
             for (const sentence of splitSentences(r.answer)) {
-              if (!completeSentence(sentence.text) || heard.has(sentence.text)) continue;
+              if (!completeSentence(sentence.text)) continue;
+              at = Math.max(at, sentence.to);
+              if (heard.has(sentence.text)) continue;
               heard.add(sentence.text);
               fresh.push(sentence.text);
             }
             // One queue item per poll: one player session reads the whole batch, not one per sentence.
             if (fresh.length) queue.push({ reply: r, chat, at: 0, since: Date.now(), note: fresh.join(" ") });
             liveHeard.set(r.id, heard);
+            liveAt.set(r.id, at);
           }
         }
         // A question is the agent waiting on the person: it is read even when the reply already was,
@@ -692,13 +717,13 @@ async function tick() {
         // Only replies to the person: a bot answering another agent's mail is not read out.
         if (old || r.fromAgent) continue;
         // What streaming already read is left out of the final answer.
-        const heard = liveHeard.get(r.id);
-        const only = heard?.size ? splitSentences(r.answer).filter((sentence) => !heard.has(sentence.text)).map((sentence) => sentence.text).join(" ") : undefined;
+        const only = unreadAnswer(r.answer, liveAt.get(r.id) ?? 0, liveHeard.get(r.id));
         const at = queue.findIndex((q) => q.chat.id === chat.id && !q.note && !q.interrupt);
 
         if (at >= 0) queue.splice(at, 1);
         queue.push({ reply: r, chat, at: Date.now(), since: Date.now(), only });
         liveHeard.delete(r.id);
+        liveAt.delete(r.id);
         liveSince.delete(r.id);
       }
     }
@@ -829,8 +854,7 @@ export async function readLatest() {
   if (isReady(latest)) settled.add(latest.id); // finished but not queued yet: it would be read a second time
   readingItem = undefined;
   const chat = chats.find((c) => c.id === conversationId);
-  const heard = liveHeard.get(latest.id);
-  const only = heard?.size ? splitSentences(latest.answer).filter((sentence) => !heard.has(sentence.text)).map((sentence) => sentence.text).join(" ") : undefined;
+  const only = unreadAnswer(latest.answer, liveAt.get(latest.id) ?? 0, liveHeard.get(latest.id));
   void read(latest, { only, voice: voiceOf(chat), label: chat ? chatLabel(chat) : "", chat });
 }
 
