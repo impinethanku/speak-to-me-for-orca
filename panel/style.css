@@ -139,8 +139,9 @@ h2 {
 
 .rows .row {
   display: grid;
-  /* Names and controls share the width; the narrowest panel keeps room for "Add a word or phrase…". */
-  grid-template-columns: minmax(0, 1fr) minmax(152px, 1fr);
+  /* The names' column fits the longest name and stays that wide, so a wide panel does not pull a control away
+     from its name; the narrowest panel keeps room for "Add a word or phrase…". */
+  grid-template-columns: minmax(0, 172px) minmax(152px, 1fr);
 }
 
 /* A name lines up with the middle of its control, as the text in the boxes does. */
@@ -148,9 +149,19 @@ h2 {
   padding-bottom: 2px;
 }
 
-/* A switch needs no such room: its name gets the rest of the line. */
+.rows .row > .select,
+.rows .row > input:not(.switch) {
+  max-width: 240px;
+}
+
+/* A switch starts where the lists do; in a narrow panel a long name moves it along instead of wrapping. */
 .rows .row:has(> .switch) {
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.rows .row:has(> .switch) > span {
+  min-width: min(172px, 100% - 164px);
 }
 
 /* The server's four boxes start where the other lists' controls do, and keep room for themselves at the narrowest. */
@@ -454,7 +465,7 @@ details[open] summary svg {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin: 4px 0 8px min(50% + 6px, 100% - 152px);
+  margin: 4px 0 8px min(184px, 100% - 152px);
 }
 
 .tag {
@@ -462,21 +473,17 @@ details[open] summary svg {
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  height: 24px;
+  height: 22px;
   padding: 0 5px 0 8px;
   border: none;
-  border-radius: var(--radius);
   background: var(--track);
-  font-size: 12px;
+  font-size: 10px;
 }
 
 .tag span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* The line box is centred, which leaves the letters low: capitals by under 1px, small letters by about 2px. */
-  position: relative;
-  top: -1px;
 }
 
 .tag svg {
