@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -283,6 +283,30 @@ test("the command line leaves both READMEs alone when one heading is missing", (
     const before = readFileSync(join(dir, "README.md"), "utf8");
     assert.throws(() => run("readme", "--pr-json", put("pr.json", api(14, "T", "espetro", [])), "--owner", OWNER, "--repo", REPO));
     assert.equal(readFileSync(join(dir, "README.md"), "utf8"), before);
+  });
+});
+
+test("the command line works when started through a symbolic link to its folder", (t) => {
+  sandbox((dir, _run, put) => {
+    // macOS temporary folders sit behind a link like this one.
+    const outer = mkdtempSync(join(tmpdir(), "credits-link-"));
+    try {
+      const link = join(outer, "link");
+      try {
+        symlinkSync(dir, link, "dir");
+      } catch {
+        t.skip("symbolic links cannot be made here");
+        return;
+      }
+      const run = (...args: string[]) =>
+        execFileSync(process.execPath, [join(link, "scripts/credits.mjs"), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      assert.throws(() => run(), /usage/);
+      const out = run("readme", "--pr-json", put("pr.json", api(14, P14.title, "espetro", ["enhancement"])), "--owner", OWNER, "--repo", REPO);
+      assert.match(out, /README\.md: added #14/);
+      for (const file of Object.keys(READMES)) assert.ok(readFileSync(join(dir, file), "utf8").includes(`(${url(14)})`), file);
+    } finally {
+      rmSync(outer, { recursive: true, force: true });
+    }
   });
 });
 

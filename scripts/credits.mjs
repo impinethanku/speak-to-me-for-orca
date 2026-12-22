@@ -10,7 +10,7 @@
 // script as data (a JSON file, never a shell word), and every title is cleaned
 // and Markdown-escaped before it is written anywhere.
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -287,7 +287,18 @@ function main() {
   else throw new Error('usage: credits.mjs readme|release ...')
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Run only as a command, not when imported. The path Node was given can go
+// through a symbolic link (macOS temporary folders do) while import.meta.url is
+// the real path, so both are compared as real paths.
+const realPath = (path) => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+
+if (process.argv[1] && realPath(fileURLToPath(import.meta.url)) === realPath(process.argv[1])) {
   try {
     main()
   } catch (e) {
