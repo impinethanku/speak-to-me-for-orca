@@ -328,7 +328,9 @@ async function say(text: string) {
   reading = controller;
   try {
     const { voice, rate, pitch, volume, lang } = prefs;
-    const clip = await deps.speak({ text, voice, rate, pitch, volume, lang }, controller.signal);
+    // A server voice needs its server's settings, as a reply read aloud has them. It never falls
+    // back: a note that the server could not say is left unsaid, never sent to Microsoft instead.
+    const clip = await deps.speak({ text, voice, rate, pitch, volume, lang, server: prefs.apiTts }, controller.signal);
     const last = clip.boundaries.at(-1);
     await playOnce(Buffer.from(clip.audio, "base64"), last ? (last.offset + last.duration) / HNS + TAIL : undefined, controller.signal, (clip.format as AudioFormat) ?? "mp3");
   } catch {

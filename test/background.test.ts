@@ -1485,3 +1485,34 @@ test("skipping a reply also ends the speech still being made for it", async () =
     mock.timers.reset();
   }
 });
+
+test("the spoken on/off note goes to a server voice with the server's settings, as a reply does", async () => {
+  const server = { url: "http://127.0.0.1:9/v1", key: "", model: "tts-1", voice: "alloy" };
+  const asked: unknown[] = [];
+  background.start({
+    chats: async () => [],
+    revisions: async () => new Map(),
+    chatReplies: async () => [],
+    lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: "", fingerprint: "" }),
+    replies: async () => [],
+    speak: async (input) => {
+      asked.push(input);
+      throw new Error("No TTS server configured");
+    },
+    synth: () => new Promise(() => {}),
+    log: () => {},
+  });
+  background.panelPulse(false, { ...(prefs as object), voice: "api:alloy", apiTts: server } as never);
+  try {
+    await background.toggleMuted();
+    await background.toggleMuted();
+    assert.equal(asked.length, 2);
+    for (const input of asked as { voice: string; server?: unknown }[]) {
+      assert.equal(input.voice, "api:alloy");
+      assert.deepEqual(input.server, server);
+    }
+  } finally {
+    background.stop();
+  }
+});
