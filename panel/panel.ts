@@ -7,8 +7,8 @@
  * synthesized ahead, and the spoken word highlighted with the CSS Custom Highlight API.
  */
 
-import { align, signed, splitSentences, stripMarkdown, voiceName, wordAt, type Boundary, type Sentence, type Word } from "../src/text.ts";
-import { freshVoices, isApiVoice, isOfflineVoice, localName, mayFallBack, offeredVoices, replacementVoice, VOICES_WARNING, withModel } from "../src/voices.ts";
+import { align, signed, splitSentences, stripMarkdown, wordAt, type Boundary, type Sentence, type Word } from "../src/text.ts";
+import { freshVoices, isApiVoice, isOfflineVoice, listedVoice, mayFallBack, offeredVoices, replacementVoice, shownVoiceName, VOICES_WARNING, withModel } from "../src/voices.ts";
 import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command } from "../src/keys.ts";
@@ -813,8 +813,8 @@ const SPEED_PRESETS = [-25, 0, 25, 50, 100];
 // Offline voices come from the worker with an engine prefix ("win:", "say:", "pocket:", "sherpa:"):
 // no word timings, no pitch, and the text never leaves this computer.
 const isOffline = (v: { ShortName: string; Offline?: boolean }) => v.Offline === true || isOfflineVoice(v.ShortName);
-const nameOf = (v: { ShortName: string; Locale: string }) =>
-  isOffline(v) ? localName(v.ShortName).replace(/^Microsoft /, "").replace(/ Desktop$/, "") : voiceName(v.ShortName, v.Locale);
+// A server voice is named by what follows "api:", never cut as if it were an Edge name.
+const nameOf = (v: { ShortName: string; Locale: string }) => shownVoiceName(v, isOffline(v));
 // "Read new replies aloud" is the worker's on/off switch (shared with Ctrl+M and the status bar item), handled on its own.
 const RULE_SELECTS = ["code", "links", "paths", "ids", "tables"] as const;
 
@@ -1402,7 +1402,7 @@ function syncVoices() {
       .map(([language, list]) => {
         const group = document.createElement("optgroup");
         group.label = language;
-        for (const v of list) group.append(new Option(`${nameOf(v)} (${isOffline(v) && v.Locale ? localeName(v.Locale) : v.Gender})`, v.ShortName));
+        for (const v of list) group.append(new Option(listedVoice(v, isOffline(v), isOffline(v) && v.Locale ? localeName(v.Locale) : v.Gender), v.ShortName));
         return group;
       }),
   );

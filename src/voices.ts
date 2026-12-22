@@ -3,6 +3,8 @@
  * of Node imports. An id is "<engine>:<name>" for every offline engine; Edge voices have no prefix.
  */
 
+import { voiceName } from "./text.ts";
+
 export const OFFLINE_ENGINES = ["win", "say", "pocket", "sherpa", "espeak", "flite", "custom"] as const;
 export type OfflineEngine = (typeof OFFLINE_ENGINES)[number];
 
@@ -37,6 +39,16 @@ export const localName = (shortName: string) => {
   const engine = engineOf(shortName);
   return engine ? shortName.slice(engine.length + 1) : shortName;
 };
+
+/** A voice as the panel names it: a server voice by what follows "api:", an offline one by its own name, an Edge one by its short name. */
+export function shownVoiceName(v: { ShortName: string; Locale: string }, offline: boolean): string {
+  if (isApiVoice(v.ShortName)) return localName(v.ShortName);
+  return offline ? localName(v.ShortName).replace(/^Microsoft /, "").replace(/ Desktop$/, "") : voiceName(v.ShortName, v.Locale);
+}
+
+/** A voice's line in the list: its name, then `detail` (gender or language) in brackets; a server voice has none to give. */
+export const listedVoice = (v: { ShortName: string; Locale: string }, offline: boolean, detail: string) =>
+  isApiVoice(v.ShortName) ? shownVoiceName(v, offline) : `${shownVoiceName(v, offline)} (${detail})`;
 
 /** Where text goes when read with a voice: Microsoft, this computer, or the person's own server. */
 export type VoiceClass = "edge" | "offline" | "server";
