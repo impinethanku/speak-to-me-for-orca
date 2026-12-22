@@ -150,7 +150,19 @@ summary,
   /* The names' column fits the longest name and stays that wide, so a wide panel does not pull a control away
      from its name. In a narrow panel a longer name moves its control along instead of wrapping, and the others
      keep room for "Add a word or phrase…". */
-  grid-template-columns: minmax(max-content, min(172px, 100% - 160px)) minmax(0, 1fr);
+  grid-template-columns: minmax(max-content, min(var(--names, 172px), 100% - 160px)) minmax(0, 1fr);
+}
+
+/* What goes in these boxes can be long (an address, a key, a phrase), so they start right after the group's longest
+   name and take the rest of the line. */
+.server-rows {
+  --names: 60px;
+  --control: none;
+}
+
+#skip-group {
+  --names: 96px;
+  --control: none;
 }
 
 /* A bot's name can be any length: it is cut instead. */
@@ -164,7 +176,7 @@ summary,
 }
 
 .rows .row > :is(.select, .button, input:not(.switch)) {
-  max-width: 240px;
+  max-width: var(--control, 240px);
 }
 
 .rows .row > .switch {
@@ -472,7 +484,7 @@ details[open] summary svg {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin: 4px 0 8px min(184px, 100% - 148px);
+  margin: 4px 0 8px min(108px, 100% - 148px);
 }
 
 .tag {
