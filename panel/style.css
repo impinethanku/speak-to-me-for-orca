@@ -67,7 +67,7 @@ h2 {
 .help {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .icon-button {
@@ -164,8 +164,13 @@ h2 {
 }
 
 /* A line about the control just above it, close under its row. */
+.rows .row:has(+ .row-help) {
+  min-height: 0;
+  padding-top: 6px;
+}
+
 .row-help {
-  margin: -4px 0 8px;
+  margin: 3px 0 8px;
 }
 
 .row-help:last-child {
@@ -174,7 +179,7 @@ h2 {
 
 /* At the narrowest, the boxes keep room for "Add a word or phrase…"; the names wrap instead. */
 #skip-group .row {
-  grid-template-columns: min(128px, 36%) minmax(0, 1fr);
+  grid-template-columns: min(128px, 40%) minmax(0, 1fr);
 }
 
 /* A voice name needs the room more than a bot name does. */
@@ -456,7 +461,7 @@ details[open] summary svg {
 }
 
 #skip-group .tags {
-  margin-left: calc(min(128px, 36%) + 12px);
+  margin-left: calc(min(128px, 40%) + 12px);
 }
 
 .tag {
@@ -705,7 +710,7 @@ input[type="password"] {
   width: 100%;
   min-width: 0;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 8px 2px; /* the text would sit 1px lower than in the lists */
   font: inherit;
   color: var(--fg);
   background: var(--bg);
