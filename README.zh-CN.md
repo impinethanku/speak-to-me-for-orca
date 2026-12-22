@@ -174,6 +174,8 @@ Speak to Me 也可以朗读已配对的 Orca 服务器上的会话，例如通�
 
 ### 朗读哪些内容
 
+**逐句流式朗读回复** 会在 Agent 还在输出时开始朗读完整句子。需要开启“过程说明”；出现工具调用时会停止，最终答案会跳过已经读过的内容。关闭后保持等待完整回复再朗读。
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/stm-reading-dark.png">
   <img src="docs/stm-reading-light.png" alt="朗读设置的逐项说明：过程说明或回答、逐词高亮、状态栏中的 Agent 名称和聊天标题、代码、单行命令、链接、文件路径、ID 和表格">

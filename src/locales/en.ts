@@ -129,7 +129,12 @@ export const en = {
   "reading.title": "Reading",
   "reading.read": "What to read",
   "reading.answersOnly": "Answers only",
+
   "reading.notesToo": "Progress notes too",
+
+  "reading.streaming": "Stream replies sentence by sentence",
+  "reading.streamingHelp": "Start reading while the agent is still writing. Only complete sentences are read, and a tool call stops the stream. Needs notes turned on.",
+
   "reading.highlight": "Highlight each word",
   "reading.botName": "Bot name in status bar",
   "reading.chatTitle": "Chat title in status bar",

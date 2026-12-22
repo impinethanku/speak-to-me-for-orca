@@ -199,6 +199,8 @@ Speak to Me는 페어링된 Orca 서버의 대화도 읽을 수 있습니다. �
 
 ### 읽을 내용
 
+**문장 단위 스트리밍**은 에이전트가 아직 답변을 쓰는 동안 완성된 문장을 먼저 읽습니다. 노트 읽기가 켜져 있어야 하며, 도구 호출이 나오면 멈춥니다. 최종 답변에서 이미 읽은 부분은 건너뜁니다. 끄면 전체 답변을 기다렸다가 읽습니다.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/stm-reading-dark.png">
   <img src="docs/stm-reading-light.png" alt="읽을 내용 설정을 하나씩 설명한 그림. 상태 표시줄의 봇 이름과 채팅 제목 길이 포함">

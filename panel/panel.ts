@@ -47,6 +47,8 @@ const defaults = {
   wordHighlight: true,
   autoRead: true,
   notes: true,
+  /** Read complete sentences while the agent is still writing; off keeps the wait-for-the-end behaviour. */
+  streaming: false,
   rules: { ...defaultRules } as SpeechRules,
   /** Bots (by folder name) and words that are not read aloud. */
   mutedBots: [] as string[],
@@ -485,6 +487,8 @@ function dropLeftover() {
 }
 
 function stop() {
+  // The worker may be reading aloud while the panel is idle; its stop must reach the worker too.
+  request("skip", {}).catch(() => {});
   if (state === "idle") return;
   dismiss();
   finish();
@@ -765,6 +769,7 @@ async function pulse() {
         wanted: picked ?? CURRENT,
         include: "answer",
         notes: settings.notes,
+        streaming: settings.streaming,
         rules: settings.rules,
         mutedBots: settings.mutedBots,
         mutedWords: settings.mutedWords,
@@ -931,6 +936,7 @@ function renderSettings() {
   $<HTMLInputElement>("wordHighlight").checked = settings.wordHighlight;
   for (const key of ADVANCED) $<HTMLInputElement>(key).checked = settings[key];
   $<HTMLSelectElement>("notes").value = settings.notes ? "notes" : "answer";
+  $<HTMLInputElement>("streaming").checked = settings.streaming;
   $<HTMLInputElement>("barBot").value = String(settings.barBot);
   $<HTMLInputElement>("barTitle").value = String(settings.barTitle);
   for (const key of RULE_SELECTS) $<HTMLSelectElement>(`rule-${key}`).value = settings.rules[key];
@@ -1010,6 +1016,7 @@ for (const key of ["barBot", "barTitle"] as const) {
   });
 }
 $<HTMLSelectElement>("notes").addEventListener("change", (e) => setSettings({ notes: (e.target as HTMLSelectElement).value === "notes" }));
+$<HTMLInputElement>("streaming").addEventListener("change", (e) => setSettings({ streaming: (e.target as HTMLInputElement).checked }));
 for (const key of RULE_SELECTS) {
   $<HTMLSelectElement>(`rule-${key}`).addEventListener("change", (e) =>
     setSettings({ rules: { ...settings.rules, [key]: (e.target as HTMLSelectElement).value } as SpeechRules }),

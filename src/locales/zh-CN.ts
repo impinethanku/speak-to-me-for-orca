@@ -132,6 +132,8 @@ export const zhCN: Record<MessageKey, string> = {
   "reading.read": "读取内容",
   "reading.answersOnly": "仅回答",
   "reading.notesToo": "包括过程说明",
+  "reading.streaming": "逐句流式朗读回复",
+  "reading.streamingHelp": "Agent 还在输出时就开始朗读。只读完整句子，出现工具调用时停止。需要开启“过程说明”。",
   "reading.highlight": "逐词高亮",
   "reading.botName": "状态栏显示 Agent 名称",
   "reading.chatTitle": "状态栏显示聊天标题",

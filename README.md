@@ -184,6 +184,8 @@ The plugin uses the `orca` CLI on this computer to list and read the remote chat
 
 ### What gets read
 
+**Stream replies sentence by sentence** starts reading complete sentences while the agent is still writing. It needs notes turned on; a tool call stops the stream, and the final answer skips what was already read. Turn it off to keep waiting for the full reply.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/stm-reading-dark.png">
   <img src="docs/stm-reading-light.png" alt="Reading settings with each one explained: what to read, word highlight, bot name and chat title in the status bar, code, one-line commands, links, file paths, IDs, and tables">

@@ -141,6 +141,8 @@
             </select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
           </label>
           <label class="row"><span data-i18n="reading.highlight">Highlight each word</span><input id="wordHighlight" class="switch" type="checkbox" role="switch" /></label>
+          <label class="row"><span data-i18n="reading.streaming">Stream replies sentence by sentence</span><input id="streaming" class="switch" type="checkbox" role="switch" /></label>
+
         </div>
         <div class="rows" role="group" aria-labelledby="bar-head">
           <h3 id="bar-head" class="subhead" data-i18n="reading.statusBar">Status bar (characters)</h3>
@@ -148,6 +150,8 @@
           <label class="row"><span data-i18n="reading.chatTitleShort">Chat title</span><input id="barTitle" type="number" min="0" max="64" step="1" inputmode="numeric" aria-label="Chat title in status bar" aria-describedby="bar-help" data-i18n-aria-label="reading.chatTitle"></label>
           <p id="bar-help" class="help" data-i18n="reading.statusHelp">Shown while a reply is read. 0 hides that part.</p>
         </div>
+        <p class="help" data-i18n="reading.streamingHelp">Start reading while the agent is still writing. Only complete sentences are read, and a tool call stops the stream.</p>
+
         <details>
           <summary><span data-i18n="reading.codeLinksTables">Code, links and tables</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
           <div class="rows more-body">

@@ -335,6 +335,7 @@ const activate: Activate = (orca) => {
   });
   orca.panels.handle("replies", (input) => replies(input));
   orca.panels.handle("setMuted", (input) => bg.setMuted(Boolean((input as { muted?: boolean } | undefined)?.muted)));
+  orca.panels.handle("skip", () => bg.skip());
   orca.panels.handle("playing", (input) => {
     const { id, finished, sounded, chat } = (input ?? {}) as bg.Playing;
     bg.panelPlays(id, finished, sounded, chat);

@@ -43,10 +43,15 @@ export type Reply = {
   ready?: boolean;
   /** Orca chats only: the agent's notes so far that a tool call followed, so each one is finished. */
   notes?: string[];
+
   /** Orca chats only: questions the agent asked and is waiting on, in order; each is read once. */
   interrupts?: string[];
   /** Orca chats only: each question's own item id, in the same order, so one asked twice in the same words is still two. */
   interruptIds?: string[];
+
+  /** Orca chats only: the newest turn is still being written and ends with text, so its answer can be read early. */
+  live?: boolean;
+
 };
 
 /** Agents coordinating through Orca answer each other with this when there is nothing to say. */

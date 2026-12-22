@@ -80,6 +80,107 @@ test("only a new message in the chat being read stops the reading", async () => 
   }
 });
 
+test("streaming starts reading a complete sentence before the reply is ready", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 4_000_000 });
+  const run = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1_000);
+      for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const live = { ...reply("A", "live"), at: 4_002_500, answer: "First sentence. Second", done: false, idle: false, ready: false, live: true } as Reply;
+  const spoken: string[] = [];
+  background.start({
+    chats: async () => [{ id: "chat:A", epoch: "e", title: "A" }],
+    revisions: async () => new Map([["A", "1"]]),
+    chatReplies: async () => [live],
+    lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: null, fingerprint: "" }),
+    replies: async () => [live],
+    speak: () => new Promise(() => {}),
+    synth: (text) => (spoken.push(text), new Promise(() => {})),
+    log: () => {},
+  });
+  background.panelPulse(false, Object.assign({}, prefs, { streaming: true, notes: true }) as never);
+  try {
+    await run(3);
+    assert.ok(spoken.some((text) => text.includes("First sentence.")));
+    assert.ok(!spoken.some((text) => text.includes("Second")));
+  } finally {
+    background.stop();
+    mock.timers.reset();
+  }
+});
+
+test("skip drops the rest of a streamed reply", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 6_000_000 });
+  const run = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1_000);
+      for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const live = { ...reply("A", "skip"), at: 6_002_500, answer: "First sentence. Second sentence.", done: false, idle: false, ready: false, live: true } as Reply;
+  const spoken: string[] = [];
+  background.start({
+    chats: async () => [{ id: "chat:A", epoch: "e", title: "A" }],
+    revisions: async () => new Map([["A", "1"]]),
+    chatReplies: async () => [live],
+    lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: null, fingerprint: "" }),
+    replies: async () => [live],
+    speak: () => new Promise(() => {}),
+    synth: (text) => (spoken.push(text), new Promise(() => {})),
+    log: () => {},
+  });
+  background.panelPulse(false, Object.assign({}, prefs, { streaming: true, notes: true }) as never);
+  try {
+    await run(3);
+    assert.equal(spoken.length, 1);
+    assert.ok(spoken[0].includes("First sentence.") && spoken[0].includes("Second sentence."));
+    const before = spoken.length;
+    background.skip();
+    await run(3);
+    assert.equal(spoken.length, before);
+    assert.equal(background.readingNow(), false);
+  } finally {
+    background.stop();
+    mock.timers.reset();
+  }
+});
+
+test("streaming off keeps waiting for the finished reply", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 5_000_000 });
+  const run = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1_000);
+      for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const live = { ...reply("A", "live"), at: 5_002_500, answer: "First sentence. Second", done: false, idle: false, ready: false, live: true } as Reply;
+  const spoken: string[] = [];
+  background.start({
+    chats: async () => [{ id: "chat:A", epoch: "e", title: "A" }],
+    revisions: async () => new Map([["A", "1"]]),
+    chatReplies: async () => [live],
+    lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: null, fingerprint: "" }),
+    replies: async () => [live],
+    speak: () => new Promise(() => {}),
+    synth: (text) => (spoken.push(text), Promise.reject(new Error("no audio"))),
+    log: () => {},
+  });
+  background.panelPulse(false, Object.assign({}, prefs, { streaming: false, notes: true }) as never);
+  try {
+    await run(3);
+    assert.deepEqual(spoken, []);
+    assert.equal(background.readingNow(), false);
+  } finally {
+    background.stop();
+    mock.timers.reset();
+  }
+});
+
 test("a remote chat is looked up by its full id", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 3_000_000 });
   const run = async (seconds: number) => {
