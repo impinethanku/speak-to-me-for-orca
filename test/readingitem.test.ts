@@ -59,6 +59,9 @@ test("a question read to its end is not read again when the panel plays its repl
     await run(1);
     void background.toggleMuted();
     await run(1);
+    // Turning it on removes the mute file before the note is said; on a busy computer that can take
+    // longer than the ticks above. The real setTimeout (not one of the mocked timers) waits for it, within a limit.
+    for (let i = 0; i < 200 && notes.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(notes.length, 2, "both notes are being said");
     assert.equal(background.readingNow(), true);
     background.panelPlays("chat:RI:1", true, true, "chat:RI");
