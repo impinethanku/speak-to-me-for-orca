@@ -164,6 +164,11 @@ h2 {
   margin-bottom: 0;
 }
 
+/* At the narrowest, the boxes keep room for "Add a word or phrase…"; the names wrap instead. */
+#skip-group .row {
+  grid-template-columns: min(128px, 36%) minmax(0, 1fr);
+}
+
 /* A voice name needs the room more than a bot name does. */
 #bot-voices-group .row {
   grid-template-columns: min(128px, 32%) minmax(0, 1fr);
@@ -440,6 +445,10 @@ details[open] summary svg {
   flex-wrap: wrap;
   gap: 4px;
   margin: 4px 0 8px 140px;
+}
+
+#skip-group .tags {
+  margin-left: calc(min(128px, 36%) + 12px);
 }
 
 .tag {

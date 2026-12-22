@@ -87,10 +87,10 @@
       <div class="group">
         <h2>Reading</h2>
         <div class="rows">
-          <label class="row"><span>Read</span>
+          <label class="row"><span>What to read</span>
             <span class="select"><select id="notes">
               <option value="answer">Answers only</option>
-              <option value="notes">Notes too</option>
+              <option value="notes">Progress notes too</option>
             </select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
           </label>
           <label class="row"><span>Highlight each word</span><input id="wordHighlight" class="switch" type="checkbox" role="switch" /></label>
@@ -108,7 +108,7 @@
               <option value="skip">Skip it</option>
             </select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
           </label>
-          <label class="row"><span>One-line commands</span><input id="rule-shortCode" class="switch" type="checkbox" role="switch" /></label>
+          <label class="row"><span>Read one-line commands</span><input id="rule-shortCode" class="switch" type="checkbox" role="switch" /></label>
           <label class="row"><span>Links</span>
             <span class="select"><select id="rule-links">
               <option value="skip">Skip them</option>
@@ -154,17 +154,17 @@
         </details>
       </div>
 
-      <div class="group">
+      <div id="skip-group" class="group">
         <h2>Don't read</h2>
         <div class="rows">
           <div class="row"><label for="mute-bot">Bots</label><span class="select"><select id="mute-bot"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span></div>
           <div id="muted-bots" class="tags" role="group" aria-label="Bots not read aloud"></div>
-          <div class="row"><label for="mute-word">Replies with</label><input id="mute-word" type="text" name="word" autocomplete="off" spellcheck="false" placeholder="Add words…" /></div>
+          <div class="row"><label for="mute-word">Skip replies with</label><input id="mute-word" type="text" name="word" autocomplete="off" spellcheck="false" placeholder="Add a word or phrase…" /></div>
           <div id="muted-words" class="tags" role="group" aria-label="Words whose replies are not read aloud"></div>
-          <div class="row"><label for="skip-line">Lines with</label><input id="skip-line" type="text" name="line" autocomplete="off" spellcheck="false" placeholder="Add words…" /></div>
+          <div class="row"><label for="skip-line">Skip lines with</label><input id="skip-line" type="text" name="line" autocomplete="off" spellcheck="false" placeholder="Add a word or phrase…" /></div>
           <div id="skipped-lines" class="tags" role="group" aria-label="Words whose lines are left out"></div>
         </div>
-        <p class="help">Replies from these bots, or with these words, stay silent unless you play them. With "Lines with", only that line is left out.</p>
+        <p class="help">Replies from these bots, or with these words, are not read unless you play them. "Skip lines with" leaves out only that line.</p>
       </div>
 
       <div class="group">

@@ -1132,7 +1132,7 @@ for (const picker of pickers) {
   picker.addEventListener("change", async () => {
     try {
       showShortcuts(await request<Shortcuts>("setShortcut", { command: picker.dataset.shortcut!, key: picker.value }));
-      setStatus("Shortcut saved.");
+      setStatus("Saved. Restart Orca to use it.");
     } catch (error) {
       setStatus(errorText(error), true);
       loadShortcuts();
