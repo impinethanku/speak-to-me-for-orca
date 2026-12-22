@@ -143,6 +143,11 @@ h2 {
   grid-template-columns: minmax(0, 1fr) minmax(152px, 1fr);
 }
 
+/* A name lines up with the middle of its control, as the text in the boxes does. */
+.row > :is(label, span):first-child {
+  padding-bottom: 2px;
+}
+
 /* A switch needs no such room: its name gets the rest of the line. */
 .rows .row:has(> .switch) {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -698,7 +703,7 @@ input[type="password"] {
   width: 100%;
   min-width: 0;
   height: 30px;
-  padding: 0 8px 2px; /* the text would sit 1px lower than in the lists */
+  padding: 0 8px 2px; /* lifts the text by 1px, to the middle of the box */
   font: inherit;
   color: var(--fg);
   background: var(--bg);
@@ -749,7 +754,7 @@ input[type="password"]:hover {
   appearance: none;
   width: 100%;
   height: 30px;
-  padding: 0 26px 0 8px;
+  padding: 0 26px 2px 8px; /* as in the boxes: the text in the middle */
   font: inherit;
   color: var(--fg);
   background: var(--bg);
