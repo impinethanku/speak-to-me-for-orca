@@ -155,17 +155,17 @@ If your usual voice is offline but a bot has an online one, that bot's replies g
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/stm-reading-dark.png">
-  <img src="docs/stm-reading-light.png" alt="Reading settings with each one explained: notes or answers, word highlight, bot name and chat title in the status bar, code, one-line commands, links, file paths, IDs, and tables">
+  <img src="docs/stm-reading-light.png" alt="Reading settings with each one explained: what to read, word highlight, bot name and chat title in the status bar, code, one-line commands, links, file paths, IDs, and tables">
 </picture>
 
 ### What stays quiet, and shortcuts
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/stm-quiet-dark.png">
-  <img src="docs/stm-quiet-light.png" alt="Settings with each one explained: bots, replies with, lines with, shortcuts, also outside Orca, and reset">
+  <img src="docs/stm-quiet-light.png" alt="Settings with each one explained: bots, skip replies with, skip lines with, shortcuts, also outside Orca, and reset">
 </picture>
 
-- **Replies with** keeps the whole reply quiet. **Lines with** leaves out just that line and reads the rest.
+- **Skip replies with** keeps the whole reply quiet. **Skip lines with** leaves out just that line and reads the rest.
 - You can still play a quiet reply yourself from the panel.
 - A new shortcut works after you restart Orca. To use it right away, open Orca's Settings → Shortcuts and choose **Reload from disk** in the menu beside **Edit file in Orca**.
 

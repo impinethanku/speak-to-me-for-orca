@@ -175,12 +175,12 @@ Orca 1.4.248 이상이 필요합니다. Windows 11, macOS 15, Ubuntu 26.04에서
 
 | 설정 | 설명 |
 | --- | --- |
-| **Read** | 일하는 중의 말까지 들을지, 답만 들을지 |
+| **What to read** | 일하는 중의 말까지 들을지(**Progress notes too**), 답만 들을지(**Answers only**) |
 | **Highlight each word** | 패널에서 들을 때 단어를 표시합니다. 온라인 목소리만 됩니다. |
 | **Bot name in status bar** | 답을 읽는 동안 상태 표시줄에 봇 이름을 몇 글자까지 보여 줄지. 0이면 안 보입니다. |
 | **Chat title in status bar** | 채팅 제목을 몇 글자까지 보여 줄지. 0이면 안 보입니다. |
 | **Code** | 있다고만 말하기, 전부 읽기, 건너뛰기 |
-| **One-line commands** | 짧은 명령은 읽게 할 수 있습니다. |
+| **Read one-line commands** | 짧은 명령은 읽게 할 수 있습니다. |
 | **Links** | 건너뛰기, 사이트 이름만, 전체 주소 |
 | **File paths** | 파일 이름만, 전체 경로, 건너뛰기 |
 | **Commit hashes, IDs** | 건너뛰기, "an ID"라고 말하기, 전부 읽기 |
@@ -196,11 +196,11 @@ Orca 1.4.248 이상이 필요합니다. Windows 11, macOS 15, Ubuntu 26.04에서
 | 설정 | 설명 |
 | --- | --- |
 | **Bots** | 이 봇들의 답은 저절로 읽지 않습니다. |
-| **Replies with** | 이 단어가 든 답은 통째로 읽지 않습니다. |
-| **Lines with** | 이 단어가 든 줄만 빼고 읽습니다. |
+| **Skip replies with** | 이 단어가 든 답은 통째로 읽지 않습니다. |
+| **Skip lines with** | 이 단어가 든 줄만 빼고 읽습니다. |
 | **Shortcuts** | Orca가 쓰지 않는 키 중에서 고릅니다. |
 | **Also outside Orca** | Windows에서만 있습니다. 다른 앱이 앞에 있어도 단축키가 작동합니다. |
-| **Reset everything to defaults** | 설정을 처음으로 돌립니다. 즐겨찾기, 봇 목소리, 읽지 않기로 한 봇과 답은 남습니다. |
+| **Reset settings to defaults** | 설정을 처음으로 돌립니다. 즐겨찾기, 봇 목소리, 읽지 않기로 한 봇과 단어, **Skip lines with** 목록, 서버 설정은 남습니다. |
 
 - 읽지 않기로 한 답도 패널에서 직접 들을 수 있습니다.
 - 새 단축키는 Orca를 다시 시작하면 적용됩니다. 바로 쓰려면 Orca 설정 → Shortcuts에서 **Edit file in Orca** 옆 메뉴의 **Reload from disk**를 누릅니다.
