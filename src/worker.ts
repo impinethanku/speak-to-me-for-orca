@@ -15,6 +15,7 @@ import { close, listVoices, synthesize, type Prosody, type Voice } from "./tts.t
 import * as chat from "./sources/chat.ts";
 import { openChat } from "./openchat.ts";
 import * as terminal from "./sources/transcripts.ts";
+import * as remote from "./sources/remote.ts";
 import type { Conversation, Reply } from "./replies.ts";
 import { engine } from "./sqlite.ts";
 import { focus } from "./sources/focus.ts";
@@ -151,13 +152,54 @@ export async function voices(): Promise<{ voices: Voice[]; failed: string[] }> {
 
 // ---------- replies ----------
 
-type Known = chat.ChatConversation | terminal.TranscriptConversation;
+type Known = chat.ChatConversation | terminal.TranscriptConversation | remote.RemoteConversation;
 /** The last listing, so `replies` and `pulse` know where a conversation lives without listing again. */
 const known = new Map<string, Known>();
 let listedAt = 0;
 let listing: Promise<{ conversations: Conversation[]; problems: string[] }> | undefined;
 /** Listing walks the transcript folders; the panel's pulse asks often, so answers are reused briefly. */
 const LIST_TTL_MS = 8_000;
+
+/** Remote chats come from the Orca CLI; the panel and the reader share one short-lived listing. */
+const REMOTE_TTL_MS = 10_000;
+let remoteAt = 0;
+let remoteListing: Promise<{ conversations: remote.RemoteConversation[]; problems: string[] }> | undefined;
+function remoteList(): Promise<{ conversations: remote.RemoteConversation[]; problems: string[] }> {
+  if (remoteListing && Date.now() - remoteAt < REMOTE_TTL_MS) return remoteListing;
+  remoteAt = Date.now();
+  const environments = bg.currentPrefs()?.remoteEnvironments ?? [];
+  remoteListing = (async () => {
+    const problems: string[] = [];
+    const conversations: remote.RemoteConversation[] = [];
+    for (const environment of environments) {
+      try {
+        const agents = await remote.listRemote(environment);
+        conversations.push(...remote.conversations(environment, agents));
+      } catch (error) {
+        problems.push(translate(bg.currentLocale(), "errors.remoteUnreadable", { environment, message: (error as Error).message }));
+      }
+    }
+    return { conversations, problems };
+  })();
+  remoteListing.catch(() => (remoteListing = undefined));
+  return remoteListing;
+}
+
+async function remoteConversation(id: string): Promise<remote.RemoteConversation | undefined> {
+  return (await remoteList()).conversations.find((c) => c.id === id);
+}
+
+/** A pending remote chat is looked at every tick; the CLI read is reused for a few seconds. */
+const REMOTE_READ_TTL_MS = 3_000;
+const remoteReads = new Map<string, { at: number; value: Promise<remote.RemoteRead> }>();
+function remoteRead(conversation: remote.RemoteConversation): Promise<remote.RemoteRead> {
+  const hit = remoteReads.get(conversation.id);
+  if (hit && Date.now() - hit.at < REMOTE_READ_TTL_MS) return hit.value;
+  const value = remote.readRemote(conversation.environment, conversation.sessionId);
+  remoteReads.set(conversation.id, { at: Date.now(), value });
+  value.catch(() => remoteReads.delete(conversation.id));
+  return value;
+}
 
 const publicShape = ({ id, source, agent, title, place, path, updatedAt, askedAt }: Known): Conversation => ({
   id,
@@ -190,8 +232,10 @@ async function list(force = false) {
     } catch (error) {
       problems.push(translate(bg.currentLocale(), "errors.transcriptsUnreadable", { message: (error as Error).message }));
     }
+    const remoteChats = await remoteList();
+    problems.push(...remoteChats.problems);
     known.clear();
-    for (const c of [...chats, ...terminals]) known.set(c.id, c);
+    for (const c of [...chats, ...terminals, ...remoteChats.conversations]) known.set(c.id, c);
     const conversations = [...known.values()].sort((a, b) => b.updatedAt - a.updatedAt).map(publicShape);
     return { conversations, problems };
   })();
@@ -209,6 +253,11 @@ async function find(id: string): Promise<Known> {
 export async function replies(input: unknown): Promise<Reply[]> {
   const { conversationId, limit = 30 } = (input ?? {}) as { conversationId?: string; limit?: number };
   if (typeof conversationId !== "string") throw invalid("conversationId is required");
+  if (conversationId.startsWith("remote:")) {
+    const conversation = await remoteConversation(conversationId);
+    if (!conversation) throw Object.assign(new Error(translate(bg.currentLocale(), "errors.conversationGone")), { code: "action_failed" });
+    return remote.toReplies(conversation, await remoteRead(conversation)).slice(-limit);
+  }
   const c = await find(conversationId);
   const list = c.source === "chat"
     ? await chat.replies((c as chat.ChatConversation).id.slice("chat:".length), (c as chat.ChatConversation).epoch, limit)
@@ -219,6 +268,7 @@ export async function replies(input: unknown): Promise<Reply[]> {
 
 /** Changes whenever the conversation may have a new or longer reply. Costs one lookup or one stat. */
 async function fingerprint(c: Known): Promise<string> {
+  if (c.id.startsWith("remote:")) return `${c.id}|${(c as remote.RemoteConversation).updatedAt}`;
   if (c.source === "chat") return `${c.id}|${await chat.revision(c.id.slice("chat:".length))}`;
   const s = await stat((c as terminal.TranscriptConversation).file);
   return `${c.id}|${s.size}|${s.mtimeMs}`;
@@ -236,8 +286,8 @@ export function latestAsked(conversations: Conversation[]): Conversation | undef
 export async function current(conversations: Conversation[]): Promise<{ id: string | null; how: "tab" | "folder" | "latest" | "empty-chat" }> {
   const f = await focus();
   if (f?.chatSessionId) {
-    const id = `chat:${f.chatSessionId}`;
-    if (conversations.some((c) => c.id === id)) return { id, how: "tab" };
+    const id = remote.conversationForSession(conversations, f.chatSessionId);
+    if (id) return { id, how: "tab" };
     // A chat with no reply yet is not listed; show it as empty rather than another chat.
     return { id: null, how: "empty-chat" };
   }
@@ -322,10 +372,21 @@ const activate: Activate = (orca) => {
     return { ...(await pulse(input)), muted: bg.isMuted(), waiting: bg.waitingUp() };
   });
   bg.start({
-    chats: () => chat.conversations(),
-    revisions: () => chat.revisions(),
-    chatReplies: (sessionId, epoch) => chat.replies(sessionId, epoch),
-    lastAsked: (sessionId) => chat.lastAsked(sessionId),
+    chats: async () => [...(chat.available() ? await chat.conversations() : []), ...(await remoteList()).conversations],
+    revisions: async () => {
+      const revs = await chat.revisions();
+      for (const c of (await remoteList()).conversations) revs.set(c.id, String(c.updatedAt));
+      return revs;
+    },
+    chatReplies: async (sessionId, epoch) => {
+      if (sessionId.startsWith("remote:")) {
+        const conversation = await remoteConversation(sessionId);
+        if (!conversation) return [];
+        return remote.latestReplies(conversation, await remoteRead(conversation));
+      }
+      return chat.replies(sessionId, epoch);
+    },
+    lastAsked: (sessionId) => (sessionId.startsWith("remote:") ? Promise.resolve(0) : chat.lastAsked(sessionId)),
     pulse: (wanted) => pulse({ conversationId: wanted }),
     replies: (conversationId) => replies({ conversationId }),
     speak,
@@ -362,6 +423,8 @@ const activate: Activate = (orca) => {
     lastPrefs = prefs;
     anywhereOn = prefs ? (prefs.anywhere ?? true) : false;
     anywhere();
+    remoteAt = 0; // the remote environment list may have changed
+    remoteListing = undefined;
   });
   // Keys changed in Orca's own keybindings file (and reloaded there) are followed outside Orca too.
   if (process.platform === "win32") watchFile(KEYS_FILE, { interval: 2000 }, () => (anywhere(), bg.refreshState()));

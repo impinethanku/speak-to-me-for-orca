@@ -61,6 +61,7 @@ const defaults = {
   /** Voice short names, in the order they were starred. */
   favourites: [] as string[],
 
+
   /** The OpenAI-compatible TTS server behind "api:" voices; an empty url turns it off. */
   apiTts: { url: "", key: "", model: "", voice: "", oldModels: [] as string[] },
   /** Advanced, for several sessions at once; all off unless turned on. A question an agent waits on is read before older replies. */
@@ -71,6 +72,10 @@ const defaults = {
   toneByKind: false,
   /** One timing line per reply in the plugin log. */
   metrics: false,
+
+
+  /** Paired Orca environments whose chats are read too. */
+  remoteEnvironments: [] as string[],
 
   /** GPT-SoVITS server and reference voice. */
   gptsovits: {
@@ -548,6 +553,8 @@ function seek(delta: number) {
 // =====================================================================================
 
 let conversations: Conversation[] = [];
+/** A remote chat picked in the panel, instead of the chat on screen. */
+let picked: string | null = null;
 /** The conversation shown: what the worker resolved "current" to. */
 let shownConversation: string | null = null;
 /** How the worker found the current chat: tab, folder, latest or empty-chat. */
@@ -701,11 +708,30 @@ function autoRead(fresh: Reply[]) {
   for (const r of fresh) if (r.ready ?? r.done) settled.add(r.id);
 }
 
+function renderRemotePicker() {
+  const remote = conversations.filter((c) => c.id.startsWith("remote:"));
+  const pick = $<HTMLSelectElement>("remote-chat");
+  $("remote-pick").hidden = !remote.length;
+  if (picked && !remote.some((c) => c.id === picked)) picked = null;
+  pick.replaceChildren(new Option(t("remote.current"), ""), ...remote.map((c) => new Option(c.title, c.id)));
+  pick.value = picked ?? "";
+}
+
+$<HTMLSelectElement>("remote-chat").addEventListener("change", (event) => {
+  picked = (event.target as HTMLSelectElement).value || null;
+  shownConversation = null;
+  shownFingerprint = "";
+  replies = [];
+  renderReplies();
+  void pulse();
+});
+
 async function listConversations(force = false) {
   try {
     const answer = await request<{ conversations: Conversation[]; problems: string[]; engine: string }>("conversations", { force });
     conversations = answer.conversations;
     if (answer.problems.length) setStatus(answer.problems.join(" "), true);
+    renderRemotePicker();
     renderGuess();
   } catch (error) {
     setStatus(errorText(error), true);
@@ -723,15 +749,17 @@ async function pulse() {
   pulsing = true;
   pulseAgain = false;
   try {
+
     const { conversationId, fingerprint, how, muted, bot, waiting } = await request<{ conversationId: string | null; fingerprint: string; how: string; muted?: boolean; bot?: string | null; waiting?: string[] }>("pulse", {
-      conversationId: CURRENT,
+      conversationId: picked ?? CURRENT,
+
       // The worker reads aloud by itself while no panel is on screen, with these settings.
       visible: !document.hidden,
       playing: playingNow(),
       prefs: {
         locale,
         autoRead: settings.autoRead,
-        wanted: CURRENT,
+        wanted: picked ?? CURRENT,
         include: "answer",
         notes: settings.notes,
         rules: settings.rules,
@@ -751,6 +779,8 @@ async function pulse() {
         rate: signed(settings.rate, "%"),
         pitch: signed(settings.pitch, "Hz"),
         volume: signed(settings.volume, "%"),
+        remoteEnvironments: settings.remoteEnvironments,
+
         gptsovits: settings.gptsovits,
       },
     });
@@ -894,6 +924,7 @@ function renderSettings() {
   $<HTMLSelectElement>("gpt-prompt-lang").value = settings.gptsovits.promptLang;
   $<HTMLSelectElement>("gpt-text-lang").value = settings.gptsovits.textLang;
   $<HTMLSelectElement>("gpt-media").value = settings.gptsovits.mediaType;
+  $<HTMLInputElement>("remote-environments").value = settings.remoteEnvironments.join(", ");
   $<HTMLInputElement>("wordHighlight").checked = settings.wordHighlight;
   for (const key of ADVANCED) $<HTMLInputElement>(key).checked = settings[key];
   $<HTMLSelectElement>("notes").value = settings.notes ? "notes" : "answer";
@@ -1042,6 +1073,12 @@ for (const [key, id] of Object.entries(GPT_FIELDS) as [keyof GptSovitsConfig, st
     setSettings({ gptsovits: { ...settings.gptsovits, [key]: value } as GptSovitsConfig });
   });
 }
+$<HTMLInputElement>("remote-environments").addEventListener("change", (event) => {
+  const input = event.target as HTMLInputElement;
+  const environments = [...new Set(input.value.split(/[,\uff0c\n]+/).map((value) => value.trim()).filter(Boolean))];
+  input.value = environments.join(", ");
+  setSettings({ remoteEnvironments: environments });
+});
 
 // ---------- bots and words not read aloud ----------
 

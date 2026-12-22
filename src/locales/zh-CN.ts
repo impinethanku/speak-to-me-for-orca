@@ -164,6 +164,13 @@ export const zhCN: Record<MessageKey, string> = {
   "reading.tablesRead": "逐行朗读",
   "reading.tablesMention": "仅提示",
 
+  "remote.pick": "远程会话",
+  "remote.current": "当前会话",
+  "remote.title": "远程 Orca 服务器",
+  "remote.environments": "环境",
+  "remote.placeholder": "Orca-Server",
+  "remote.help": "已配对的 Orca 环境，用逗号分隔。这些服务器上的会话回复也会被朗读。",
+
   "quiet.title": "不朗读",
   "quiet.bots": "Agent",
   "quiet.botsGroup": "不朗读的 Agent",
@@ -214,6 +221,7 @@ export const zhCN: Record<MessageKey, string> = {
   "errors.gptAudio": "GPT-SoVITS 返回的音频无法解码。",
   "errors.gptTimeout": "GPT-SoVITS 响应超时。",
   "errors.conversationGone": "该对话已不在列表中。",
+  "errors.remoteUnreadable": "无法读取远程 Orca 环境 {environment}：{message}",
   "errors.chatsUnreadable": "无法读取 Orca 聊天：{message}",
   "errors.transcriptsUnreadable": "无法读取终端会话记录：{message}",
   "errors.playerStopped": "播放器出错（{code}）",

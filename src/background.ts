@@ -58,6 +58,9 @@ export type Prefs = {
   barTitle?: number;
   /** The shortcuts also work while another window is in front (Windows). On unless turned off. */
   anywhere?: boolean;
+  /** Paired Orca environments whose chats are read too, by the names `orca environment list` prints. */
+  remoteEnvironments?: string[];
+
 };
 
 type Deps = {
@@ -290,7 +293,8 @@ function showWaiting() {
 function showSpeaking() {
   const shown = workerShown ?? (panelSounding ? panelShown : undefined);
   const chat = shown?.chat;
-  speakingChat = shown?.label && chat ? { id: chat.id, bot: botNames.get(chat.home ?? "")?.name ?? "" } : undefined;
+  speakingChat = shown?.label && chat && !chat.id.startsWith("remote:") ? { id: chat.id, bot: botNames.get(chat.home ?? "")?.name ?? "" } : undefined;
+
   const next = shown?.label ?? "";
   const nowSounding = Boolean(workerShown) || panelSounding;
   if (next === speaking && nowSounding === sounding) return;
@@ -600,7 +604,7 @@ async function tick() {
       }
     }
     for (const chat of chats) {
-      const sid = chat.id.slice("chat:".length);
+      const sid = chat.id.startsWith("remote:") ? chat.id : chat.id.slice("chat:".length);
       const rev = revs.get(sid) ?? "";
       const first = !seen.has(chat.id);
       if (!first && seen.get(chat.id) === rev && !pending.has(chat.id)) continue;
@@ -673,7 +677,7 @@ async function tick() {
     };
     // The session was started over or is gone: what it said before is not read.
     if (!chats.some((c) => c.id === chat.id && c.epoch === chat.epoch)) return void remove();
-    const sid = chat.id.slice("chat:".length);
+    const sid = chat.id.startsWith("remote:") ? chat.id : chat.id.slice("chat:".length);
     // Taken before the first lookup and kept for a retry: a message written since then is newer, and stops this reading.
     const asked = (next.asked ??= await deps.lastAsked(sid));
     if (asked > next.since) return void remove(); // asked again while it waited

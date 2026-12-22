@@ -80,6 +80,40 @@ test("only a new message in the chat being read stops the reading", async () => 
   }
 });
 
+test("a remote chat is looked up by its full id", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 3_000_000 });
+  const run = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1_000);
+      for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const id = "remote:Orca-Server:session-1";
+  const looked: string[] = [];
+  const remoteReply = { ...reply("session-1", "1"), id: `${id}:1`, conversationId: id, at: 3_002_500 } as Reply;
+  background.start({
+    chats: async () => [{ id, epoch: "1", title: "Remote bot" }],
+    revisions: async () => new Map([[id, "1"]]),
+    chatReplies: async (sessionId) => (looked.push(sessionId), [remoteReply]),
+    lastAsked: async (sessionId) => (looked.push(`asked:${sessionId}`), 0),
+    pulse: async () => ({ conversationId: null, fingerprint: "" }),
+    replies: async () => [remoteReply],
+    speak: () => new Promise(() => {}),
+    synth: () => new Promise(() => {}),
+    log: () => {},
+  });
+  background.panelPulse(false, prefs);
+  try {
+    await run(6);
+    assert.ok(looked.includes(id));
+    assert.ok(looked.includes(`asked:${id}`));
+    assert.equal(background.readingNow(), true);
+  } finally {
+    background.stop();
+    mock.timers.reset();
+  }
+});
+
 test("a failed lookup is tried again, and turning reading off during one stops it", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 2_000_000 });
   const run = async (seconds: number) => {
