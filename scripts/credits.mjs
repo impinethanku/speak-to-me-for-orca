@@ -233,7 +233,8 @@ const opts = (values, ...names) => {
 }
 
 function runReadme(values, root) {
-  opts(values, 'pr-json', 'repo')
+  // Without --owner the repository owner would be credited like anyone else.
+  opts(values, 'pr-json', 'repo', 'owner')
   const pr = readPr(JSON.parse(readFileSync(values['pr-json'], 'utf8')))
   const base = values.base ?? 'main'
   if (!pr.merged || pr.base !== base) throw new Error(`#${pr.number} is not a pull request merged into ${base}`)

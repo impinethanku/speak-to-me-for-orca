@@ -306,6 +306,17 @@ test("the command line leaves both READMEs alone when one heading is missing", (
   });
 });
 
+test("the readme command needs --owner and writes nothing without it", () => {
+  sandbox((dir, run, put) => {
+    const read = () => Object.keys(READMES).map((f) => readFileSync(join(dir, f), "utf8"));
+    const before = read();
+    const json = put("pr.json", api(31, "Mine", OWNER, []));
+    assert.throws(() => run("readme", "--pr-json", json, "--repo", REPO), /--owner is required/);
+    assert.throws(() => run("readme", "--pr-json", json, "--owner", "", "--repo", REPO), /--owner is required/);
+    assert.deepEqual(read(), before);
+  });
+});
+
 test("the command line works when started through a symbolic link to its folder", (t) => {
   sandbox((dir, _run, put) => {
     // macOS temporary folders sit behind a link like this one.
