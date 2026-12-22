@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/853a3833-e805-4354-b223-b188cc09b556
 
 한국어 답은 한국어로 읽습니다. 메뉴와 설정은 영어로 나옵니다.
 
-Windows, Mac, Linux에서 쓸 수 있습니다. Microsoft 온라인 목소리는 셋 다에서 되고, 읽을 글이 Microsoft로 전송됩니다. Windows에서는 인터넷 없이 쓰는 목소리도 고를 수 있습니다.
+Windows, Mac, Linux에서 쓸 수 있습니다. Microsoft 온라인 목소리는 셋 다에서 되고, 읽을 글이 Microsoft로 전송됩니다. 인터넷 없이 쓰는 목소리는 셋 다에 있습니다. Windows와 macOS에 들어 있는 목소리, Linux의 `espeak-ng`와 `flite`, 따로 설치하는 `pocket-tts`나 `sherpa-onnx` 모델, `SPEAK_TO_ME_TTS_CMD`에 지정한 명령을 쓸 수 있습니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/stm-demo-dark.gif">
@@ -146,14 +146,25 @@ Orca 1.4.248 이상이 필요합니다. Windows 11, macOS 15, Ubuntu 26.04에서
 
 | | 온라인 목소리 | 오프라인 목소리 |
 | --- | --- | --- |
-| 쓸 수 있는 곳 | Windows, Mac, Linux | Windows |
-| 소리 | 자연스럽고 언어가 많음 | 기계음에 가까움 |
+| 쓸 수 있는 곳 | Windows, Mac, Linux | Windows, Mac, Linux |
+| 소리 | 자연스럽고 언어가 많음 | 기계음에 가까움(pocket-tts는 제외) |
 | 단어 표시 | 됨 | 안 됨 |
 | 높낮이 | 바꿀 수 있음 | 고정 |
 | 인터넷 | 필요 | 필요 없음 |
 | 읽을 글 | Microsoft 음성 서비스로 전송 | 내 컴퓨터에만 있음 |
 
+오프라인 목소리는 목록에서 **On this computer (offline)** 아래에 있습니다. Mac에서는 `say`에 들어 있는 목소리, Windows에서는 설치된 SAPI 목소리, Linux에서는 설치해 둔 `espeak-ng`(또는 `espeak`)와 `flite`입니다. [`pocket-tts`](https://github.com/kyutai-labs/pocket-tts)가 PATH에 있으면 신경망 목소리(영어, 프랑스어, 독일어, 이탈리아어, 스페인어, 포르투갈어)가 더해집니다. `~/.config/speak-to-me/sherpa/<이름>/`(또는 `$SPEAK_TO_ME_SHERPA_MODELS`)에 둔 `sherpa-onnx` VITS/Piper 모델은 `sherpa:<이름>` 목소리로 나옵니다. WAV를 만드는 다른 명령(piper, 직접 만든 스크립트)은 `SPEAK_TO_ME_TTS_CMD`(또는 `TTS_CMD`)로 연결합니다. 예: `SPEAK_TO_ME_TTS_CMD='piper --model voice.onnx --output_file {out}'`. 읽을 글은 명령의 표준 입력으로 들어가고 `{out}`, `{voice}`, `{rate}`, `{text}` 자리는 채워서 넘깁니다. `{out}`이 없으면 표준 출력에서 WAV를 읽습니다.
+
 평소 목소리가 오프라인이어도 봇에 온라인 목소리를 정해 두면, 그 봇의 답은 Microsoft로 전송됩니다.
+
+**여러 채팅을 함께 쓸 때.** 답이 줄을 서면 상태 표시줄의 채팅 이름 옆에 기다리는 수가 붙고(`charly · fix-logging +2`), 마우스를 올리면 다음 차례가 나옵니다. 패널의 답 화면에는 **Up next** 줄이 생깁니다. Reading 설정의 **Advanced**에는 스위치가 넷 있고, 켜기 전에는 모두 꺼져 있습니다.
+
+- **Questions first:** 에이전트가 답을 기다리는 질문을 먼저 온 답보다 앞서 읽습니다.
+- **Say how long it waited:** 1분 30초 넘게 기다린 답에는 기다린 시간을 붙입니다("From charly, three minutes ago").
+- **Questions higher, notes faster:** 질문은 조금 높게, 일하는 중의 말은 조금 빠르게 읽습니다. 높낮이는 온라인 목소리에서만 바뀝니다.
+- **Log voice timings:** 답마다 첫 소리까지 걸린 시간, 조각마다 음성을 만든 시간, 전체 시간을 플러그인 로그에 한 줄로 남깁니다.
+
+**서버 목소리.** 목소리 설정에서 OpenAI 호환 TTS 서버를 연결할 수 있습니다. [audio.cpp](https://github.com/0xShug0/audio.cpp)나 openedai-speech처럼 직접 돌리는 서버도, OpenAI API 같은 외부 서비스도 됩니다. 주소, API 키(선택), 음성이나 모델을 적으면 **Your TTS server** 아래에 그 이름의 목소리가 생기고, **Test the server voice**를 누르면 한 문장을 들려줍니다. 속도 설정은 OpenAI의 `speed`(0.25~4)로 보냅니다. 서버 목소리로 읽는 글은 그 서버로만 가고, 실패해도 Microsoft로 넘어가지 않습니다. 봇의 온라인 목소리가 실패했고 평소 목소리가 서버 목소리면 서버가 그 답을 읽습니다.
 
 ### 읽을 내용
 
@@ -205,7 +216,7 @@ Orca 1.4.248 이상이 필요합니다. Windows 11, macOS 15, Ubuntu 26.04에서
 
 - 채팅은 내 컴퓨터에서 읽기만 하고 바꾸지 않습니다. 답을 따로 모아 두지도 않습니다. 재생이나 Windows 오프라인 음성 처리에 임시 파일이 필요한 경우, 임시 폴더에 만들고 사용 후 삭제합니다.
 - **온라인 목소리**는 읽을 글을 Edge의 소리 내어 읽기에 쓰이는 음성 서비스로 보냅니다. 온라인 목소리를 쓰는 데 별도 계정은 필요하지 않습니다.
-- **오프라인 목소리**는 Windows에 들어 있는 것이고, 아무것도 밖으로 나가지 않습니다.
+- **오프라인 목소리**는 운영체제에 들어 있거나 위에 적은 엔진이 만들며, 아무것도 밖으로 나가지 않습니다.
 
 <details>
 <summary><b>읽는 파일과 저장하는 파일</b></summary>
@@ -219,7 +230,7 @@ Orca 1.4.248 이상이 필요합니다. Windows 11, macOS 15, Ubuntu 26.04에서
 ## 소리가 안 날 때
 
 - 상태 표시줄에 나온 글을 위 표에서 찾아봅니다.
-- Windows와 Linux에서는 터미널에 `ffplay -version`을 입력해 봅니다. 없다고 나오면 FFmpeg를 설치하고 Orca를 다시 시작합니다.
+- Windows와 Linux에서는 터미널에 `ffplay -version`을 입력해 봅니다. 없다고 나오면 FFmpeg를 설치하고 Orca를 다시 시작합니다. Linux에서는 설치하기 전에도 오프라인 목소리를 시스템 재생기(`paplay`, `aplay`, `pw-play`)로 들려줍니다.
 - `orca plugin logs impinethanku.speak-to-me`를 실행하면 무엇을 하고 있는지 나옵니다.
 
 플러그인을 완전히 끄려면 `orca plugin disable impinethanku.speak-to-me`를 실행합니다.
@@ -236,3 +247,11 @@ Orca 1.4.248 이상이 필요합니다. Windows 11, macOS 15, Ubuntu 26.04에서
 ## 만든 사람들
 
 Speak to Me는 Adam Sadler의 [Whalesong](https://github.com/adamski93/whalesong-for-orca)을 바탕으로 만들었습니다. Whalesong은 사이드바 패널의 답마다 재생 버튼을 달아 줍니다. Speak to Me는 여기에 사이드바를 닫아도 여러 채팅의 새 답을 읽어 주는 기능, 봇별 목소리, 단축키, 상태 표시줄 스위치, 오프라인 목소리를 더했습니다. 음성 서비스에 연결하고 재생하는 부분은 [Read Aloud for Orca](https://github.com/shu-vro/orca-read-aloud)에서 왔습니다. 둘 다 MIT 라이선스이고, 고지는 [LICENSE](LICENSE)에 있습니다. 개발 메모는 [CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다.
+
+풀 리퀘스트를 보내 주신 분들께도 감사드립니다:
+
+- **Feat** [Offline voices on every OS, resilient playback and storage](https://github.com/impinethanku/speak-to-me-for-orca/pull/14) by [@espetro](https://github.com/espetro)
+- **Feat** [Add a language setting for online voices](https://github.com/impinethanku/speak-to-me-for-orca/pull/15) by [@espetro](https://github.com/espetro)
+- **Feat** [Read replies and questions, not play-by-play](https://github.com/impinethanku/speak-to-me-for-orca/pull/16) by [@espetro](https://github.com/espetro)
+- **Feat** [Add voices from an OpenAI-compatible TTS server](https://github.com/impinethanku/speak-to-me-for-orca/pull/17) by [@espetro](https://github.com/espetro)
+- **Feat** [Read several sessions with attention cues, and measure voices](https://github.com/impinethanku/speak-to-me-for-orca/pull/18) by [@espetro](https://github.com/espetro)

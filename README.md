@@ -211,3 +211,11 @@ If you find a bug or have a suggestion, please leave an [issue](https://github.c
 ## Credits
 
 Speak to Me is built on [Whalesong](https://github.com/adamski93/whalesong-for-orca) by Adam Sadler, which puts a play button on every reply in a sidebar panel. Speak to Me adds reading new replies from up to 40 chats in the background, voices for bots, shortcuts, the status bar switch and offline voices. Its speech client and player come from [Read Aloud for Orca](https://github.com/shu-vro/orca-read-aloud). Both are MIT licensed; the notices are in [LICENSE](LICENSE). Development notes are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Thanks also to everyone who sent a pull request:
+
+- **Feat** [Offline voices on every OS, resilient playback and storage](https://github.com/impinethanku/speak-to-me-for-orca/pull/14) by [@espetro](https://github.com/espetro)
+- **Feat** [Add a language setting for online voices](https://github.com/impinethanku/speak-to-me-for-orca/pull/15) by [@espetro](https://github.com/espetro)
+- **Feat** [Read replies and questions, not play-by-play](https://github.com/impinethanku/speak-to-me-for-orca/pull/16) by [@espetro](https://github.com/espetro)
+- **Feat** [Add voices from an OpenAI-compatible TTS server](https://github.com/impinethanku/speak-to-me-for-orca/pull/17) by [@espetro](https://github.com/espetro)
+- **Feat** [Read several sessions with attention cues, and measure voices](https://github.com/impinethanku/speak-to-me-for-orca/pull/18) by [@espetro](https://github.com/espetro)
