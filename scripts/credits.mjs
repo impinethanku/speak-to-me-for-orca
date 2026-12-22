@@ -122,14 +122,18 @@ function appendToList(lines, head, end, line) {
   }
 }
 
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 const eolOf = (text) => (text.includes('\r\n') ? '\r\n' : '\n')
 
 /**
  * Returns `text` with a list line for one pull request under the Credits
  * heading. The lead-in and list are created at the end of the section the
  * first time; after that the line goes to the end of the list, so hand edits
- * are kept and the order is the order of merging. A pull request whose link is
- * already in the section is not added again.
+ * are kept and the order is the order of merging. A list that already links a
+ * pull request of this repository is that list, however its lead-in was
+ * reworded. A pull request whose link is already in the section is not added
+ * again.
  */
 export function addPullRequest(text, { url, line }, { heading, lead }) {
   const eol = eolOf(text)
@@ -143,8 +147,13 @@ export function addPullRequest(text, { url, line }, { heading, lead }) {
   const inSection = (i) => i > start && i < end && !inFence[i]
   if (lines.some((l, i) => inSection(i) && l.includes(`(${url})`))) return text
 
+  // A link to any pull request of this repository: the url without its number.
+  const pulls = new RegExp(`\\]\\(${escapeRegExp(url.replace(/\d+$/, ''))}\\d+\\)`)
+  const listed = lines.findLastIndex((l, i) => inSection(i) && /^\s*[-*+] /.test(l) && pulls.test(l))
   const at = lines.findIndex((l, i) => inSection(i) && l.startsWith(lead))
-  if (at >= 0) {
+  if (listed >= 0) {
+    appendToList(lines, listed - 1, end, line)
+  } else if (at >= 0) {
     appendToList(lines, at, end, line)
   } else {
     let last = end

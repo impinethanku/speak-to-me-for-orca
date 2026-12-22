@@ -167,6 +167,25 @@ test("addPullRequest follows a lead-in a person reworded and a list with blank l
   assert.equal(out.split(LEAD).length, 2);
 });
 
+test("addPullRequest adds to the list of this repository's pull requests when the lead-in was rewritten", () => {
+  const list = `${readmeLine(P14, REPO)}\n- **Docs** [By hand](${url(3)}) by @abby`;
+  const body = `Built on Whalesong.\n\nThanks to everyone who sent a pull request:\n\n${list}\n\nClosing words.`;
+  const out = addPullRequest(readme(body), entry(P15), EN);
+  assert.equal(
+    out,
+    readme(`Built on Whalesong.\n\nThanks to everyone who sent a pull request:\n\n${list}\n${readmeLine(P15, REPO)}\n\nClosing words.`),
+  );
+  assert.ok(!out.includes(LEAD));
+  // The same for the Korean README, with the lead-in gone altogether.
+  const ko = `## 만든 사람들\n\nWhalesong을 바탕으로 만들었습니다.\n\n${readmeLine(P14, REPO)}\n\n## 다음\n`;
+  assert.equal(addPullRequest(ko, entry(P15), KO), `## 만든 사람들\n\nWhalesong을 바탕으로 만들었습니다.\n\n${readmeLine(P14, REPO)}\n${readmeLine(P15, REPO)}\n\n## 다음\n`);
+  // A list of another repository's pull requests, or an example in a code fence, is not that list.
+  const other = `Thanks to everyone who sent a pull request:\n\n- [Elsewhere](https://github.com/x/y/pull/3) by @abby`;
+  assert.equal(addPullRequest(readme(other), entry(P15), EN), readme(`${other}\n\n${LEAD}\n\n${readmeLine(P15, REPO)}`));
+  const example = `Like this:\n\n\`\`\`md\n${readmeLine(P14, REPO)}\n\`\`\``;
+  assert.equal(addPullRequest(readme(example), entry(P15), EN), readme(`${example}\n\n${LEAD}\n\n${readmeLine(P15, REPO)}`));
+});
+
 test("addPullRequest and addToRelease put the list after a sentence someone wrote under the lead-in or heading", () => {
   const out = addPullRequest(readme(`${LEAD}\nA sentence of my own.`), entry(P14), EN);
   assert.equal(out, readme(`${LEAD}\nA sentence of my own.\n\n${readmeLine(P14, REPO)}`));
