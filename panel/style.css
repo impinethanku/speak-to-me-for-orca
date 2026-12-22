@@ -139,16 +139,18 @@ h2 {
 
 .rows .row {
   display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
+  /* Names and controls share the width; the narrowest panel keeps room for "Add a word or phrase…". */
+  grid-template-columns: minmax(0, 1fr) minmax(152px, 1fr);
+}
+
+/* A switch needs no such room: its name gets the rest of the line. */
+.rows .row:has(> .switch) {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 /* The server's four boxes start where the other lists' controls do, and keep room for themselves at the narrowest. */
 .server-rows {
   margin-top: 6px;
-}
-
-.server-rows .row {
-  grid-template-columns: min(128px, 32%) minmax(0, 1fr);
 }
 
 .server-rows .button {
@@ -175,16 +177,6 @@ h2 {
 
 .row-help:last-child {
   margin-bottom: 0;
-}
-
-/* At the narrowest, the boxes keep room for "Add a word or phrase…"; the names wrap instead. */
-#skip-group .row {
-  grid-template-columns: min(128px, 40%) minmax(0, 1fr);
-}
-
-/* A voice name needs the room more than a bot name does. */
-#bot-voices-group .row {
-  grid-template-columns: min(128px, 32%) minmax(0, 1fr);
 }
 
 /* Its cross ends where the lists below do. */
@@ -457,11 +449,7 @@ details[open] summary svg {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin: 4px 0 8px 140px;
-}
-
-#skip-group .tags {
-  margin-left: calc(min(128px, 40%) + 12px);
+  margin: 4px 0 8px min(50% + 6px, 100% - 152px);
 }
 
 .tag {
