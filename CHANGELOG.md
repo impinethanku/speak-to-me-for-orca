@@ -10,6 +10,8 @@
 - A **Language** setting that narrows the voice list and reads online voices in that language. Without it, an online voice is now read as its own language instead of always English.
 - If a voice is gone, another one of the same kind and language takes its place, when there is one. A voice list that fails to load no longer changes your voice.
 - Some settings have clearer names: **What to read** with **Progress notes too**, **Skip replies with**, **Skip lines with**, **Read one-line commands** and **Reset settings to defaults**.
+- **Reset settings to defaults** keeps your server settings and your **Skip lines with** list.
+- A spoken on or off note that takes over 3 seconds to make is dropped.
 - Words you chose not to hear now match whole words only, so "the" no longer matches "other". Chinese, Japanese and Korean words still match anywhere.
 - Fewer failed reads while Orca is writing its chat files, and a renamed bot is picked up within a minute.
 - On Linux and Mac, the settings file in the temp folder, which holds your server's API key, can be read only by you.
