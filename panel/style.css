@@ -155,6 +155,15 @@ h2 {
   justify-self: start;
 }
 
+/* A line about the control just above it, close under its row. */
+.row-help {
+  margin: -4px 0 8px;
+}
+
+.row-help:last-child {
+  margin-bottom: 0;
+}
+
 /* A voice name needs the room more than a bot name does. */
 #bot-voices-group .row {
   grid-template-columns: min(128px, 32%) minmax(0, 1fr);

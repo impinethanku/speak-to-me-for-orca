@@ -141,11 +141,15 @@
         <details>
           <summary>Advanced<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
           <div class="rows more-body">
-          <label class="row"><span>Questions first</span><input id="questionsFirst" class="switch" type="checkbox" role="switch" /></label>
-          <label class="row"><span>Say how long it waited</span><input id="sayWaited" class="switch" type="checkbox" role="switch" /></label>
-          <label class="row"><span>Questions higher, notes faster</span><input id="toneByKind" class="switch" type="checkbox" role="switch" /></label>
-          <label class="row"><span>Log voice timings</span><input id="metrics" class="switch" type="checkbox" role="switch" /></label>
-          <p class="help">For several sessions at once. Questions first reads a question an agent is waiting on before older replies. Say how long it waited adds the wait to a reply that waited over a minute and a half ("From charly, three minutes ago"). Questions higher, notes faster reads questions a touch higher and notes a touch faster than answers. Voice timings write one line per reply to the plugin log (first audio, synthesis per piece, total) for comparing voices and servers. All are off unless turned on here.</p>
+          <p class="help">All four are off by default.</p>
+          <label class="row"><span>Questions first</span><input id="questionsFirst" class="switch" type="checkbox" role="switch" aria-describedby="questionsFirst-help" /></label>
+          <p id="questionsFirst-help" class="help row-help">Reads a question a bot is waiting on before older replies.</p>
+          <label class="row"><span>Say how long it waited</span><input id="sayWaited" class="switch" type="checkbox" role="switch" aria-describedby="sayWaited-help" /></label>
+          <p id="sayWaited-help" class="help row-help">Adds the wait to a reply from another chat that waited over 1 minute 30 seconds.</p>
+          <label class="row"><span>Questions higher, notes faster</span><input id="toneByKind" class="switch" type="checkbox" role="switch" aria-describedby="toneByKind-help" /></label>
+          <p id="toneByKind-help" class="help row-help">Reads questions a little higher and progress notes a little faster. The higher pitch needs an online voice.</p>
+          <label class="row"><span>Log voice timings</span><input id="metrics" class="switch" type="checkbox" role="switch" aria-describedby="metrics-help" /></label>
+          <p id="metrics-help" class="help row-help">Writes one line per reply to the plugin log, to compare voices and servers.</p>
           </div>
         </details>
       </div>
