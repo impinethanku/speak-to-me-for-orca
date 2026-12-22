@@ -167,6 +167,7 @@ If your usual voice is offline but a bot has an online one, that bot's replies g
 
 - **Skip replies with** keeps the whole reply quiet. **Skip lines with** leaves out just that line and reads the rest.
 - You can still play a quiet reply yourself from the panel.
+- **Reset settings to defaults** puts the settings back. Favorites, bot voices, the bots and words you skip, your **Skip lines with** list and your server settings stay.
 - A new shortcut works after you restart Orca. To use it right away, open Orca's Settings → Shortcuts and choose **Reload from disk** in the menu beside **Edit file in Orca**.
 
 The panel follows Orca's light or dark theme.
