@@ -2,18 +2,23 @@
 
 ## 1.5.0
 
-- Server voices: point Speak to Me at a TTS server that speaks the OpenAI API, such as [audio.cpp](https://github.com/0xShug0/audio.cpp), openedai-speech, LocalAI or OpenAI itself. Set the address, API key, model and voice under the gear, and try it with **Test the server voice**. Text read in a server voice goes to that server only, and a server voice never falls back to Microsoft.
-- Offline voices on Mac and Linux too, not only Windows: the Mac's built-in voices, `espeak-ng` and `flite` on Linux, `pocket-tts` and `sherpa-onnx` models if you install them, or your own command set in `SPEAK_TO_ME_TTS_CMD`. They are listed under **On this computer (offline)**. The built-in ones keep the text on your computer; your own command does whatever it does. On Linux, offline voices can play without FFmpeg.
-- While replies wait in line, the status bar shows how many (`+2`) and names the next ones when you point at it. The panel shows them under **Up next**.
+- Server voices: read with any OpenAI-compatible TTS server, such as [audio.cpp](https://github.com/0xShug0/audio.cpp), openedai-speech, LocalAI or OpenAI itself. Open **Server voice** under the gear, enter the address and a model, a voice or both (and an API key if your server needs one), then try it with **Test the server voice**. Text read in a server voice goes to that server only, and a server voice never falls back to Microsoft.
+- Offline voices on Mac and Linux too, not only Windows: the Mac's built-in voices, `espeak-ng` and `flite` on Linux, `pocket-tts` and `sherpa-onnx` models, or your own command set in `SPEAK_TO_ME_TTS_CMD`. Apart from the Mac's voices, you install these yourself. They are listed under **On this computer (offline)** and keep the text on your computer, though your own command may send it elsewhere. On Linux, they can play without FFmpeg through `paplay`, `aplay` or `pw-play`.
+- A **Language** setting that shows only voices in that language, and online voices read in it. With **Detect (the voice's language)**, an online voice is now read in its own language instead of always English.
+- If your voice is gone, the panel picks another of the same kind and language, when there is one. A voice whose list fails to load is kept.
 - Questions an agent asks are now read aloud, even after its reply was read and with **Answers only** picked.
-- Four switches under **Advanced** in the settings, all off until you turn them on: **Questions first** reads a waiting question before older replies. **Say how long it waited** adds the wait to a reply from another chat that waited over a minute and a half ("From charly, three minutes ago"). **Questions higher, notes faster** changes how each is read (the higher pitch needs an online voice). **Log voice timings** writes one line per reply to the plugin log.
-- A **Language** setting that narrows the voice list and reads online voices in that language. Without it, an online voice is now read as its own language instead of always English.
-- If a voice is gone, another one of the same kind and language takes its place, when there is one. A voice list that fails to load no longer changes your voice.
-- Some settings have clearer names: **What to read** with **Progress notes too**, **Skip replies with**, **Skip lines with**, **Read one-line commands** and **Reset settings to defaults**.
-- **Reset settings to defaults** keeps your server settings and your **Skip lines with** list.
-- A spoken on or off note that takes over 3 seconds to make is dropped.
-- Words you chose not to hear now match whole words only, so "the" no longer matches "other". Chinese, Japanese and Korean words still match anywhere.
+- While a reply is read and others wait, the status bar adds how many (`+2`) after the chat's name. Point at it to see which come next. The panel lists them on an **Up next** line.
+- Four switches under **Advanced** in the settings, all off until you turn them on:
+  - **Questions first** reads a waiting question before older replies.
+  - **Say how long it waited** adds the wait to a reply from another chat that waited over a minute and a half ("From charly, three minutes ago").
+  - **Questions higher, notes faster** reads questions a little higher and progress notes a little faster. The higher pitch needs an online voice.
+  - **Log voice timings** writes how long each reply took to turn into speech to the plugin log.
+- Clearer names in the settings: **Read** is now **What to read**, **Notes too** is **Progress notes too**, **Replies with** is **Skip replies with**, **Lines with** is **Skip lines with**, **One-line commands** is **Read one-line commands**, and **Reset everything to defaults** is **Reset settings to defaults**.
+- **Reset settings to defaults** now keeps your server settings and your **Skip lines with** list. The voice itself still goes back to the default online voice.
+- If the "Speak to Me on" or "Speak to Me off" note takes over 3 seconds to make, it is now skipped.
+- Words under **Skip replies with** now match whole words only, so "the" no longer matches "other". Chinese, Japanese and Korean words still match anywhere.
 - Fewer failed reads while Orca is writing its chat files, and a renamed bot is picked up within a minute.
+- Stopping a reading now also stops the Windows voice that was still making it.
 - On Linux and Mac, the settings file in the temp folder, which holds your server's API key, can be read only by you.
 - Security reports now go to GitHub's private form.
 - README: offline voices, server voices, several chats at once, and links to our other Orca plugins.
