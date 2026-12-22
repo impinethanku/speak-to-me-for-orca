@@ -7,11 +7,12 @@
  * synthesized ahead, and the spoken word highlighted with the CSS Custom Highlight API.
  */
 
-import { align, signed, splitSentences, stripMarkdown, voiceName, wordAt, type Boundary, type Sentence, type Word } from "../src/text.ts";
-import { freshVoices, isApiVoice, isOfflineVoice, localName, mayFallBack, offeredVoices, replacementVoice, VOICES_WARNING, withModel } from "../src/voices.ts";
+import { align, signed, splitSentences, stripMarkdown, wordAt, type Boundary, type Sentence, type Word } from "../src/text.ts";
+import { freshVoices, isApiVoice, isOfflineVoice, listedVoice, mayFallBack, offeredVoices, replacementVoice, shownVoiceName, VOICES_WARNING, withModel } from "../src/voices.ts";
 import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command } from "../src/keys.ts";
+import { resetSettings } from "./reset.ts";
 
 /** Sentences synthesized ahead of the one playing, one request at a time (the service throttles bursts). */
 const PREFETCH = 6;
@@ -813,8 +814,8 @@ const SPEED_PRESETS = [-25, 0, 25, 50, 100];
 // Offline voices come from the worker with an engine prefix ("win:", "say:", "pocket:", "sherpa:"):
 // no word timings, no pitch, and the text never leaves this computer.
 const isOffline = (v: { ShortName: string; Offline?: boolean }) => v.Offline === true || isOfflineVoice(v.ShortName);
-const nameOf = (v: { ShortName: string; Locale: string }) =>
-  isOffline(v) ? localName(v.ShortName).replace(/^Microsoft /, "").replace(/ Desktop$/, "") : voiceName(v.ShortName, v.Locale);
+// A server voice is named by what follows "api:", never cut as if it were an Edge name.
+const nameOf = (v: { ShortName: string; Locale: string }) => shownVoiceName(v, isOffline(v));
 // "Read new replies aloud" is the worker's on/off switch (shared with Ctrl+M and the status bar item), handled on its own.
 const RULE_SELECTS = ["code", "links", "paths", "ids", "tables"] as const;
 
@@ -1131,7 +1132,7 @@ for (const picker of pickers) {
   picker.addEventListener("change", async () => {
     try {
       showShortcuts(await request<Shortcuts>("setShortcut", { command: picker.dataset.shortcut!, key: picker.value }));
-      setStatus("Shortcut saved.");
+      setStatus("Saved. Restart Orca to use it.");
     } catch (error) {
       setStatus(errorText(error), true);
       loadShortcuts();
@@ -1174,9 +1175,8 @@ function hear(delay = 350, voice = settings.voice) {
     }
   }, delay);
 }
-// Favourites, bot voices and the "Don't read" lists survive a reset: they are collections, not settings to undo.
 ui.reset.addEventListener("click", () => {
-  setSettings({ ...defaults, rules: { ...defaultRules }, favourites: settings.favourites, botVoices: settings.botVoices, mutedBots: settings.mutedBots, mutedWords: settings.mutedWords });
+  setSettings(resetSettings(defaults, defaultRules, settings));
   void loadShortcuts(); // the lists of keys outside Orca show the defaults again
 });
 // The plugin's page on GitHub, for bug reports and suggestions. Only where Orca can open a browser.
@@ -1402,7 +1402,7 @@ function syncVoices() {
       .map(([language, list]) => {
         const group = document.createElement("optgroup");
         group.label = language;
-        for (const v of list) group.append(new Option(`${nameOf(v)} (${isOffline(v) && v.Locale ? localeName(v.Locale) : v.Gender})`, v.ShortName));
+        for (const v of list) group.append(new Option(listedVoice(v, isOffline(v), isOffline(v) && v.Locale ? localeName(v.Locale) : v.Gender), v.ShortName));
         return group;
       }),
   );

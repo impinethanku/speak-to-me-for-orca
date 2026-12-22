@@ -64,10 +64,18 @@ h2 {
   font-weight: 600;
 }
 
+/* Whole pixels, so that a name and the text in its box land on the same line all the way down. */
+h2,
+summary,
+.field-head,
+.row > :is(label, span):first-child {
+  line-height: 20px;
+}
+
 .help {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 10px;
 }
 
 .icon-button {
@@ -134,17 +142,71 @@ h2 {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 34px;
+  min-height: 36px;
 }
 
 .rows .row {
   display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
+  /* The names' column fits the longest name and stays that wide, so a wide panel does not pull a control away
+     from its name. In a narrow panel a longer name moves its control along instead of wrapping, and the others
+     keep room for "Add a word or phrase…". */
+  grid-template-columns: minmax(max-content, min(var(--names, 172px), 100% - 160px)) minmax(0, 1fr);
 }
 
-/* A voice name needs the room more than a bot name does. */
-#bot-voices-group .row {
-  grid-template-columns: min(128px, 32%) minmax(0, 1fr);
+/* What goes in these boxes can be long (an address, a key, a phrase), so they start right after the group's longest
+   name and take the rest of the line. */
+.server-rows {
+  --names: 60px;
+  --control: none;
+}
+
+#skip-group {
+  --names: 96px;
+  --control: none;
+}
+
+/* A bot's name can be any length: it is cut instead. */
+#bot-voices .row {
+  grid-template-columns: minmax(0, min(172px, 100% - 160px)) minmax(0, 1fr);
+}
+
+/* A name lines up with the middle of its control, as the text in the boxes does. */
+.row > :is(label, span):first-child {
+  padding-bottom: 2px;
+}
+
+.rows .row > :is(.select, .button, input:not(.switch)) {
+  max-width: var(--control, 240px);
+}
+
+.rows .row > .switch {
+  justify-self: start;
+}
+
+.server-rows {
+  margin-top: 6px;
+}
+
+/* A small heading over a few rows inside a group. */
+.subhead {
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* A line about the control just above it, close under its row. */
+.rows .row:has(+ .row-help) {
+  min-height: 0;
+  padding-top: 6px;
+}
+
+.row-help {
+  margin: 3px 0 8px;
+}
+
+.row-help:last-child {
+  margin-bottom: 0;
 }
 
 /* Its cross ends where the lists below do. */
@@ -353,6 +415,11 @@ h2 {
   margin-top: -6px;
 }
 
+/* A row is 6px taller than its control. */
+.group > :is(.row, .rows) + .help {
+  margin-top: -9px;
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -417,7 +484,7 @@ details[open] summary svg {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin: 4px 0 8px 140px;
+  margin: 4px 0 8px min(108px, 100% - 148px);
 }
 
 .tag {
@@ -425,12 +492,11 @@ details[open] summary svg {
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  height: 24px;
+  height: 22px;
   padding: 0 5px 0 8px;
   border: none;
-  border-radius: var(--radius);
   background: var(--track);
-  font-size: 12px;
+  font-size: 10px;
 }
 
 .tag span {
@@ -441,6 +507,7 @@ details[open] summary svg {
 
 .tag svg {
   flex: none;
+  margin-bottom: 1px;
   width: 12px;
   height: 12px;
   fill: none;
@@ -472,7 +539,7 @@ details[open] summary svg {
   align-self: stretch;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 0 6px;
   border: none;
   border-radius: var(--radius);
@@ -658,11 +725,12 @@ body.playing .player .icon-pause {
 /* ---------- form parts ---------- */
 
 input[type="text"],
-input[type="number"] {
+input[type="number"],
+input[type="password"] {
   width: 100%;
   min-width: 0;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 4px 4px 8px; /* lifts the text by 2px, level with the name beside it */
   font: inherit;
   color: var(--fg);
   background: var(--bg);
@@ -670,13 +738,38 @@ input[type="number"] {
   border-radius: var(--radius);
 }
 
-input[type="text"]::placeholder {
+input[type="text"]::placeholder,
+input[type="password"]::placeholder {
   color: var(--muted);
 }
 
 input[type="text"]:hover,
-input[type="number"]:hover {
+input[type="number"]:hover,
+input[type="password"]:hover {
   border-color: var(--muted);
+}
+
+/* A plain button with text, drawn like the boxes beside it. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-height: 30px;
+  width: 100%;
+  padding: 3px 10px 5px;
+  font: inherit;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.button:hover {
+  border-color: var(--muted);
+  background: var(--hover);
 }
 
 .select {
@@ -689,7 +782,7 @@ input[type="number"]:hover {
   appearance: none;
   width: 100%;
   height: 30px;
-  padding: 0 26px 0 8px;
+  padding: 0 26px 2px 8px; /* as in the boxes: the text in the middle */
   font: inherit;
   color: var(--fg);
   background: var(--bg);
@@ -767,7 +860,7 @@ input[type="range"]::-webkit-slider-thumb {
 .chip {
   flex: 1;
   height: 24px;
-  padding: 0;
+  padding: 0 0 2px;
   border: none;
   border-radius: var(--radius);
   background: none;
