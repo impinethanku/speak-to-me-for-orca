@@ -11,7 +11,7 @@
 import { unwatchFile, watchFile } from "node:fs";
 import { stat } from "node:fs/promises";
 import type { Activate } from "orca/worker";
-import { close, listVoices, synthesize, type Prosody } from "./tts.ts";
+import { close, listVoices, synthesize, type Prosody, type Voice } from "./tts.ts";
 import * as chat from "./sources/chat.ts";
 import { openChat } from "./openchat.ts";
 import * as terminal from "./sources/transcripts.ts";
@@ -24,7 +24,9 @@ import { FILE as KEYS_FILE, setShortcut, shortcuts } from "./shortcuts.ts";
 import { label } from "./keys.ts";
 import { fit, TEXT_MAX, TIP_MAX } from "./fit.ts";
 import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
-import { isWindowsVoice, windowsSynthesize, windowsVoices } from "./winvoice.ts";
+import { offlineSynthesize, offlineVoices } from "./engines.ts";
+import { isApiVoice, isOfflineVoice, OFFLINE_ENGINES } from "./voices.ts";
+import { serverSynthesize, serverVoice } from "./servervoice.ts";
 
 // ---------- speech ----------
 
@@ -36,13 +38,16 @@ const MAX_TEXT = 2000;
 /** No retry starts after this long, so a request settles before the panel's 60 s timeout. */
 const RETRY_BUDGET_MS = 20_000;
 
-type SpeakInput = Prosody & { text: string };
+type SpeakInput = Prosody & { text: string; lang?: string };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * The service queues clients that send bursts, delaying every answer by seconds. Requests
- * therefore go out one at a time, whatever the panel asks for.
+ * therefore go out one at a time, whatever the panel asks for. Offline voices share this line.
+ * Server voices stay out of it: one request can take up to a minute while the server warms its
+ * model, and in the line that would hold Edge, offline voices and later server requests until the
+ * panel gave up on them.
  */
 let queue: Promise<unknown> = Promise.resolve();
 const serial = <T>(job: () => Promise<T>): Promise<T> => {
@@ -55,14 +60,25 @@ function invalid(message: string): Error {
   return Object.assign(new Error(message), { code: "invalid_params" });
 }
 
+let lastPrefs: bg.Prefs | undefined;
+
 export async function speak(input: unknown, signal?: AbortSignal) {
-  const { text, voice, rate, pitch, volume } = (input ?? {}) as Partial<SpeakInput>;
+  const { text, voice, rate, pitch, volume, lang, server } = (input ?? {}) as Partial<SpeakInput>;
   if (typeof text !== "string" || !text.trim() || text.length > MAX_TEXT) throw invalid("text must be 1-2000 characters");
   if (![voice, rate, pitch, volume].every((v) => typeof v === "string")) throw invalid("voice, rate, pitch and volume are strings");
-  const prosody = { voice, rate, pitch, volume } as Prosody;
-  if (isWindowsVoice(prosody.voice)) {
-    // Offline Windows voice: a WAV the panel decodes like Edge's MP3, without word timings.
-    return serial(async () => ({ audio: (await windowsSynthesize(text, prosody)).toString("base64"), boundaries: [] }));
+  if (lang !== undefined && typeof lang !== "string") throw invalid("lang is a string");
+  const prosody = { voice, rate, pitch, volume, lang, server } as Prosody;
+  if (isApiVoice(prosody.voice)) {
+    // Not in the line: each server request runs as soon as it comes, with its own timeout.
+    const clip = await serverSynthesize(text, prosody, signal);
+    return { audio: Buffer.from(clip.audio).toString("base64"), boundaries: clip.boundaries, format: clip.format };
+  }
+  if (isOfflineVoice(prosody.voice)) {
+    // Offline voice: a WAV the panel decodes like Edge's MP3, without word timings.
+    return serial(async () => {
+      const clip = await offlineSynthesize(text, prosody, signal);
+      return { audio: Buffer.from(clip.audio).toString("base64"), boundaries: clip.boundaries, format: clip.format };
+    });
   }
   return serial(async () => {
     const started = Date.now();
@@ -70,13 +86,40 @@ export async function speak(input: unknown, signal?: AbortSignal) {
       if (signal?.aborted) throw Object.assign(new Error("cancelled"), { code: "cancelled" });
       try {
         const { audio, boundaries } = await synthesize(text, prosody);
-        return { audio: Buffer.from(audio).toString("base64"), boundaries };
+        return { audio: Buffer.from(audio).toString("base64"), boundaries, format: "mp3" };
       } catch (error) {
         if (attempt >= ATTEMPTS || Date.now() - started > RETRY_BUDGET_MS || /Not a (voice|prosody)/.test(String(error))) throw error;
         await sleep(RETRY_DELAY_MS * 2 ** (attempt - 1));
       }
     }
   });
+}
+
+/**
+ * Speech for the reader in the background, outside the line above. Stopping or skipping aborts
+ * `signal`, which ends a server request or an offline engine with it. Edge's socket takes no signal.
+ */
+export const synth = (text: string, prosody: Prosody, signal?: AbortSignal) =>
+  isApiVoice(prosody.voice)
+    ? serverSynthesize(text, prosody as Prosody, signal)
+    : isOfflineVoice(prosody.voice)
+      ? offlineSynthesize(text, prosody as Prosody, signal)
+      : synthesize(text, prosody as Prosody);
+
+/**
+ * Edge voices, then every offline engine this machine has ("win:", "say:", "pocket:", "sherpa:"), then the
+ * server voice. Without a connection the offline ones still load. `failed` names the lists that did not
+ * come this time ("edge", or an engine such as "win"), so the panel can tell a list that came only in
+ * part from a whole one.
+ */
+export async function voices(): Promise<{ voices: Voice[]; failed: string[] }> {
+  const [edge, offline] = await Promise.allSettled([listVoices(), offlineVoices()]);
+  const installed = offline.status === "fulfilled" ? offline.value.voices : [];
+  const failed = [...(edge.status === "rejected" ? ["edge"] : []), ...(offline.status === "fulfilled" ? offline.value.failed : OFFLINE_ENGINES)];
+  const server = serverVoice(lastPrefs?.apiTts);
+  if (edge.status === "fulfilled") return { voices: [...edge.value, ...installed, ...server], failed };
+  if (installed.length || server.length) return { voices: [...installed, ...server], failed };
+  throw edge.reason;
 }
 
 // ---------- replies ----------
@@ -206,15 +249,7 @@ function guard() {
 const activate: Activate = (orca) => {
   guard();
   orca.panels.handle("speak", (input, { signal }) => speak(input, signal));
-  // Edge voices, then Windows' own (ids start with "win:").
-  // Without a connection the Windows ones still load.
-  orca.panels.handle("voices", async () => {
-    const [edge, windows] = await Promise.allSettled([listVoices(), windowsVoices()]);
-    const installed = windows.status === "fulfilled" ? windows.value : [];
-    if (edge.status === "fulfilled") return [...edge.value, ...installed];
-    if (installed.length) return installed;
-    throw edge.reason;
-  });
+  orca.panels.handle("voices", () => voices());
   orca.panels.handle("conversations", async (input) => {
     const { force = false } = (input ?? {}) as { force?: boolean };
     return { ...(await list(force)), engine: await engine() };
@@ -237,7 +272,7 @@ const activate: Activate = (orca) => {
   orca.panels.handle("pulse", async (input) => {
     const { visible = true, prefs, playing } = (input ?? {}) as { visible?: boolean; prefs?: bg.Prefs; playing?: bg.Playing };
     bg.panelPulse(visible, prefs, playing);
-    return { ...(await pulse(input)), muted: bg.isMuted() };
+    return { ...(await pulse(input)), muted: bg.isMuted(), waiting: bg.waitingUp() };
   });
   bg.start({
     chats: () => chat.conversations(),
@@ -248,7 +283,7 @@ const activate: Activate = (orca) => {
     replies: (conversationId) => replies({ conversationId }),
     speak,
     log: (message) => orca.log(message),
-    synth: (text, prosody) => synthesize(text, prosody as Prosody),
+    synth,
   });
   // The panel owns playback (audio needs its page), so the shortcut only tells it to act.
   const latest = () => {
@@ -277,6 +312,7 @@ const activate: Activate = (orca) => {
     watchAnywhere(keys, (command) => actions[command]?.(), (line) => orca.log(line));
   };
   bg.watchPrefs((prefs) => {
+    lastPrefs = prefs;
     anywhereOn = prefs ? (prefs.anywhere ?? true) : false;
     anywhere();
   });
@@ -291,7 +327,7 @@ const activate: Activate = (orca) => {
   });
   // The status bar item shows on/off; having one also keeps this worker running, so replies are read
   // after a restart and Orca does not stop it when idle.
-  bg.watchState(({ muted, ready, problem, speaking, sounding }) => {
+  bg.watchState(({ muted, ready, problem, speaking, sounding, waiting, waitingCount }) => {
     // The keys in use now, as the person set them in the panel; none set, none named.
     let keys: Record<string, string> = {};
     try {
@@ -301,8 +337,12 @@ const activate: Activate = (orca) => {
     }
     const hint = (command: "toggleAutoRead" | "skip") => (keys[command] ? ` (${label(keys[command], process.platform)})` : "");
     const named = fit(speaking, TEXT_MAX);
+    // With several sessions talking at once the depth says how much is still waiting, and the tooltip
+    // names what is next, so nothing arrives out of nowhere.
+    const depth = waitingCount > 0 ? ` +${waitingCount}` : "";
+    const nextUp = waiting.length ? ` Next: ${waiting.join("; ")}.` : "";
     void orca.host
-      .call("statusBar.update", named ? { id: "reading", visible: true, text: named, tone: "warning", tooltip: fit(`Reading ${named}. Click to open the chat.`, TIP_MAX) } : { id: "reading", visible: false })
+      .call("statusBar.update", named ? { id: "reading", visible: true, text: `${named}${depth}`, tone: "warning", tooltip: fit(`Reading ${named}. Click to open the chat.${nextUp}`, TIP_MAX) } : { id: "reading", visible: false })
       .catch(() => {});
     // Shown while a reply sounds, whether or not its chat has a name to show.
     void orca.host

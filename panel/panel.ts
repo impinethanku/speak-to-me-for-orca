@@ -8,6 +8,7 @@
  */
 
 import { align, signed, splitSentences, stripMarkdown, voiceName, wordAt, type Boundary, type Sentence, type Word } from "../src/text.ts";
+import { freshVoices, isApiVoice, isOfflineVoice, localName, mayFallBack, offeredVoices, replacementVoice, VOICES_WARNING, withModel } from "../src/voices.ts";
 import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command } from "../src/keys.ts";
@@ -28,6 +29,8 @@ const defaults = {
   voice: "en-US-AvaMultilingualNeural",
   /** Bot folder name -> the voice for that bot's replies, instead of `voice`. */
   botVoices: {} as Record<string, string>,
+  /** Language tag for online voices ("" lets the voice's own locale decide). Also filters the voice list; offline voices derive their language from the voice itself. */
+  lang: "",
   /** Percent relative to the voice's normal speed. */
   rate: 0,
   /** Hz relative to the voice's normal pitch. */
@@ -48,11 +51,21 @@ const defaults = {
   anywhere: true,
   /** Voice short names, in the order they were starred. */
   favourites: [] as string[],
+  /** The OpenAI-compatible TTS server behind "api:" voices; an empty url turns it off. */
+  apiTts: { url: "", key: "", model: "", voice: "", oldModels: [] as string[] },
+  /** Advanced, for several sessions at once; all off unless turned on. A question an agent waits on is read before older replies. */
+  questionsFirst: false,
+  /** A reply that waited over a minute and a half says how long in its intro. */
+  sayWaited: false,
+  /** Questions a little higher, notes a little faster than answers. */
+  toneByKind: false,
+  /** One timing line per reply in the plugin log. */
+  metrics: false,
 };
 /** The voice's own speed, pitch and loudness. */
 const NEUTRAL = { rate: 0, pitch: 0, volume: 0 };
 type Settings = typeof defaults;
-type Voice = { ShortName: string; Locale: string; Gender: string };
+type Voice = { ShortName: string; Locale: string; Gender: string; FriendlyName?: string; Offline?: boolean };
 type Clip = { buffer: AudioBuffer; words: Word[]; length: number };
 
 // localStorage persists per plugin in Orca's frames, but can still throw: never let it break the panel.
@@ -264,10 +277,10 @@ function decodeBase64(base64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-async function make(text: string, { voice, rate, pitch, volume }: Settings, signal: AbortSignal): Promise<Clip> {
+async function make(text: string, { voice, rate, pitch, volume, lang }: Settings, signal: AbortSignal): Promise<Clip> {
   const { audio, boundaries } = await request<{ audio: string; boundaries: Boundary[] }>(
     "speak",
-    { text, voice, rate: signed(rate, "%"), pitch: signed(pitch, "Hz"), volume: signed(volume, "%") },
+    { text, voice, rate: signed(rate, "%"), pitch: signed(pitch, "Hz"), volume: signed(volume, "%"), ...(lang ? { lang } : {}), server: settings.apiTts },
     { signal },
   );
   const buffer = await context.decodeAudioData(decodeBase64(audio));
@@ -281,16 +294,19 @@ function clip(i: number): Promise<Clip> {
   const own = voiceFor(ownerBot);
   const voice = fellBack ? settings.voice : own;
   const { rate, pitch, volume } = settings;
-  const key = [voice, rate, pitch, volume, sentences[i].text].join("|");
+  // The language is the global voice's override: a bot with its own voice keeps that voice's language.
+  const lang = voice === settings.voice ? settings.lang : "";
+  const key = [voice, rate, pitch, volume, lang, sentences[i].text].join("|");
   let pending = cache.get(key);
   cache.delete(key);
   if (!pending) {
     const controller = new AbortController();
     const text = sentences[i].text;
     const mine = owner;
-    pending = make(text, { ...settings, voice }, controller.signal).catch(async (error) => {
-      // An offline voice never turns into an online one: that would send the text out.
-      if (voice === settings.voice || (isWin(voice) && !isWin(settings.voice)) || controller.signal.aborted) throw error;
+    pending = make(text, { ...settings, voice, lang }, controller.signal).catch(async (error) => {
+      // Never onto a more exposed service, as in the worker: an offline voice never turns into an
+      // online or server one, and a server voice never into Microsoft's.
+      if (voice === settings.voice || !mayFallBack(voice, settings.voice) || controller.signal.aborted) throw error;
       const usual = await make(text, settings, controller.signal).catch(() => Promise.reject(error));
       cache.delete(key); // it holds the usual voice, which can be changed
       if (!controller.signal.aborted && owner === mine && voiceFor(ownerBot) === voice) fellBack = true;
@@ -659,7 +675,7 @@ async function pulse() {
   pulsing = true;
   pulseAgain = false;
   try {
-    const { conversationId, fingerprint, how, muted, bot } = await request<{ conversationId: string | null; fingerprint: string; how: string; muted?: boolean; bot?: string | null }>("pulse", {
+    const { conversationId, fingerprint, how, muted, bot, waiting } = await request<{ conversationId: string | null; fingerprint: string; how: string; muted?: boolean; bot?: string | null; waiting?: string[] }>("pulse", {
       conversationId: CURRENT,
       // The worker reads aloud by itself while no panel is on screen, with these settings.
       visible: !document.hidden,
@@ -677,12 +693,21 @@ async function pulse() {
         anywhere: settings.anywhere,
         voice: settings.voice,
         botVoices: settings.botVoices,
+        ...(settings.lang ? { lang: settings.lang } : {}),
+        apiTts: settings.apiTts,
+        questionsFirst: settings.questionsFirst,
+        sayWaited: settings.sayWaited,
+        toneByKind: settings.toneByKind,
+        metrics: settings.metrics,
         rate: signed(settings.rate, "%"),
         pitch: signed(settings.pitch, "Hz"),
         volume: signed(settings.volume, "%"),
       },
     });
     if (typeof muted === "boolean") $<HTMLInputElement>("autoRead").checked = !muted;
+    const upnext = $("upnext");
+    upnext.hidden = !waiting?.length;
+    upnext.textContent = waiting?.length ? `Up next: ${waiting.join("; ")}` : "";
     shownBot = bot ?? undefined;
     if (switchShows !== playerBot()) renderVoiceSwitch();
     if (how !== shownHow) {
@@ -769,7 +794,7 @@ function setSettings(patch: Partial<Settings>) {
   save("settings", settings);
   renderSettings();
   void pulse(); // the worker reads with these settings from here on
-  const audible = (["rate", "pitch", "volume"] as const).some((k) => before[k] !== settings[k]) || voiceFor(ownerBot, before) !== voiceFor(ownerBot);
+  const audible = (["rate", "pitch", "volume"] as const).some((k) => before[k] !== settings[k]) || before.lang !== settings.lang || voiceFor(ownerBot, before) !== voiceFor(ownerBot);
   if (voiceFor(ownerBot, before) !== voiceFor(ownerBot) || before.voice !== settings.voice) fellBack = false;
   if (audible) cancel();
   if (audible && (state === "playing" || state === "loading")) play(index);
@@ -785,11 +810,11 @@ const sliders = {
 type Slider = keyof typeof sliders;
 const SPEED_PRESETS = [-25, 0, 25, 50, 100];
 
-// Windows' own voices come from the worker with ids starting "win:" (offline, no word timings, no pitch).
-const WIN = "win:";
-const isWin = (shortName: string) => shortName.startsWith(WIN);
+// Offline voices come from the worker with an engine prefix ("win:", "say:", "pocket:", "sherpa:"):
+// no word timings, no pitch, and the text never leaves this computer.
+const isOffline = (v: { ShortName: string; Offline?: boolean }) => v.Offline === true || isOfflineVoice(v.ShortName);
 const nameOf = (v: { ShortName: string; Locale: string }) =>
-  isWin(v.ShortName) ? v.ShortName.slice(WIN.length).replace(/^Microsoft /, "").replace(/ Desktop$/, "") : voiceName(v.ShortName, v.Locale);
+  isOffline(v) ? localName(v.ShortName).replace(/^Microsoft /, "").replace(/ Desktop$/, "") : voiceName(v.ShortName, v.Locale);
 // "Read new replies aloud" is the worker's on/off switch (shared with Ctrl+M and the status bar item), handled on its own.
 const RULE_SELECTS = ["code", "links", "paths", "ids", "tables"] as const;
 
@@ -801,6 +826,9 @@ function paint(key: Slider, value: number) {
   if (key === "rate") for (const chip of $("presets").children) chip.setAttribute("aria-pressed", String(Number((chip as HTMLElement).dataset.rate) === value));
 }
 
+/** The switches under Advanced; each id is its setting's name. */
+const ADVANCED = ["questionsFirst", "sayWaited", "toneByKind", "metrics"] as const;
+
 function renderSettings() {
   $<HTMLButtonElement>("tuning-reset").hidden = !settings.rate && !settings.pitch && !settings.volume;
   for (const key of Object.keys(sliders) as Slider[]) {
@@ -808,25 +836,43 @@ function renderSettings() {
     paint(key, settings[key]);
   }
   $<HTMLInputElement>("wordHighlight").checked = settings.wordHighlight;
+  for (const key of ADVANCED) $<HTMLInputElement>(key).checked = settings[key];
   $<HTMLSelectElement>("notes").value = settings.notes ? "notes" : "answer";
   $<HTMLInputElement>("barBot").value = String(settings.barBot);
   $<HTMLInputElement>("barTitle").value = String(settings.barTitle);
   for (const key of RULE_SELECTS) $<HTMLSelectElement>(`rule-${key}`).value = settings.rules[key];
   $<HTMLInputElement>("rule-shortCode").checked = settings.rules.shortCode > 0;
   $<HTMLInputElement>("rule-shortCode").disabled = settings.rules.code !== "mention";
+  syncVoices();
   if ([...ui.voice.options].some((o) => o.value === settings.voice)) ui.voice.value = settings.voice;
-  const win = isWin(settings.voice);
-  $("voice-note").textContent = win
-    ? Object.values(settings.botVoices).some((voice) => !isWin(voice))
+  const offline = isOfflineVoice(settings.voice);
+  if (isApiVoice(settings.voice)) {
+    $("voice-note").textContent = "Server voice: the text you hear is sent to your TTS server.";
+  } else $("voice-note").textContent = offline
+    ? Object.values(settings.botVoices).some((voice) => !isOfflineVoice(voice))
       ? "Runs on this computer. Replies from bots with an online voice are sent to Microsoft."
       : "Runs on this computer. Nothing you hear is sent anywhere."
     : "Online voice: the text you hear is sent to Microsoft.";
   const pitch = $<HTMLInputElement>("pitch");
-  pitch.disabled = win;
-  pitch.title = win ? "Windows voices don't support pitch" : "";
+  pitch.disabled = offline;
+  pitch.title = offline ? "This voice doesn't support pitch" : "";
+  $<HTMLInputElement>("api-url").value = settings.apiTts.url;
+  $<HTMLInputElement>("api-key").value = settings.apiTts.key;
+  $<HTMLInputElement>("api-model").value = settings.apiTts.model;
+  $<HTMLInputElement>("api-voice").value = settings.apiTts.voice;
   renderFavourites();
   renderMuted();
   renderBotVoices();
+  renderLangs();
+}
+
+/** The languages on offer are the locales of every listed voice; "" detects from the voice. */
+function renderLangs() {
+  const select = $<HTMLSelectElement>("lang");
+  const locales = [...new Set(voiceList.map((v) => v.Locale).filter(Boolean))].sort((a, b) => localeName(a).localeCompare(localeName(b)));
+  const wanted = settings.lang && !locales.includes(settings.lang) ? [settings.lang, ...locales] : locales;
+  select.replaceChildren(new Option("Detect (the voice's language)", ""), ...wanted.map((l) => new Option(localeName(l), l)));
+  select.value = settings.lang;
 }
 
 $("presets").append(
@@ -855,6 +901,7 @@ $<HTMLInputElement>("autoRead").addEventListener("change", (e) => {
   request("setMuted", { muted: !(e.target as HTMLInputElement).checked }).catch((error) => setStatus(errorText(error), true));
 });
 $<HTMLInputElement>("wordHighlight").addEventListener("change", (e) => setSettings({ wordHighlight: (e.target as HTMLInputElement).checked }));
+for (const key of ADVANCED) $<HTMLInputElement>(key).addEventListener("change", (e) => setSettings({ [key]: (e.target as HTMLInputElement).checked }));
 for (const key of ["barBot", "barTitle"] as const) {
   $<HTMLInputElement>(key).addEventListener("change", (e) => {
     const input = e.target as HTMLInputElement;
@@ -876,6 +923,44 @@ $<HTMLInputElement>("rule-shortCode").addEventListener("change", (e) =>
 ui.voice.addEventListener("change", () => {
   setSettings({ voice: ui.voice.value });
   hear();
+});
+$<HTMLSelectElement>("lang").addEventListener("change", (e) => {
+  setSettings({ lang: (e.target as HTMLSelectElement).value });
+  hear();
+});
+for (const [id, key] of [["api-url", "url"], ["api-key", "key"], ["api-model", "model"], ["api-voice", "voice"]] as const) {
+  $<HTMLInputElement>(id).addEventListener("change", (e) => {
+    const value = (e.target as HTMLInputElement).value.trim();
+    setSettings({ apiTts: key === "model" ? withModel(settings.apiTts, value) : { ...settings.apiTts, [key]: value } });
+    paintedVoices = undefined;
+    renderSettings();
+  });
+}
+$<HTMLButtonElement>("api-test").addEventListener("click", async () => {
+  const name = settings.apiTts.voice.trim() || settings.apiTts.model.trim();
+  const status = $("api-status");
+  if (!settings.apiTts.url.trim() || !name) return void (status.textContent = "Set the address and a voice or model first.");
+  status.textContent = "Asking the server…";
+  const started = Date.now();
+  try {
+    context.resume();
+    const { audio } = await request<{ audio: string }>("speak", {
+      text: "This is your server voice.",
+      voice: `api:${name}`,
+      rate: signed(settings.rate, "%"),
+      pitch: signed(settings.pitch, "Hz"),
+      volume: signed(settings.volume, "%"),
+      server: settings.apiTts,
+    });
+    const buffer = await context.decodeAudioData(decodeBase64(audio));
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.start();
+    status.textContent = `The server answered in ${((Date.now() - started) / 1000).toFixed(1)} s; it is playing now.`;
+  } catch (error) {
+    status.textContent = `The server voice failed: ${errorText(error)}`;
+  }
 });
 $("hear").addEventListener("click", () => hear(0));
 
@@ -1278,44 +1363,75 @@ const localeName = (locale: string) => {
 
 /** Windows' own voices, listed first. */
 const OFFLINE = "On this computer (offline)";
+/** The voice the configured TTS server offers. */
+const SERVER = "Your TTS server";
 
-function showVoices(voices: Voice[]) {
-  voiceList = voices;
-  const groups = Map.groupBy(voices, (v) => (isWin(v.ShortName) ? OFFLINE : `Online · ${localeName(v.Locale)}`));
+/** The listed voices with the server voice for the current settings: the worker's copy can lag a pulse behind. */
+function withServerVoice(voices: Voice[]): Voice[] {
+  const without = voices.filter((v) => !isApiVoice(v.ShortName));
+  const name = settings.apiTts.voice.trim() || settings.apiTts.model.trim();
+  if (!settings.apiTts.url.trim() || !name) return without;
+  return [...without, { ShortName: `api:${name}`, Locale: "", Gender: "", FriendlyName: `${name} (server)` }];
+}
+
+/** A stored setting can be anything: a non-string language is no filter at all. */
+const langSetting = () => (typeof settings.lang === "string" ? settings.lang : "");
+
+/** The voice list saved before this load: where a gone voice's language is found when its name does not say it. */
+let savedVoices: Voice[] = [];
+/** The lists that did not come with it ("edge", "win"…): their voices are hidden, not gone. */
+let failedVoices: string[] = [];
+let paintedVoices: Voice[] | undefined;
+let paintedLang: string | undefined;
+
+/** Rebuild the voice select when the list or the language filter changed; renderSettings runs on every slider release. */
+function syncVoices() {
+  if (voiceList === paintedVoices && langSetting() === paintedLang) return;
+  // The saved voice is gone (removed, or dropped by Microsoft): one of its own class reads instead, or every
+  // reading would fail. Judged on the whole list, so the language filter never swaps it; setSettings paints.
+  const instead = replacementVoice(withServerVoice(voiceList), settings.voice, langSetting(), savedVoices, failedVoices);
+  if (instead) return setSettings({ voice: instead });
+  paintedVoices = voiceList;
+  paintedLang = langSetting();
+  // Filtering narrows what is offered; a saved voice that is still listed always stays and is never replaced.
+  const voices = offeredVoices(withServerVoice(voiceList), paintedLang, settings.voice);
+  const groups = Map.groupBy(voices, (v) => (isApiVoice(v.ShortName) ? SERVER : isOffline(v) ? OFFLINE : `Online · ${localeName(v.Locale)}`));
   ui.voice.replaceChildren(
     ...[...groups]
       .sort(([a], [b]) => Number(b === OFFLINE) - Number(a === OFFLINE) || a.localeCompare(b))
       .map(([language, list]) => {
         const group = document.createElement("optgroup");
         group.label = language;
-        for (const v of list) group.append(new Option(`${nameOf(v)} (${isWin(v.ShortName) ? localeName(v.Locale) : v.Gender})`, v.ShortName));
+        for (const v of list) group.append(new Option(`${nameOf(v)} (${isOffline(v) && v.Locale ? localeName(v.Locale) : v.Gender})`, v.ShortName));
         return group;
       }),
   );
-  if (!voices.some((v) => v.ShortName === settings.voice)) {
-    // Replace it only with one of its own kind, and only when that kind was listed: Windows voices keep the
-    // text on this computer, and the Edge ones are missing from the list when offline.
-    const local = settings.voice.startsWith("win:");
-    const sameKind = voices.find((v) => v.ShortName.startsWith("win:") === local);
-    if (sameKind) setSettings({ voice: local ? sameKind.ShortName : defaults.voice });
-    else ui.voice.replaceChildren(new Option(settings.voice, settings.voice));
-  }
+  if (!voices.some((v) => v.ShortName === settings.voice)) ui.voice.append(new Option(settings.voice, settings.voice));
+  if ([...ui.voice.options].some((o) => o.value === settings.voice)) ui.voice.value = settings.voice;
+}
+
+function showVoices(voices: Voice[]) {
+  voiceList = voices;
+  paintedVoices = undefined;
+  syncVoices();
+  renderLangs();
   renderSettings();
 }
 
 async function loadVoices() {
-  const cached = load<{ at: number; voices: Voice[] } | null>("voices2", null);
+  const cached = load<{ at: number; voices: Voice[]; failed?: string[] } | null>("voices2", null);
+  savedVoices = cached?.voices ?? [];
+  failedVoices = cached?.failed ?? [];
   if (cached?.voices.length) showVoices(cached.voices);
   if (cached && Date.now() - cached.at < VOICES_MAX_AGE_MS) return;
   try {
-    let voices = await request<Voice[]>("voices");
-    // Only Windows' own voices came back: offline. Keep the saved Edge ones with them, and ask again next time (at: 0).
-    const isWindows = (v: Voice) => v.ShortName.startsWith("win:");
-    const offline = voices.every(isWindows);
-    if (offline) voices = [...(cached?.voices ?? []).filter((v) => !isWindows(v)), ...voices];
-    save("voices2", { at: offline ? 0 : Date.now(), voices });
+    // A list that did not come (the online service unreachable, an engine of this computer failing): keep its saved voices, and ask again next time (at: 0).
+    const answer = await request<{ voices: Voice[]; failed: string[] }>("voices");
+    const { voices, complete, missing } = freshVoices(answer.voices, cached?.voices ?? [], settings.voice, answer.failed);
+    failedVoices = answer.failed;
+    save("voices2", { at: complete ? Date.now() : 0, voices, failed: answer.failed });
     showVoices(voices);
-    if (!voices.some((v) => isWindows(v) === isWin(settings.voice))) setStatus("Could not load the Edge voices. Windows voices work offline.", true);
+    if (missing) setStatus(VOICES_WARNING[missing], true);
   } catch (error) {
     if (cached) return;
     ui.voice.replaceChildren(new Option(settings.voice, settings.voice));

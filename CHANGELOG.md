@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Attention and observability: the status bar shows how many replies are waiting (`+2`) with the next ones in its tooltip, and the panel names what is up next. A new **Advanced** section in the Reading settings holds four switches, all off unless turned on there: **Questions first** (questions an agent is parked on jump ahead of waiting answers), **Say how long it waited** (a reply that waited over ninety seconds introduces itself with its age, "From charly, three minutes ago"), **Questions higher, notes faster** (so the delivery says what kind of thing is read), and **Log voice timings** (one line per reply in the plugin log: first audio, synthesis per piece, total, for comparing voices and servers).
+- **Server voices**: point Speak to Me at any OpenAI-compatible TTS server — [audio.cpp](https://github.com/0xShug0/audio.cpp), openedai-speech, LocalAI, a piper wrapper, OpenAI itself — in the voice settings (address, API key, model, voice). The voice appears as `api:<voice>` under "Your TTS server", and the Test button plays a sentence straight from the panel. Rate is passed as OpenAI `speed`; text is sent to that server and nowhere else.
+- Offline voices on every platform: macOS `say` (always installed), `espeak-ng`/`espeak` and `flite` when on PATH, `pocket-tts` and `sherpa-onnx` models when present, a custom engine via `SPEAK_TO_ME_TTS_CMD`/`TTS_CMD`, alongside the existing Windows SAPI voices. They appear in the same voice list under "On this computer (offline)" and never send text anywhere.
+- Questions an agent asks are now read aloud once even after its reply was. Mid-turn notes are still read by default; pick "Answers only" to leave them out.
+- A **Language** setting for online voices (detect from the voice, or pick a locale); it fixes `xml:lang`, which was always `en-US`.
+- Playback is a module (`src/player.ts`) behind one interface: pipe player on Windows/Linux, file player on macOS, fixtures for tests.
+- The settings file in the temp folder holds the server voice's API key: on Linux and macOS it is now readable by its owner only, also when an older copy was readable by all, and a file or link someone else put in its place is neither read nor written.
+- Fixes: `node:sqlite` is probed before use and locked reads are retried; bot names refresh after a minute instead of caching forever; `settled`/`introduced`/`notesQueued` are capped; mute words match on word boundaries and ignore entries under three letters; offline engine calls have timeouts.
+
 ## 1.4.0
 
 - While a reply is read, the status bar shows a red ■ that stops it and goes on to the next one, and the bot and chat it comes from. Click the name to open that chat. The panel's Reading section sets how many letters of each to show.
