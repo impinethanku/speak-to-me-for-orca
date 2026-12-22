@@ -1,0 +1,62 @@
+name: release credits
+# Adds a "Contributors" list to the bottom of a release's notes: the pull
+# requests from outside contributors merged since the previous release. The
+# rest of the notes is left as written.
+# A release made by another workflow with GITHUB_TOKEN does not start this one,
+# so it runs when a person publishes a release, or by hand for a tag:
+# Actions > release credits > Run workflow.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of a published release to add the list to
+        required: true
+        type: string
+permissions:
+  contents: write
+  pull-requests: read
+concurrency:
+  group: release-credits-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  contributors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: List contributors in the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          if [[ ! $TAG =~ ^[A-Za-z0-9][A-Za-z0-9._/+-]*$ ]]; then
+            echo "::error::not a tag name"
+            exit 1
+          fi
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=main&per_page=100" > "$RUNNER_TEMP/prs.json"
+          # The notes may be edited by hand while this runs: read them again
+          # right before saving, and start over if they changed.
+          for attempt in 1 2 3; do
+            gh release view "$TAG" --json body | jq -j .body > "$RUNNER_TEMP/body.md"
+            node scripts/credits.mjs release --tag "$TAG" --prs "$RUNNER_TEMP/prs.json" --body "$RUNNER_TEMP/body.md" --out "$RUNNER_TEMP/new.md" --owner "$GITHUB_REPOSITORY_OWNER" --repo "$GITHUB_REPOSITORY"
+            if cmp -s "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/new.md"; then exit 0; fi
+            gh release view "$TAG" --json body | jq -j .body > "$RUNNER_TEMP/body_again.md"
+            if cmp -s "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/body_again.md"; then
+              gh release edit "$TAG" --notes-file "$RUNNER_TEMP/new.md"
+              exit 0
+            fi
+          done
+          echo "::error::the release notes kept changing; run this workflow again"
+          exit 1

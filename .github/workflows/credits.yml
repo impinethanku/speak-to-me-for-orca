@@ -1,0 +1,65 @@
+name: credits
+# Adds each merged pull request to the README credits: its type (Feat, Fix or
+# Docs, from the labels), its title as a link, and its author.
+# pull_request_target runs with this repository's token, so this workflow never
+# checks out or runs the pull request's branch. The title is untrusted text: it
+# is read from the event file by scripts/credits.mjs, which escapes it, and is
+# never put in a shell command or an expression.
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Number of a merged pull request to credit
+        required: true
+        type: number
+permissions:
+  contents: write
+  pull-requests: read
+concurrency:
+  group: credits-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false
+jobs:
+  credits:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Commit changed credits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            pr_json="$RUNNER_TEMP/pr.json"
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$pr_json"
+          else
+            pr_json=$GITHUB_EVENT_PATH
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Another merge may push first; start again from the new main.
+          for attempt in 1 2 3; do
+            node scripts/credits.mjs readme --pr-json "$pr_json" --owner "$GITHUB_REPOSITORY_OWNER" --repo "$GITHUB_REPOSITORY"
+            if git diff --quiet -- README.md README.ko.md; then exit 0; fi
+            git add README.md README.ko.md
+            git commit -m "README: credit #$PR_NUMBER"
+            if git push origin HEAD:main; then exit 0; fi
+            [ "$attempt" = 3 ] && break
+            git fetch origin main
+            git reset --hard origin/main
+            sleep $((attempt * 5))
+          done
+          echo "::error::could not push the credits after 3 tries"
+          exit 1
