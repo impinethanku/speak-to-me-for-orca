@@ -153,6 +153,8 @@ let problem = "";
 let ticking = false;
 const settled = new Set<string>();
 let reading: AbortController | undefined;
+/** A spoken on or off note whose speech is still being made; it becomes `reading` only once it plays. */
+let announcing: AbortController | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
 
 /** Called on every panel pulse. */
@@ -211,7 +213,7 @@ export function panelPlays(id: string | undefined, finished = true, sounded = tr
   interrupted = interrupted.filter((q) => q.interrupt || (!cut && q.reply.id === id));
   if (cut) interrupted.push(cut);
   // The panel repeats this with every pulse: only a reply read here is stopped, and only once.
-  if (reading) stopReading();
+  if (reading || announcing) stopReading();
   const chat = chats.find((c) => c.id === chatId);
   // Not among the chats looked at here (a terminal, or an old chat): the name found before stays, else none.
   const label = chat ? chatLabel(chat) : panelShown?.chatId === chatId ? panelShown.label : "";
@@ -322,20 +324,39 @@ export async function setMuted(next: boolean, announce = false) {
   if (announce) await say(muted ? "Speak to Me off." : "Speak to Me on.");
 }
 
+/** A spoken note whose speech takes longer than this is dropped: heard late, it would only confuse. */
+const NOTE_LIMIT_MS = 3_000;
+
 async function say(text: string) {
   if (!deps || !prefs) return;
   const controller = new AbortController();
-  reading = controller;
+  // While its speech is made, the note holds nothing up: a reply that comes meanwhile is read, and drops the note.
+  announcing = controller;
+  const { signal } = controller;
+  let limit: ReturnType<typeof setTimeout> | undefined;
   try {
     const { voice, rate, pitch, volume, lang } = prefs;
     // A server voice needs its server's settings, as a reply read aloud has them. It never falls
     // back: a note that the server could not say is left unsaid, never sent to Microsoft instead.
-    const clip = await deps.speak({ text, voice, rate, pitch, volume, lang, server: prefs.apiTts }, controller.signal);
+    const made = deps.speak({ text, voice, rate, pitch, volume, lang, server: prefs.apiTts }, signal);
+    made.catch(() => {});
+    const late = new Promise<never>((_, reject) => {
+      limit = setTimeout(() => (controller.abort(), reject(new Error("too slow"))), NOTE_LIMIT_MS);
+      signal.addEventListener("abort", () => reject(new Error("cancelled")), { once: true });
+    });
+    const clip = await Promise.race([made, late]);
+    clearTimeout(limit);
+    // Stopped, skipped, or something else started sounding while it was made: two voices at once help nobody.
+    if (signal.aborted || announcing !== controller || reading || panelPlaying()) return;
+    announcing = undefined;
+    reading = controller;
     const last = clip.boundaries.at(-1);
-    await playOnce(Buffer.from(clip.audio, "base64"), last ? (last.offset + last.duration) / HNS + TAIL : undefined, controller.signal, (clip.format as AudioFormat) ?? "mp3");
+    await playOnce(Buffer.from(clip.audio, "base64"), last ? (last.offset + last.duration) / HNS + TAIL : undefined, signal, (clip.format as AudioFormat) ?? "mp3");
   } catch {
     // the spoken note is only a courtesy
   } finally {
+    clearTimeout(limit);
+    if (announcing === controller) announcing = undefined;
     if (reading === controller) reading = undefined;
   }
 }
@@ -344,6 +365,8 @@ export function stopReading() {
   // Aborting reaches every player: the stream and each one-shot clip listen on this signal.
   reading?.abort();
   reading = undefined;
+  announcing?.abort();
+  announcing = undefined;
   // Read or cut off, it is not being read any more: a play in the panel later finds nothing to take over.
   readingItem = undefined;
   readingFrom = undefined;
@@ -352,7 +375,7 @@ export function stopReading() {
 
 /** Stops only what is being read now; whatever waits in the queue is read next. Does nothing in silence. */
 export function skip() {
-  if (!reading) return;
+  if (!reading && !announcing) return;
   deps?.log("Speak to Me: skipped");
   stopReading();
 }

@@ -1516,3 +1516,100 @@ test("the spoken on/off note goes to a server voice with the server's settings, 
     background.stop();
   }
 });
+
+test("a spoken on or off note that the voice is slow to make does not hold up the next reply", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 41_000_000 });
+  const run = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1_000);
+      for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  let revision = 1;
+  let replies: Reply[] = [];
+  const spoken: string[] = [];
+  let notes = 0;
+  background.start({
+    chats: async () => [{ id: "chat:Note", epoch: "e", title: "Note" }],
+    revisions: async () => new Map([["Note", String(revision)]]),
+    chatReplies: async () => replies,
+    lastAsked: async () => 1,
+    pulse: async () => ({ conversationId: "chat:Note", fingerprint: "" }),
+    replies: async () => replies,
+    // The note's speech never comes, like a server still warming its model.
+    speak: () => (notes++, new Promise(() => {})),
+    synth: (text) => (spoken.push(text), new Promise(() => {})),
+    log: () => {},
+  });
+  background.panelPulse(false, prefs);
+  try {
+    await run(2);
+    await background.setMuted(true);
+    void background.toggleMuted();
+    // Turning it on removes the mute file before the note is asked for; wait for that with the real clock.
+    for (let i = 0; i < 200 && !notes; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(notes, 1);
+    replies = [reply("Note", "1")];
+    revision++;
+    await run(4);
+    assert.ok(spoken.some((text) => text.includes("Answer in Note")));
+    assert.equal(background.readingNow(), true);
+  } finally {
+    background.stopReading(); // the mock speech never ends; let the next test start
+    await background.setMuted(false);
+    background.stop();
+    mock.timers.reset();
+  }
+});
+
+test("a spoken note is dropped when its speech takes over 3 seconds, and skipping stops it", async () => {
+  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 42_000_000 });
+  const signals: AbortSignal[] = [];
+  background.start({
+    chats: async () => [],
+    revisions: async () => new Map(),
+    chatReplies: async () => [],
+    lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: null, fingerprint: "" }),
+    replies: async () => [],
+    speak: (_input, signal) => (signals.push(signal!), new Promise(() => {})),
+    synth: () => new Promise(() => {}),
+    log: () => {},
+  });
+  background.panelPulse(false, prefs);
+  const settle = async () => {
+    for (let k = 0; k < 20; k++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  // Turning reading on removes a file first, which takes more than a few turns of the event loop.
+  const asked = async (count: number) => {
+    for (let k = 0; k < 2_000 && signals.length < count; k++) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(signals.length, count);
+  };
+  try {
+    await background.setMuted(true);
+    const note = background.toggleMuted();
+    await asked(1);
+    mock.timers.tick(2_900);
+    await settle();
+    assert.equal(signals[0].aborted, false);
+    mock.timers.tick(200);
+    await settle();
+    assert.equal(signals[0].aborted, true);
+    await note; // given up on, not left waiting for the server
+    assert.equal(background.readingNow(), false);
+
+    await asked(1);
+    void background.toggleMuted();
+    await asked(2);
+    void background.toggleMuted();
+    await asked(3);
+    // Turning it on again stopped the "off" note being made.
+    assert.equal(signals[1].aborted, true);
+    background.skip();
+    assert.equal(signals[2].aborted, true);
+  } finally {
+    await background.setMuted(false);
+    background.stop();
+    mock.timers.reset();
+  }
+});
