@@ -94,10 +94,13 @@
             </select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span>
           </label>
           <label class="row"><span>Highlight each word</span><input id="wordHighlight" class="switch" type="checkbox" role="switch" /></label>
-          <label class="row"><span>Bot name in status bar</span><input id="barBot" type="number" min="0" max="64" step="1" inputmode="numeric" /></label>
-          <label class="row"><span>Chat title in status bar</span><input id="barTitle" type="number" min="0" max="64" step="1" inputmode="numeric" /></label>
         </div>
-        <p class="help">While a reply is read, the status bar names its chat. These set how many characters of each part it shows; 0 leaves that part out.</p>
+        <div class="rows" role="group" aria-labelledby="bar-head">
+          <h3 id="bar-head" class="subhead">Status bar</h3>
+          <label class="row"><span>Bot name</span><input id="barBot" type="number" min="0" max="64" step="1" inputmode="numeric" aria-label="Bot name in status bar" aria-describedby="bar-help" /></label>
+          <label class="row"><span>Chat title</span><input id="barTitle" type="number" min="0" max="64" step="1" inputmode="numeric" aria-label="Chat title in status bar" aria-describedby="bar-help" /></label>
+          <p id="bar-help" class="help">How many characters to show while a reply is read. 0 hides that part.</p>
+        </div>
         <details>
           <summary>Code, links and tables<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
           <div class="rows more-body">
