@@ -18,5 +18,9 @@ export const translate = (locale: Locale, key: MessageKey, params?: Params): str
   return text.replace(/\{(\w+)\}/g, (all, name: string) => (Object.hasOwn(params, name) ? String(params[name]) : all));
 };
 
+/** A voice's gender as the panel shows it: Female and Male in the panel's language, any other value (none, Windows' Neutral) as it is. */
+export const genderName = (locale: Locale, gender: string): string =>
+  gender === "Female" ? translate(locale, "voice.female") : gender === "Male" ? translate(locale, "voice.male") : gender;
+
 /** The voice preview speaks the voice's own language: Chinese for a zh voice, English otherwise or when its locale is not known. */
 export const sampleKeyFor = (voiceLocale?: string): MessageKey => (/^zh/i.test(voiceLocale ?? "") ? "voice.sampleZh" : "voice.sampleEn");

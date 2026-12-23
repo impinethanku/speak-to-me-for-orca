@@ -13,7 +13,7 @@ import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
-import { localeOf, sampleKeyFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
+import { genderName, localeOf, sampleKeyFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
 
 const locale = localeOf(orca.locale || navigator.language);
 document.documentElement.lang = locale;
@@ -1237,7 +1237,7 @@ function renderFavourites() {
     label.textContent = name;
     const sub = document.createElement("span");
     sub.className = "fav-sub";
-    sub.textContent = v ? `${localeName(v.Locale)} · ${v.Gender}` : t("voice.notInList");
+    sub.textContent = v ? `${localeName(v.Locale)} · ${genderName(locale, v.Gender)}` : t("voice.notInList");
     pick.append(label, sub);
     pick.addEventListener("click", () => {
       if (short !== settings.voice) setSettings({ voice: short });
@@ -1417,7 +1417,7 @@ function syncVoices() {
       .map(([language, list]) => {
         const group = document.createElement("optgroup");
         group.label = language;
-        for (const v of list) group.append(new Option(listedVoice(v, isOffline(v), isOffline(v) && v.Locale ? localeName(v.Locale) : v.Gender), v.ShortName));
+        for (const v of list) group.append(new Option(listedVoice(v, isOffline(v), isOffline(v) && v.Locale ? localeName(v.Locale) : genderName(locale, v.Gender)), v.ShortName));
         return group;
       }),
   );

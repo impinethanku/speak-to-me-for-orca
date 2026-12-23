@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { localeOf, sampleKeyFor, translate } from "../src/i18n.ts";
+import { genderName, localeOf, sampleKeyFor, translate } from "../src/i18n.ts";
 import { en } from "../src/locales/en.ts";
 import { zhCN } from "../src/locales/zh-CN.ts";
 import { free, label } from "../src/keys.ts";
@@ -48,6 +48,14 @@ test("a key pressed twice reads in the panel's language, and the shortcut lists 
   assert.equal(label("DoubleTap+Ctrl", "darwin"), "Control twice");
   const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8");
   assert.match(panel, /new Option\(keyLabel\(key, platform, locale\), key\)/);
+});
+
+test("a voice's gender reads in the panel's language, and any other value as it is", () => {
+  assert.deepEqual(["Female", "Male", "", "Neutral"].map((gender) => genderName("en", gender)), ["Female", "Male", "", "Neutral"]);
+  assert.deepEqual(["Female", "Male", "", "Neutral"].map((gender) => genderName("zh-CN", gender)), ["女", "男", "", "Neutral"]);
+  const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(panel, /: v\.Gender\)|\$\{v\.Gender\}/);
+  assert.equal(panel.match(/genderName\(locale, v\.Gender\)/g)?.length, 2);
 });
 
 test("the voice preview speaks the voice's language, not the panel's", () => {
