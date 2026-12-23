@@ -1,6 +1,6 @@
 # Speak to Me for Orca
 
-[English](README.md) · [한국어](README.ko.md)
+[EN](README.md) · [한](README.ko.md) · **中**
 
 > 本文档可能未及时更新，最新内容以[英文版](README.md)为准。
 

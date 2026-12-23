@@ -1,6 +1,6 @@
 # Speak to Me for Orca
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+[EN](README.md) · **한** · [中](README.zh-CN.md)
 
 <p align="center"><a href="https://github.com/impinethanku/speak-to-me-for-orca/releases"><img src="docs/badges/release.svg" alt="release" height="28"></a> <a href="LICENSE"><img src="docs/badges/license.svg" alt="license" height="28"></a> <a href="https://orca.dev/download"><img src="docs/badges/orca.svg" alt="Orca version" height="28"></a> <a href="#%EC%84%A4%EC%B9%98"><img src="docs/badges/platforms.svg" alt="platforms" height="28"></a></p>
 
