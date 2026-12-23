@@ -1,9 +1,9 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   READMES,
@@ -527,8 +527,51 @@ const runner = (dir: string, bare: string, git: (cwd: string, ...a: string[]) =>
   };
 };
 
-/** Runs a workflow script the way GitHub runs `shell: bash` steps. */
-const start = (r: { clone: string; script: string }, env: Record<string, string>) => {
+/**
+ * On Windows, the git that every git call of a run goes through first. taskkill /t follows Windows parents, and
+ * Git Bash's chain from the run's bash breaks once a process between them has ended, so the run's processes are
+ * written down here and stopTree ends them one by one. This git does not exec the next git on PATH but waits for it,
+ * so it is still the process that was written down. While it waits, `$CREDITS_WINPIDS/<its Git Bash id>` holds its
+ * Windows process id and the Git Bash id of the git it started; it removes the file once that git has ended.
+ * Off Windows there is no /proc/<id>/winpid, and its own id stands in for it.
+ */
+const WINPID_GIT = [
+  "#!/usr/bin/env bash",
+  'entry="$CREDITS_WINPIDS/$$"',
+  '{ read -r winpid < "/proc/$$/winpid"; } 2>/dev/null || winpid=$$',
+  'echo "$winpid" > "$entry"',
+  'here=$(cd "${0%/*}" && pwd); rest=":$PATH:"; rest=${rest//":$here:"/:}; rest=${rest#:}; PATH=${rest%:}',
+  // Started in the background so its id can be written down; its input stays this git's own.
+  'git "$@" 0<&0 &',
+  'echo "$!" >> "$entry"',
+  'wait "$!"',
+  "status=$?",
+  'rm -f "$entry"',
+  'exit "$status"',
+  "",
+].join("\n");
+
+/** Puts WINPID_GIT in a new folder in `parent`; a run that has its bin first on PATH writes its gits to the folder. */
+const winpidGit = (parent: string) => {
+  const winpids = mkdtempSync(join(parent, "winpids-"));
+  const bin = join(winpids, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), WINPID_GIT);
+  chmodSync(join(bin, "git"), 0o755);
+  return { winpids, bin };
+};
+
+/**
+ * Runs a workflow script the way GitHub runs `shell: bash` steps. `wrap` puts WINPID_GIT first on PATH, which is
+ * how it runs on Windows; the tests for stopTree's Windows side also use it elsewhere.
+ */
+const start = (r: { clone: string; script: string }, env: Record<string, string>, wrap = process.platform === "win32") => {
+  let winpids: string | undefined;
+  if (wrap) {
+    const wrapper = winpidGit(dirname(r.script));
+    winpids = wrapper.winpids;
+    env = { ...env, PATH: `${wrapper.bin}${delimiter}${env.PATH ?? ""}`, CREDITS_WINPIDS: winpids };
+  }
   // Off Windows the run gets a process group of its own, so stopTree can end
   // everything it started, not only bash.
   const child = spawn("bash", ["--noprofile", "--norc", "-eo", "pipefail", r.script], {
@@ -538,10 +581,16 @@ const start = (r: { clone: string; script: string }, env: Record<string, string>
     detached: process.platform !== "win32",
   });
   let out = "";
+  let closed = false;
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (out += d));
-  const done = new Promise<{ code: number | null; out: string }>((resolve) => child.on("close", (code) => resolve({ code, out })));
-  return { child, done, output: () => out };
+  const done = new Promise<{ code: number | null; out: string }>((resolve) =>
+    child.on("close", (code) => {
+      closed = true;
+      resolve({ code, out });
+    }),
+  );
+  return { child, done, output: () => out, winpids, env, closed: () => closed };
 };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -558,40 +607,153 @@ const removeDir = (t: { diagnostic: (message: string) => void }, dir: string) =>
   }
 };
 
-/** Ends a run and every process under it: killing bash alone leaves its git and the processes git started. */
-const stopTree = (child: ReturnType<typeof spawn>) => {
-  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+/** Ends a process and every process under it, as far as the system can tell: a process group off Windows. */
+const killTree = (pid: number) => {
   try {
-    if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
-    else process.kill(-child.pid, "SIGKILL");
+    if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore" });
+    else process.kill(-pid, "SIGKILL");
   } catch {
     // It ended on its own in the meantime.
   }
 };
 
 /**
+ * What Git Bash (or Linux) knows of each process id it is given: one line of id, Windows id, parent id and command
+ * line, with tabs between them. An id it has no process for gets no line.
+ */
+const PROC_LOOK = [
+  'for p in "$@"; do',
+  '  [ -r "/proc/$p/cmdline" ] || continue',
+  '  { read -r w < "/proc/$p/winpid"; } 2>/dev/null || w=$p',
+  '  if [ -r "/proc/$p/ppid" ]; then read -r pp < "/proc/$p/ppid"',
+  '  else s=$(< "/proc/$p/stat"); s=${s##*) }; s=${s#* }; pp=${s%% *}; fi',
+  "  mapfile -d '' -t args < \"/proc/$p/cmdline\"",
+  '  printf "%s\\t%s\\t%s\\t%s\\n" "$p" "$w" "$pp" "${args[*]}"',
+  "done",
+  "",
+].join("\n");
+
+type Proc = { winpid: number; ppid: number; cmdline: string };
+
+const lookUp = (ids: number[], env: Record<string, string>) => {
+  const found = new Map<number, Proc>();
+  if (ids.length === 0) return found;
+  let text = "";
+  try {
+    text = execFileSync("bash", ["--noprofile", "--norc", "-c", PROC_LOOK, "look", ...ids.map(String)], {
+      encoding: "utf8",
+      env,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return found;
+  }
+  for (const line of text.split("\n")) {
+    const [p, w, pp, ...cmd] = line.split("\t");
+    if (!/^\d+$/.test(p ?? "") || !/^\d+$/.test(w ?? "") || !/^\d+$/.test(pp ?? "")) continue;
+    found.set(Number(p), { winpid: Number(w), ppid: Number(pp), cmdline: cmd.join("\t").replaceAll("\\", "/") });
+  }
+  return found;
+};
+
+/**
+ * Ends the gits that WINPID_GIT wrote down in `winpids` and that are still this run's own, each with its tree, and
+ * gives back the Windows ids of those that are still running afterwards. A written id counts as this run's only when
+ * Git Bash has a process for it now whose Windows id is the one written and whose command line runs this run's
+ * WINPID_GIT, whose folder name is made new for each run; the git it started counts only while Git Bash has it as
+ * that process's child. A name alone proves nothing: whoever runs the tests may be running git, node and bash too.
+ * Anything that can't be told for sure is left alone. `kill` is how a tree is ended.
+ */
+const stopWritten = async (winpids: string, env: Record<string, string>, kill: (pid: number) => void) => {
+  const mark = `/${basename(winpids)}/bin/git`;
+  const entries: { id: number; winpid: number; child?: number }[] = [];
+  let names: string[] = [];
+  try {
+    names = readdirSync(winpids).filter((name) => /^\d+$/.test(name));
+  } catch {
+    return [];
+  }
+  for (const name of names) {
+    let lines: string[] = [];
+    try {
+      lines = readFileSync(join(winpids, name), "utf8").split("\n");
+    } catch {
+      continue; // It ended and removed its file in the meantime.
+    }
+    const winpid = Number(lines[0]);
+    const child = Number(lines[1]);
+    if (!Number.isSafeInteger(winpid) || winpid <= 0) continue;
+    entries.push({ id: Number(name), winpid, child: Number.isSafeInteger(child) && child > 0 ? child : undefined });
+  }
+  const ours = () => {
+    const now = lookUp(entries.flatMap((e) => (e.child === undefined ? [e.id] : [e.id, e.child])), env);
+    const targets: { winpid: number; what: string }[] = [];
+    for (const e of entries) {
+      const self = now.get(e.id);
+      if (!self || self.winpid !== e.winpid || !self.cmdline.includes(mark)) continue;
+      const child = e.child === undefined ? undefined : now.get(e.child);
+      // Its child first: once this git has ended, nothing ties that one to this run any more.
+      if (child && child.ppid === e.id) targets.push({ winpid: child.winpid, what: child.cmdline });
+      targets.push({ winpid: self.winpid, what: self.cmdline });
+    }
+    return targets;
+  };
+  for (const target of ours()) kill(target.winpid);
+  let left = ours();
+  for (let i = 0; i < 10 && left.length > 0; i++) {
+    await pause(200);
+    left = ours();
+  }
+  return left.map((target) => `${target.winpid} (${target.what})`);
+};
+
+/**
+ * Ends a run that has not ended and every process under it: killing bash alone leaves its git and the processes git
+ * started. A run that has ended, with every pipe of it closed, is left alone, so no id it wrote down is used once it
+ * may be another process's. On Windows each git the run wrote down that is still its own is ended with its tree too,
+ * also after bash itself has ended. Gives back what is still running afterwards, as far as it can tell.
+ */
+const stopTree = async (
+  run: { child: ReturnType<typeof spawn>; closed: () => boolean; winpids?: string; env: Record<string, string> },
+  kill: (pid: number) => void = killTree,
+) => {
+  if (run.closed()) return [];
+  const { child } = run;
+  if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) kill(child.pid);
+  return run.winpids ? await stopWritten(run.winpids, run.env, kill) : [];
+};
+
+/**
  * Runs a workflow script and waits for it, at most `ms`. A run that takes longer, as when git hangs, is ended with
- * every process under it, and the test fails with what the run printed so far. `started` gets the run's process.
+ * every process under it, and the test fails with what the run printed so far. `started` gets the run's process;
+ * `wrap` and `kill` are passed on to start and stopTree.
  */
 const runBounded = async (
   r: { clone: string; script: string },
   env: Record<string, string>,
   ms: number,
   started: (child: ReturnType<typeof spawn>) => void = () => {},
+  { wrap, kill }: { wrap?: boolean; kill?: (pid: number) => void } = {},
 ) => {
-  const run = start(r, env);
+  const run = start(r, env, wrap);
   started(run.child);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, ms, null)));
   try {
     const result = await Promise.race([run.done, late]);
     if (result) return result;
-    stopTree(run.child);
+    const left = await stopTree(run, kill);
     const ended = await Promise.race([run.done.then(() => true), pause(10_000).then(() => false)]);
-    assert.fail(`the run did not end within ${ms / 1000} s${ended ? "" : ", nor once it was stopped"}:\n${run.output()}`);
+    if (!ended) {
+      // Its pipes would keep this test process open until whatever still holds them ends.
+      run.child.stdout?.destroy();
+      run.child.stderr?.destroy();
+      run.child.unref();
+    }
+    const still = left.length > 0 ? `; still running: ${left.join(", ")}` : "";
+    assert.fail(`the run did not end within ${ms / 1000} s${ended ? "" : ", nor once it was stopped"}${still}:\n${run.output()}`);
   } finally {
     clearTimeout(timer);
-    stopTree(run.child);
   }
 };
 
@@ -721,13 +883,21 @@ test("six credits runs that start from the same main all get into the READMEs", 
     // it; stopTree ends what is left, such as a push that hangs. Waiting for
     // the runs is bounded too, so a failure shows its reason instead of hanging.
     if (existsSync(join(dir, "gate"))) writeFileSync(join(dir, "gate", "stop"), "");
-    for (const r of runs) stopTree(r.child);
+    const left: string[] = [];
+    for (const r of runs) left.push(...(await stopTree(r)));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<boolean>((resolve) => (timer = setTimeout(resolve, 10_000, false)));
     const closed = await Promise.race([Promise.all(runs.map((r) => r.done)).then(() => true), late]);
     clearTimeout(timer);
+    for (const r of runs.filter((r) => !r.closed())) {
+      // Its pipes would keep this test process open until whatever still holds them ends.
+      r.child.stdout?.destroy();
+      r.child.stderr?.destroy();
+      r.child.unref();
+    }
     removeDir(t, dir);
-    if (passed) assert.ok(closed, "a run's processes did not end");
+    if (left.length > 0) t.diagnostic(`still running once the runs were stopped: ${left.join(", ")}`);
+    if (passed) assert.ok(closed && left.length === 0, `a run's processes did not end${left.length > 0 ? `: ${left.join(", ")}` : ""}`);
   }
 });
 
@@ -834,7 +1004,7 @@ test("a credits run whose git hangs ends the test with the reason and leaves no 
     // A push to a remote that never answers: the process that waits writes its id and then waits for good.
     writeFileSync(
       join(bin, "git"),
-      ['#!/usr/bin/env bash', 'if [ "$1" = push ]; then echo $$ > "$HANG_PID"; exec node -e "setInterval(() => {}, 1000)"; fi', 'exec "$REAL_GIT" "$@"', ""].join("\n"),
+      ['#!/usr/bin/env bash', 'if [ "$1" = push ]; then cat "/proc/$$/winpid" > "$HANG_PID" 2>/dev/null || echo $$ > "$HANG_PID"; exec node -e "setInterval(() => {}, 1000)"; fi', 'exec "$REAL_GIT" "$@"', ""].join("\n"),
     );
     chmodSync(join(bin, "git"), 0o755);
     const r = runner(dir, bare, git, NEW);
@@ -842,21 +1012,139 @@ test("a credits run whose git hangs ends the test with the reason and leaves no 
     let child: ReturnType<typeof spawn> | undefined;
     await assert.rejects(runBounded(r, env, 3000, (c) => (child = c)), /the run did not end within 3 s:\n/);
     assert.ok(child && (child.exitCode !== null || child.signalCode !== null), "bash is still running");
-    // Bash's process ids are its own on Windows; there taskkill /t has ended the tree.
-    if (process.platform !== "win32") {
-      const hung = Number(readFileSync(join(dir, "hang.pid"), "utf8"));
-      const alive = (pid: number) => {
-        try {
-          process.kill(pid, 0);
-          return true;
-        } catch {
-          return false;
-        }
-      };
-      for (let i = 0; i < 50 && alive(hung); i++) await pause(100);
-      assert.ok(!alive(hung), "the waiting push is still running");
-    }
+    // On Windows the push wrote its Windows process id, which is what Node can look up.
+    const hung = Number(readFileSync(join(dir, "hang.pid"), "utf8"));
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (let i = 0; i < 50 && alive(hung); i++) await pause(100);
+    assert.ok(!alive(hung), "the waiting push is still running");
   } finally {
+    removeDir(t, dir);
+  }
+});
+
+/**
+ * Starts, through the WINPID_GIT in `bin`, a git that waits for good: a node process that writes its own process id
+ * (the Windows one on Windows) to `<ids>/<name>`. Gives back the bash of WINPID_GIT and how to read what it wrote.
+ */
+const holdVia = async (bin: string, winpids: string, ids: string, name: string, path: string) => {
+  const next = join(ids, "next");
+  mkdirSync(next, { recursive: true });
+  writeFileSync(
+    join(next, "git"),
+    ['#!/usr/bin/env bash', 'exec node -e "require(\'node:fs\').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)" "$HOLD_PID"', ""].join("\n"),
+  );
+  chmodSync(join(next, "git"), 0o755);
+  const child = spawn("bash", ["--noprofile", "--norc", join(bin, "git"), "push"], {
+    env: { ...cleanEnv(), PATH: `${bin}${delimiter}${next}${delimiter}${path}`, CREDITS_WINPIDS: winpids, HOLD_PID: join(ids, name) },
+    stdio: "ignore",
+  });
+  const closed = new Promise((resolve) => child.on("close", resolve));
+  const entry = () => join(winpids, readdirSync(winpids).find((n) => /^\d+$/.test(n) && readFileSync(join(winpids, n), "utf8").split("\n")[0] === String(child.pid)) ?? "none");
+  for (let i = 0; i < 100 && !(existsSync(join(ids, name)) && existsSync(entry()) && readFileSync(entry(), "utf8").split("\n").length > 2); i++) await pause(100);
+  assert.ok(existsSync(join(ids, name)), `the git held through ${bin} did not start`);
+  return { child, closed, entry: entry(), node: Number(readFileSync(join(ids, name), "utf8")) };
+};
+
+/** Ends what holdVia started, and anything else the test started, and waits a moment for it. */
+const endHeld = async (pids: number[], closing: Promise<unknown>[]) => {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // It has ended already.
+    }
+  }
+  await Promise.race([Promise.all(closing), pause(10_000)]);
+};
+
+test("a run that ended is not stopped again, so no process id it wrote down is used", async (t) => {
+  const path = nodePath();
+  if (!bashGit(path)) {
+    t.skip("no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-stop-"));
+  const kills: number[] = [];
+  const kill = (pid: number) => void kills.push(pid);
+  const pids: number[] = [];
+  const closing: Promise<unknown>[] = [];
+  try {
+    writeFileSync(join(dir, "run.sh"), "git --version\n");
+    const r = { clone: dir, script: join(dir, "run.sh") };
+    const env = { ...cleanEnv(), PATH: path };
+    // A run that goes through WINPID_GIT, as on Windows, and ends as it should.
+    const { code, out } = await runBounded(r, env, 60_000, undefined, { wrap: true, kill });
+    assert.equal(code, 0, out);
+    assert.match(out, /git version/);
+    assert.deepEqual(kills, [], "stopTree ended a process after the run had ended");
+    // Even with a written git that is still running and looks like this run's own, an ended run is left alone.
+    const run = start(r, env, true);
+    await run.done;
+    const held = await holdVia(join(run.winpids!, "bin"), run.winpids!, dir, "held", path);
+    pids.push(held.node, held.child.pid!);
+    closing.push(held.closed);
+    assert.deepEqual(await stopTree(run, kill), []);
+    assert.deepEqual(kills, [], "stopTree ended a process after the run had ended");
+    // The same run had it not ended: the held git and its child are this run's own, so they would be ended.
+    const left = await stopTree({ ...run, closed: () => false }, kill);
+    assert.deepEqual(kills, [held.node, held.child.pid]);
+    assert.equal(left.length, 2, "what the kill that does nothing left running is reported");
+  } finally {
+    await endHeld(pids, closing);
+    removeDir(t, dir);
+  }
+});
+
+test("stopTree on Windows ends a written process id only while it is still this run's own git", async (t) => {
+  const path = nodePath();
+  if (!bashGit(path)) {
+    t.skip("no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-stop-"));
+  const kills: number[] = [];
+  const kill = (pid: number) => void kills.push(pid);
+  const pids: number[] = [];
+  const closing: Promise<unknown>[] = [];
+  try {
+    const mine = winpidGit(dir);
+    const other = winpidGit(dir);
+    const ours = await holdVia(mine.bin, mine.winpids, dir, "ours", path);
+    // This run's git, but its written child is now another process.
+    const moved = await holdVia(mine.bin, mine.winpids, dir, "moved", path);
+    // Another run's git, written down as if it were this run's: its folder name tells them apart.
+    const theirs = await holdVia(other.bin, other.winpids, dir, "theirs", path);
+    // A process that never went through WINPID_GIT, written down under its id.
+    const stranger = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const strangerClosed = new Promise((resolve) => stranger.on("close", resolve));
+    for (const held of [ours, moved, theirs]) {
+      pids.push(held.node, held.child.pid!);
+      closing.push(held.closed);
+    }
+    pids.push(stranger.pid!);
+    closing.push(strangerClosed);
+    const [movedId] = readFileSync(moved.entry, "utf8").split("\n");
+    writeFileSync(moved.entry, `${movedId}\n${stranger.pid}\n`);
+    const theirsLines = readFileSync(theirs.entry, "utf8");
+    writeFileSync(join(mine.winpids, basename(theirs.entry)), theirsLines);
+    writeFileSync(join(mine.winpids, String(stranger.pid)), `${stranger.pid}\n`);
+    const run = { child: ours.child, closed: () => false, winpids: mine.winpids, env: { ...cleanEnv(), PATH: path } };
+    // stopTree ends the run's bash first; here that is a git of this run, which is ended anyway.
+    const left = await stopTree(run, kill);
+    assert.deepEqual([...new Set(kills)].sort(), [ours.node, ours.child.pid!, moved.child.pid!].sort());
+    assert.ok(kills.lastIndexOf(ours.node) < kills.lastIndexOf(ours.child.pid!), "a git is ended before the git it started");
+    for (const pid of [stranger.pid, moved.node, theirs.node, theirs.child.pid]) assert.ok(!kills.includes(pid!), `${pid} is not this run's`);
+    // The kill here does nothing, so this run's processes are still running, and are reported.
+    assert.deepEqual(left.map((line) => Number(line.split(" ")[0])).sort(), [ours.node, ours.child.pid!, moved.child.pid!].sort());
+  } finally {
+    await endHeld(pids, closing);
     removeDir(t, dir);
   }
 });
@@ -941,8 +1229,8 @@ test("the tests' git and runs never reach the repository a hook runs them in, or
  * Puts a stand-in for GitHub's gh in `bin`. It answers from files in `state`: pr.json for a pull request,
  * prs.json for the list of pull requests, view.<n>.json for the n-th `release view` (the last one again after
  * that), and it keeps a release edit's notes in edited.md. Every call is written to calls, one per line.
- * Where no jq is installed, as in Git Bash on Windows, a stand-in for the only forms the workflow uses, `jq -j .body`
- * and `jq -r .body`, goes there too, and the test says so: anything else fails.
+ * On Windows, and where no jq is installed, a stand-in for the only forms the workflow uses, `jq -j .body` and
+ * `jq -r .body`, goes there too, and the test says so: anything else fails.
  */
 const fakeGh = (t: { diagnostic: (message: string) => void }, bin: string, state: string, path: string) => {
   mkdirSync(bin, { recursive: true });
@@ -967,14 +1255,18 @@ const fakeGh = (t: { diagnostic: (message: string) => void }, bin: string, state
     ].join("\n"),
   );
   chmodSync(join(bin, "gh"), 0o755);
+  // jq.exe on Windows writes CRLF line ends with -j, and the workflow runs on ubuntu: there the stand-in goes first.
+  const windows = process.platform === "win32";
   let jq = "";
-  try {
-    jq = execFileSync("bash", ["-c", "command -v jq"], { encoding: "utf8", env: { ...cleanEnv(), PATH: path }, stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
-    jq = "";
+  if (!windows) {
+    try {
+      jq = execFileSync("bash", ["-c", "command -v jq"], { encoding: "utf8", env: { ...cleanEnv(), PATH: path }, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    } catch {
+      jq = "";
+    }
   }
   if (!jq) {
-    t.diagnostic("no jq here: a stand-in for `jq -j .body` and `jq -r .body` is used");
+    t.diagnostic(`${windows ? "on Windows" : "no jq here"}: a stand-in for \`jq -j .body\` and \`jq -r .body\` is used`);
     writeFileSync(
       join(state, "jq.mjs"),
       [
