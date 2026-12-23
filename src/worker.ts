@@ -66,6 +66,17 @@ const gptSerial = <T>(job: () => Promise<T>): Promise<T> => {
   return next;
 };
 
+/** What the person is told when GPT-SoVITS could not read, by the error's code. A value the panel does not offer goes with its reason, as a server's own error does. */
+const GPT_ERRORS: Record<GptSovitsError["code"], MessageKey> = {
+  config: "errors.gptNotConfigured",
+  url: "errors.gptUrl",
+  value: "errors.gptResponse",
+  connection: "errors.gptConnection",
+  response: "errors.gptResponse",
+  audio: "errors.gptAudio",
+  timeout: "errors.gptTimeout",
+};
+
 function invalid(message: string): Error {
   return Object.assign(new Error(message), { code: "invalid_params" });
 }
@@ -86,10 +97,7 @@ export async function speak(input: unknown, signal?: AbortSignal) {
         const audio = (await gptSovitsSynthesize(text, config, prosody, signal)).toString("base64");
         return { audio, boundaries: [], format: config.mediaType };
       } catch (error) {
-        if (error instanceof GptSovitsError) {
-          const key = error.code === "config" ? "errors.gptNotConfigured" : error.code === "timeout" ? "errors.gptTimeout" : error.code === "audio" ? "errors.gptAudio" : error.code === "connection" ? "errors.gptConnection" : "errors.gptResponse";
-          throw new Error(translate(bg.currentLocale(), key, { error: error.message }));
-        }
+        if (error instanceof GptSovitsError) throw new Error(translate(bg.currentLocale(), GPT_ERRORS[error.code], { error: error.message }));
         throw error;
       }
     });
@@ -355,7 +363,8 @@ const activate: Activate = (orca) => {
     chatReplies: async (sessionId, epoch) => {
       if (!sessionId.startsWith("remote:")) return chat.replies(sessionId, epoch);
       const conversation = remoteConversation(sessionId);
-      if (!conversation) return [];
+      // Listed from an earlier adding of the server: nothing of it is read, and the next listing sees the chat for the first time.
+      if (!conversation || conversation.epoch !== epoch) return [];
       const read = remotes.latest(conversation);
       return read && remote.latestReplies(conversation, read);
     },
@@ -427,9 +436,9 @@ const activate: Activate = (orca) => {
     // With several sessions talking at once the depth says how much is still waiting, and the tooltip
     // names what is next, so nothing arrives out of nowhere.
     const depth = waitingCount > 0 ? ` +${waitingCount}` : "";
-    const nextUp = waiting.length ? `${gap}${t("status.next", { list: waiting.join("; ") })}` : "";
+    const nextUp = waiting.length ? `${gap}${closed(locale, "status.next", "list", waiting.join("; "))}` : "";
     void orca.host
-      .call("statusBar.update", named ? { id: "reading", visible: true, text: `${named}${depth}`, tone: "warning", tooltip: fit(`${t("status.reading", { name: named })}${nextUp}`, TIP_MAX) } : { id: "reading", visible: false })
+      .call("statusBar.update", named ? { id: "reading", visible: true, text: `${named}${depth}`, tone: "warning", tooltip: fit(`${closed(locale, "status.reading", "name", named)}${nextUp}`, TIP_MAX) } : { id: "reading", visible: false })
       .catch(() => {});
     // Shown while a reply sounds, whether or not its chat has a name to show.
     void orca.host
@@ -447,7 +456,7 @@ const activate: Activate = (orca) => {
           : !ready
             ? t("status.notReady")
             : problem
-              ? fit(t("status.problem", { problem }), TIP_MAX)
+              ? fit(closed(locale, "status.problem", "problem", problem), TIP_MAX)
               : `${t("status.readingNew")}${hint("toggleAutoRead")}${end}`,
       })
       .catch(() => {});
@@ -460,6 +469,16 @@ const activate: Activate = (orca) => {
  */
 export const tipMarks = (locale: Locale) =>
   locale === "zh-CN" || locale === "ja" ? { left: "（", right: "）", end: "。", gap: "" } : { left: " (", right: ")", end: ".", gap: " " };
+
+/**
+ * A tooltip whose sentence ends right after `value`. An error or a title can end in a mark of its own, and one is
+ * enough: its full stop gives way to the sentence's, and after "?" or "!" the sentence adds none.
+ */
+export function closed(locale: Locale, key: MessageKey, name: string, value: string): string {
+  const said = value.replace(/[\s.．。]+$/, "") || value;
+  const text = translate(locale, key, { [name]: said });
+  return /[?!？！]$/.test(said) ? text.replace(`${said}${tipMarks(locale).end}`, () => said) : text;
+}
 
 export default activate;
 export const deactivate = () => (unwatchFile(KEYS_FILE), stopAnywhere(), bg.stop(), close());

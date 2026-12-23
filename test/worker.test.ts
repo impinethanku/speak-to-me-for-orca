@@ -9,7 +9,9 @@ import { test } from "node:test";
 process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
 delete process.env.SPEAK_TO_ME_TTS_CMD;
 delete process.env.TTS_CMD;
-const { revisions, speak, tipMarks } = await import("../src/worker.ts");
+const { closed, revisions, speak, tipMarks } = await import("../src/worker.ts");
+const background = await import("../src/background.ts");
+const { translate } = await import("../src/i18n.ts");
 
 /** A TTS server that answers "slow" after `delay` ms and everything else at once. */
 async function tts(t: { after: (fn: () => void) => void }, delay: number) {
@@ -91,4 +93,71 @@ test("a computer with no Orca chats of its own still gets the chats' revisions",
     if (before === undefined) delete process.env.ORCA_USER_DATA_PATH;
     else process.env.ORCA_USER_DATA_PATH = before;
   }
+});
+
+const LOCALES = ["en", "zh-CN", "ko", "ja", "es", "fr", "de"] as const;
+
+test("a tooltip that ends its sentence after an error or a title has one mark there, in every language", () => {
+  for (const locale of LOCALES) {
+    const { end } = tipMarks(locale);
+    const plain = closed(locale, "status.problem", "problem", "It broke");
+    assert.equal(plain, translate(locale, "status.problem", { problem: "It broke" }), locale);
+    for (const problem of ["It broke.", "It broke。", "It broke...", "It broke. "]) assert.equal(closed(locale, "status.problem", "problem", problem), plain, `${locale} ${problem}`);
+    for (const mark of ["?", "!", "？", "！"]) assert.equal(closed(locale, "status.problem", "problem", `It broke${mark}`), plain.replace(`It broke${end}`, `It broke${mark}`), `${locale} ${mark}`);
+    assert.equal(closed(locale, "status.next", "list", "Fix it; Done."), translate(locale, "status.next", { list: "Fix it; Done" }), locale);
+    assert.equal(closed(locale, "status.reading", "name", "Fix it."), translate(locale, "status.reading", { name: "Fix it" }), locale);
+    // The panel's own errors, as the status bar gets them.
+    for (const key of ["errors.gptNotConfigured", "errors.gptUrl", "errors.gptTimeout", "errors.gptAudio"] as const)
+      assert.doesNotMatch(closed(locale, "status.problem", "problem", translate(locale, key)), /[.。]\s*[.。]/, `${locale} ${key}`);
+  }
+});
+
+const gpt = { url: "http://127.0.0.1:9880", refAudioPath: "ref.wav", promptText: "Ref.", promptLang: "zh", textLang: "zh", mediaType: "ogg" };
+const GPT_CASES = [
+  ["an empty address", { url: " " }, "errors.gptNotConfigured"],
+  ["an address without http", { url: "localhost:9880" }, "errors.gptUrl"],
+  ["an address of another kind", { url: "ftp://localhost:9880" }, "errors.gptUrl"],
+  ["an address that cannot be read", { url: "127.0.0.1:9880" }, "errors.gptUrl"],
+  ["an empty reference audio path", { refAudioPath: "" }, "errors.gptNotConfigured"],
+  ["an empty reference text", { promptText: " " }, "errors.gptNotConfigured"],
+  ["an unsupported text language", { textLang: "xx" }, "errors.gptResponse", "unsupported text language: xx"],
+  ["an unsupported prompt language", { promptLang: "xx" }, "errors.gptResponse", "unsupported prompt language: xx"],
+  ["an unsupported format", { mediaType: "flac" }, "errors.gptResponse", "unsupported media type: flac"],
+  ["settings that can be sent", {}, undefined],
+] as const;
+
+for (const [name, change, key, reason = ""] of GPT_CASES) test(`GPT-SoVITS with ${name}: what the panel and the background reading say, in every language`, async (t) => {
+  const real = globalThis.fetch;
+  let sent = 0;
+  globalThis.fetch = (async () => (sent++, new Response(new Uint8Array([0x4f, 0x67, 0x67, 0x53]), { status: 200 }))) as typeof fetch;
+  t.after(() => void (globalThis.fetch = real));
+  const gptsovits = { ...gpt, ...change } as never;
+  const voice = { voice: "gptsovits:default", rate: "+0%", pitch: "+0Hz", volume: "+0%" };
+  const reply = { id: `chat:G:${name}`, conversationId: "chat:G", at: 0, prompt: "Hi", fromAgent: false, answer: "Short.", full: "Short.", done: true, idle: true, ready: true };
+  let problem = "";
+  const played: string[] = [];
+  background.watchState((state) => (problem = state.problem));
+  background.start({
+    chats: async () => [], revisions: async () => new Map(), chatReplies: async () => [], lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: "chat:G", fingerprint: "" }), replies: async () => [reply],
+    speak, // the worker's own
+    synth: async () => { throw new Error("unused"); },
+    log: () => {},
+    player: () => ({ write: (chunk) => void played.push(String(chunk)), end: async () => {}, stop: () => {} }),
+  });
+  t.after(() => background.stop());
+  for (const locale of LOCALES) {
+    background.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", rules: {}, ...voice, locale, gptsovits } as never);
+    const said = key && translate(locale, key, { error: reason });
+    // Played in the panel.
+    const heard = speak({ text: "Hello", ...voice, gptsovits });
+    if (said) await assert.rejects(heard, { message: said }, locale);
+    else assert.equal((await heard).format, "ogg");
+    // Read in the background, with the saved settings.
+    await background.readLatest();
+    for (let i = 0; i < 200 && background.readingNow(); i++) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(problem, said ?? "", locale);
+  }
+  assert.equal(sent, key ? 0 : 2 * LOCALES.length, "settings that are refused are not sent");
+  assert.equal(played.length, key ? 0 : LOCALES.length);
 });

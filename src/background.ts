@@ -13,6 +13,7 @@ import { createPlayer, playOnce, PlayerError, type AudioFormat, type Player } fr
 import type { Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
 import { speechLangOf, splitSentences, type SpeechLang } from "./text.ts";
+import { remoteParts } from "./sources/remote.ts";
 import { errorIn, localeOf, translate, type Locale } from "./i18n.ts";
 import { normalizeLang } from "./lang.ts";
 import { isApiVoice, isOfflineVoice, mayFallBack, type ServerConfig } from "./voices.ts";
@@ -438,8 +439,8 @@ const isReady = (r: Reply) => r.ready ?? r.done;
 
 /** `fresh`: a remote chat that appeared after its server was first listed. */
 type Chat = { id: string; epoch: string; title: string; home?: string; fresh?: boolean };
-/** Chat id -> its revision when last read. */
-const seen = new Map<string, string>();
+/** Chat id -> its revision when last read, and the epoch it was read in. */
+const seen = new Map<string, { rev: string; epoch: string }>();
 /** Chats whose newest reply is not ready yet: looked at every tick until it is. */
 const pending = new Set<string>();
 /** Chats whose replies could not be read last time, so the log says it once. */
@@ -598,6 +599,12 @@ async function tick() {
       // "Look around" runs write suggestions, not replies to the person.
       chats = (await deps.chats()).filter((c) => c.title !== "Look around");
       chatsAt = Date.now();
+      // A server taken out of the settings starts over when it is added again. One that only fails to list keeps its place.
+      const listed = new Set(chats.map((c) => c.id));
+      for (const id of seen.keys()) {
+        const server = listed.has(id) ? undefined : remoteParts(id)?.environment;
+        if (server !== undefined && !prefs.remoteEnvironments?.includes(server)) seen.delete(id);
+      }
     }
     const revs = await deps.revisions();
     // The person wrote again in the chat being read: the reply is old news, stop reading it.
@@ -617,9 +624,9 @@ async function tick() {
       const rev = revs.get(sid) ?? "";
       // A remote chat's epoch changes when its server is taken out of the settings and added again:
       // it is then seen for the first time, and what it said meanwhile is not read out.
-      const known = chat.id.startsWith("remote:") ? `${chat.id}|${chat.epoch}` : chat.id;
-      const first = !seen.has(known);
-      if (!first && seen.get(known) === rev && !pending.has(chat.id)) continue;
+      const last = seen.get(chat.id);
+      const first = !last || (chat.id.startsWith("remote:") && last.epoch !== chat.epoch);
+      if (!first && last.rev === rev && !pending.has(chat.id)) continue;
       let list: Reply[] | undefined;
       try {
         list = await deps.chatReplies(sid, chat.epoch);
@@ -631,7 +638,7 @@ async function tick() {
       }
       if (!list) continue; // a remote chat not read yet: unseen until it is
       unreadable.delete(chat.id);
-      seen.set(known, rev);
+      seen.set(chat.id, { rev, epoch: chat.epoch });
       const newest = list.at(-1);
       // A stopped chat without a final answer is looked at again when its revision changes.
       if (newest && !isReady(newest) && !newest.idle) pending.add(chat.id);

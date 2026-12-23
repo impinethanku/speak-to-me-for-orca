@@ -34,31 +34,38 @@ export const GPTSOVITS_DEFAULTS: GptSovitsConfig = { url: "http://127.0.0.1:9880
 const LANGS = new Set<GptSovitsLang>(["auto", "auto_yue", "en", "zh", "ja", "yue", "ko", "all_zh", "all_ja", "all_yue", "all_ko"]);
 
 export class GptSovitsError extends Error {
-  /** `config`: refused here, before anything was sent. */
-  readonly code: "config" | "connection" | "response" | "audio" | "timeout";
+  /**
+   * The first three are refused here, before anything was sent. `config`: something is not filled in; `url`: the
+   * address is not an http(s) one; `value`: a language or format the panel does not offer.
+   */
+  readonly code: "config" | "url" | "value" | "connection" | "response" | "audio" | "timeout";
   constructor(code: GptSovitsError["code"], message: string) {
     super(message);
     this.code = code;
   }
 }
 
-/** Returns the first problem with the configuration, or undefined when it can be sent. */
-export function gptSovitsProblem(config: GptSovitsConfig | undefined): string | undefined {
-  if (!config) return "not configured";
+/** The first problem with the configuration, or undefined when it can be sent. */
+function refusal(config: GptSovitsConfig | undefined): GptSovitsError | undefined {
+  if (!config) return new GptSovitsError("config", "not configured");
+  if (!config.url?.trim()) return new GptSovitsError("config", "server URL is required");
   let url: URL;
   try {
     url = new URL(config.url);
   } catch {
-    return "invalid URL";
+    return new GptSovitsError("url", "invalid URL");
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return "only http and https URLs are supported";
-  if (!config.refAudioPath.trim()) return "reference audio path is required";
-  if (!config.promptText.trim()) return "prompt text is required";
-  if (!LANGS.has(config.promptLang)) return `unsupported prompt language: ${config.promptLang}`;
-  if (!LANGS.has(config.textLang)) return `unsupported text language: ${config.textLang}`;
-  if (!["ogg", "wav", "aac"].includes(config.mediaType)) return `unsupported media type: ${config.mediaType}`;
+  if (url.protocol !== "http:" && url.protocol !== "https:") return new GptSovitsError("url", "only http and https URLs are supported");
+  if (!config.refAudioPath.trim()) return new GptSovitsError("config", "reference audio path is required");
+  if (!config.promptText.trim()) return new GptSovitsError("config", "prompt text is required");
+  if (!LANGS.has(config.promptLang)) return new GptSovitsError("value", `unsupported prompt language: ${config.promptLang}`);
+  if (!LANGS.has(config.textLang)) return new GptSovitsError("value", `unsupported text language: ${config.textLang}`);
+  if (!["ogg", "wav", "aac"].includes(config.mediaType)) return new GptSovitsError("value", `unsupported media type: ${config.mediaType}`);
   return undefined;
 }
+
+/** Says the first problem with the configuration, or undefined when it can be sent. */
+export const gptSovitsProblem = (config: GptSovitsConfig | undefined): string | undefined => refusal(config)?.message;
 
 /** The voice as the list shows it, only when its settings can be sent: the panel and the worker list by the same rule the request checks. */
 export const gptSovitsListed = (config: GptSovitsConfig | undefined) => (gptSovitsProblem(config) ? [] : [{ ShortName: GPTSOVITS_VOICE, Locale: "zh", Gender: "" }]);
@@ -90,8 +97,8 @@ const errorText = async (response: Response, bytes: Uint8Array): Promise<string>
 
 /** One clip from GPT-SoVITS. The service has no word timings, so the caller returns no boundaries. */
 export async function gptSovitsSynthesize(text: string, config: GptSovitsConfig, prosody: Prosody, signal?: AbortSignal): Promise<Buffer> {
-  const problem = gptSovitsProblem(config);
-  if (problem) throw new GptSovitsError("config", problem);
+  const refused = refusal(config);
+  if (refused) throw refused;
   const body = {
     text,
     text_lang: config.textLang,

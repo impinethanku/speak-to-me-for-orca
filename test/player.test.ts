@@ -128,8 +128,8 @@ const gptPrefs = {
 /** Long enough to be read as two pieces. */
 const long = Array.from({ length: 6 }, (_, i) => `Sentence number ${i} is here to make several pieces.`).join(" ");
 
-/** Reads one reply with a GPT-SoVITS voice. No GPT-SoVITS server and no player run: `speak` and the player are stand-ins. */
-async function readWithGpt(answer: string, speak: (text: string, signal?: AbortSignal) => Promise<string>, locale = "en") {
+/** Reads one reply with a GPT-SoVITS voice. No GPT-SoVITS server and no player run: `speak` and the player are stand-ins. `failsAtEnd`: what the player's end rejects with. */
+async function readWithGpt(answer: string, speak: (text: string, signal?: AbortSignal) => Promise<string>, locale = "en", failsAtEnd?: PlayerError) {
   const reply = { id: `chat:A:${answer.length}`, conversationId: "chat:A", at: 0, prompt: "Hi", fromAgent: false, answer, full: answer, done: true, idle: true, ready: true };
   const player = { formats: [] as string[], written: [] as string[], ended: 0, stopped: 0 };
   const problems: string[] = [];
@@ -142,7 +142,10 @@ async function readWithGpt(answer: string, speak: (text: string, signal?: AbortS
     log: () => {},
     player: (format): Player => {
       player.formats.push(format);
-      return { write: (chunk) => void player.written.push(String(chunk)), end: async () => void player.ended++, stop: () => void player.stopped++ };
+      return { write: (chunk) => void player.written.push(String(chunk)), end: async () => {
+        player.ended++;
+        if (failsAtEnd) throw failsAtEnd;
+      }, stop: () => void player.stopped++ };
     },
   });
   background.panelPulse(false, { ...(gptPrefs as object), locale } as never);
@@ -183,16 +186,38 @@ test("when GPT-SoVITS fails after the first piece, the player is still closed", 
   }
 });
 
-test("a player that fails partway through a GPT-SoVITS reading says so in the panel's language", async () => {
+test("a player that fails at the end of a GPT-SoVITS reading says so in the panel's language", async () => {
   try {
-    let made = 0;
-    const { problems, settle } = await readWithGpt(long, async () => {
-      if (made++) throw new PlayerError("errors.noSound", true);
-      return "OggS";
-    }, "ko");
+    const { player, problems, settle } = await readWithGpt(long, async () => "OggS", "ko", new PlayerError("errors.noSound", true));
     await settle(() => !background.readingNow());
+    assert.equal(player.written.length, 2);
     assert.equal(problems.at(-1), ko["errors.noSound"]);
+    assert.equal(background.readingNow(), false);
   } finally {
+    background.stop();
+  }
+});
+
+test("a GPT-SoVITS server lost partway through a reading is told in the panel's language, as the worker puts it", async () => {
+  const real = globalThis.fetch;
+  try {
+    let asked = 0;
+    globalThis.fetch = (async () => {
+      if (asked++) throw new TypeError("fetch failed");
+      return new Response("OggS", { status: 200 });
+    }) as typeof fetch;
+    const { speak } = await import("../src/worker.ts");
+    const { player, problems, settle } = await readWithGpt(
+      long,
+      async (text, signal) => Buffer.from((await speak({ text, voice: "gptsovits:default", rate: "+0%", pitch: "+0Hz", volume: "+0%" }, signal)).audio, "base64").toString(),
+      "ko",
+    );
+    await settle(() => !background.readingNow());
+    assert.equal(asked, 2);
+    assert.deepEqual(player.written, ["OggS"]);
+    assert.equal(problems.at(-1), ko["errors.gptConnection"].replace("{error}", "fetch failed"));
+  } finally {
+    globalThis.fetch = real;
     background.stop();
   }
 });

@@ -215,6 +215,7 @@ export const fr: Record<MessageKey, string> = {
   "errors.workerUnavailable": "Impossible de démarrer le processus de travail du plugin. Le plugin est-il activé ?",
   "errors.timeout": "La réponse a pris trop de temps.",
   "errors.gptNotConfigured": "Indiquez d'abord l'URL du serveur GPT-SoVITS, le chemin de l'audio de référence et son texte.",
+  "errors.gptUrl": "Indiquez une URL du serveur GPT-SoVITS qui commence par http:// ou https://.",
   "errors.gptConnection": "Impossible de joindre le serveur GPT-SoVITS : {error}",
   "errors.gptResponse": "GPT-SoVITS a renvoyé une erreur : {error}",
   "errors.gptAudio": "L'audio renvoyé par GPT-SoVITS n'a pas pu être décodé.",
