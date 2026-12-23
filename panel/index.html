@@ -9,7 +9,7 @@
   <body>
     <section id="view-replies" class="view">
       <header>
-        <label class="autoread"><span>Read new replies aloud</span><input id="autoRead" class="switch" type="checkbox" role="switch" /></label>
+        <label class="autoread"><span data-i18n="replies.autoread">Read new replies aloud</span><input id="autoRead" class="switch" type="checkbox" role="switch" /></label>
         <button id="open-settings" class="icon-button" title="Settings" aria-label="Settings" data-i18n-title="settings.title" data-i18n-aria-label="settings.title">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
         </button>
@@ -55,31 +55,31 @@
           </div>
         </details>
         <div class="field">
-          <div class="field-head"><label for="rate">Speed</label><output id="rate-out" for="rate"></output></div>
+          <div class="field-head"><label for="rate" data-i18n="voice.speed">Speed</label><output id="rate-out" for="rate"></output></div>
           <input id="rate" type="range" min="-50" max="100" step="5" />
           <div id="presets" class="chips" role="group" aria-label="Speed presets" data-i18n-aria-label="voice.speedPresets"></div>
         </div>
         <details>
-          <summary>Pitch and volume<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+          <summary><span data-i18n="voice.pitchVolume">Pitch and volume</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
           <div class="more-body">
             <div class="field">
-              <div class="field-head"><label for="pitch">Pitch</label><output id="pitch-out" for="pitch"></output></div>
+              <div class="field-head"><label for="pitch" data-i18n="voice.pitch">Pitch</label><output id="pitch-out" for="pitch"></output></div>
               <input id="pitch" type="range" min="-50" max="50" step="5" />
             </div>
             <div class="field">
-              <div class="field-head"><label for="volume">Volume</label><output id="volume-out" for="volume"></output></div>
+              <div class="field-head"><label for="volume" data-i18n="voice.volume">Volume</label><output id="volume-out" for="volume"></output></div>
               <input id="volume" type="range" min="-50" max="50" step="5" />
             </div>
           </div>
         </details>
-        <button id="tuning-reset" class="link" type="button">Reset speed, pitch and volume</button>
+        <button id="tuning-reset" class="link" type="button" data-i18n="voice.resetTuning">Reset speed, pitch and volume</button>
       </div>
 
       <div id="bot-voices-group" class="group" hidden>
         <h2 data-i18n="voice.botsTitle">Voices for bots</h2>
         <div class="rows">
           <div id="bot-voices" class="rows" role="group" aria-label="Bots with their own voice" data-i18n-aria-label="voice.botsGroup"></div>
-          <div class="row"><label for="bot-voice">Bots</label><span class="select"><select id="bot-voice"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span></div>
+          <div class="row"><label for="bot-voice" data-i18n="voice.botPicker">Bots</label><span class="select"><select id="bot-voice"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span></div>
         </div>
         <p class="help" data-i18n="voice.botsHelp">Everything else is read in the main voice at the top. Speed, pitch and volume are shared.</p>
       </div>
@@ -162,9 +162,9 @@
         <div class="rows">
           <div class="row"><label for="mute-bot" data-i18n="quiet.bots">Bots</label><span class="select"><select id="mute-bot"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span></div>
           <div id="muted-bots" class="tags" role="group" aria-label="Bots not read aloud" data-i18n-aria-label="quiet.botsGroup"></div>
-          <div class="row"><label for="mute-word" data-i18n="quiet.repliesWith">Skip replies with</label><input id="mute-word" type="text" name="word" autocomplete="off" spellcheck="false" placeholder="Add a word or phrase…" /></div>
+          <div class="row"><label for="mute-word" data-i18n="quiet.repliesWith">Skip replies with</label><input id="mute-word" type="text" name="word" autocomplete="off" spellcheck="false" placeholder="Add a word or phrase?" data-i18n-placeholder="quiet.addWords" /></div>
           <div id="muted-words" class="tags" role="group" aria-label="Words whose replies are not read aloud" data-i18n-aria-label="quiet.wordsGroup"></div>
-          <div class="row"><label for="skip-line" data-i18n="quiet.linesWith">Skip lines with</label><input id="skip-line" type="text" name="line" autocomplete="off" spellcheck="false" placeholder="Add a word or phrase…" /></div>
+          <div class="row"><label for="skip-line" data-i18n="quiet.linesWith">Skip lines with</label><input id="skip-line" type="text" name="line" autocomplete="off" spellcheck="false" placeholder="Add a word or phrase?" data-i18n-placeholder="quiet.addWords" /></div>
           <div id="skipped-lines" class="tags" role="group" aria-label="Words whose lines are left out" data-i18n-aria-label="quiet.linesGroup"></div>
         </div>
         <p class="help" data-i18n="quiet.help">Press Enter to add a word. Replies from these bots, or with these words, are not read unless you play them. "Skip lines with" leaves out only that line.</p>
@@ -178,7 +178,7 @@
           <label class="row"><span data-i18n="shortcuts.latest">Latest reply, or stop</span><span class="select"><select data-shortcut="latest"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span></label>
           <label id="anywhere-row" class="row" hidden><span data-i18n="shortcuts.anywhere">Also outside Orca</span><input id="anywhere" class="switch" type="checkbox" role="switch" /></label>
         </div>
-        <p id="shortcut-note" class="help">A new key works after you restart Orca.<br />To use it right away, open Orca's Settings → Shortcuts and choose "Reload from disk" in the menu beside "Edit file in Orca".</p>
+        <p id="shortcut-note" class="help" data-i18n="shortcuts.help">A new key works after you restart Orca.<br />To use it right away, open Orca's Settings → Shortcuts and choose "Reload from disk" in the menu beside "Edit file in Orca".</p>
       </div>
 
       <div class="settings-foot reset"><button id="reset" class="link" data-i18n="settings.reset">Reset settings to defaults</button><button id="repo" class="link repo" title="https://github.com/impinethanku/speak-to-me-for-orca" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 2.9.8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.2-.4-1.2.1-2.6 0 0 .9-.3 2.8 1a9.6 9.6 0 0 1 5.1 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.6.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2Z"/></svg>GitHub</button></div>

@@ -1020,7 +1020,7 @@ function renderMuted() {
   const { mutedBots, mutedWords } = settings;
   const others = bots.filter((bot) => !mutedBots.includes(bot.folder));
   const select = $<HTMLSelectElement>("mute-bot");
-  select.replaceChildren(new Option(others.length ? "Add a bot…" : t("voice.noMoreBots"), ""), ...others.map((bot) => new Option(bot.name, bot.folder)));
+  select.replaceChildren(new Option(others.length ? t("voice.addBot") : t("voice.noMoreBots"), ""), ...others.map((bot) => new Option(bot.name, bot.folder)));
   select.disabled = !others.length;
   tags($("muted-bots"), mutedBots.map((value) => ({ value, text: botTitle(value) })), (value) => setSettings({ mutedBots: settings.mutedBots.filter((x) => x !== value) }));
   tags($("muted-words"), mutedWords.map((value) => ({ value, text: value })), (value) => setSettings({ mutedWords: settings.mutedWords.filter((x) => x !== value) }));
@@ -1059,7 +1059,7 @@ function renderBotVoices() {
     botRows = key;
     const focused = (document.activeElement as HTMLElement | null)?.dataset.bot;
     const add = $<HTMLSelectElement>("bot-voice");
-    add.replaceChildren(new Option(others.length ? "Add a bot…" : t("voice.noMoreBots"), ""), ...others.map((bot) => new Option(bot.name, bot.folder)));
+    add.replaceChildren(new Option(others.length ? t("voice.addBot") : t("voice.noMoreBots"), ""), ...others.map((bot) => new Option(bot.name, bot.folder)));
     add.disabled = !others.length;
     $("bot-voices").replaceChildren(...own.map(botVoiceRow));
     if (focused) $("bot-voices").querySelector<HTMLElement>(`select[data-bot="${CSS.escape(focused)}"]`)?.focus();
