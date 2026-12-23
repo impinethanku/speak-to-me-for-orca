@@ -31,6 +31,27 @@ test("every static panel string has a translation", () => {
   assert.ok(keys.length > 50);
   for (const key of keys) assert.ok(key in en, `missing translation for ${key}`);
 });
+test("the panel's English text before translation matches the English dictionary", () => {
+  const html = readFileSync(new URL("../panel/index.html", import.meta.url), "utf8");
+  const attr = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
+  let checked = 0;
+  for (const match of html.matchAll(/<(\w+)\s[^>]*>/g)) {
+    const [tag, name] = match;
+    for (const [keyAttr, shown] of [["data-i18n-title", "title"], ["data-i18n-aria-label", "aria-label"], ["data-i18n-placeholder", "placeholder"]]) {
+      const key = attr(tag, keyAttr) as keyof typeof en | undefined;
+      if (!key) continue;
+      assert.equal(attr(tag, shown), en[key], `${shown} of ${key}`);
+      checked++;
+    }
+    const key = attr(tag, "data-i18n") as keyof typeof en | undefined;
+    if (!key) continue;
+    const rest = html.slice(match.index + tag.length);
+    const text = rest.slice(0, rest.indexOf(`</${name}>`)).replace(/<br \/>/g, " ");
+    assert.equal(text, en[key], `text of ${key}`);
+    checked++;
+  }
+  assert.ok(checked > 70);
+});
 test("every shortcut group has a name in both languages, and the panel shows that name", () => {
   const groups = new Set([...free("win32"), ...free("darwin")].map(({ group }) => group));
   assert.equal(groups.size, 11);
@@ -72,4 +93,10 @@ test("the panel's new messages read as before in English", () => {
   assert.equal(translate("en", "voice.serverAsking"), "Asking the server…");
   assert.equal(translate("en", "voice.serverAnswered", { seconds: "1.2" }), "The server answered in 1.2 s; it is playing now.");
   assert.equal(translate("en", "voice.serverFailed", { error: "timeout" }), "The server voice failed: timeout");
+});
+
+test("the English shortcut groups and word boxes read as in 1.5.1", () => {
+  assert.equal(translate("en", "shortcuts.group.altLetter"), "Alt and a letter (not with Korean typing on)");
+  assert.equal(translate("en", "shortcuts.group.controlLetter"), "Control and a letter (not with Korean typing on)");
+  assert.equal(translate("en", "quiet.addWords"), "Add a word or phrase…");
 });

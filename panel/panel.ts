@@ -1230,7 +1230,12 @@ function renderFavourites() {
     const sub = document.createElement("span");
     sub.className = "fav-sub";
     sub.textContent = v ? `${localeName(v.Locale)} · ${genderName(locale, v.Gender)}` : t("voice.notInList");
-    pick.append(label, sub);
+    // aria-pressed already says so to a screen reader.
+    const inUse = document.createElement("span");
+    inUse.className = "in-use";
+    inUse.setAttribute("aria-hidden", "true");
+    inUse.textContent = t("voice.inUse");
+    pick.append(label, sub, inUse);
     pick.addEventListener("click", () => {
       if (short !== settings.voice) setSettings({ voice: short });
       hear(0);
