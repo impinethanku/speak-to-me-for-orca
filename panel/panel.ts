@@ -11,7 +11,7 @@ import { align, signed, speechLangOf, splitSentences, stripMarkdown, wordAt, typ
 import { freshVoices, isApiVoice, isOfflineVoice, listedVoice, mayFallBack, offeredVoices, replacementVoice, shownVoiceName, VOICES_WARNING, withModel } from "../src/voices.ts";
 import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
-import { DEFAULTS, label as keyLabel, type Command } from "../src/keys.ts";
+import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
 import { localeOf, translate, type MessageKey, type Params } from "../src/i18n.ts";
 
@@ -1107,7 +1107,7 @@ $<HTMLSelectElement>("bot-voice").addEventListener("change", (e) => {
 
 // ---------- shortcuts ----------
 
-type Shortcuts = { current: Record<Command, string>; defaults: string[]; groups: { group: string; keys: string[] }[]; platform: string };
+type Shortcuts = { current: Record<Command, string>; defaults: string[]; groups: { group: GroupKey; keys: string[] }[]; platform: string };
 const pickers = [...document.querySelectorAll<HTMLSelectElement>("[data-shortcut]")];
 
 /** Each list holds the keys Orca leaves free, without the ones the other two use. */
@@ -1118,7 +1118,7 @@ function showShortcuts({ current, defaults, groups, platform }: Shortcuts) {
     const others = Object.entries(current).flatMap(([command, key]) => (command === mine ? [] : [key]));
     const groupElements = groups.map(({ group, keys }) => {
       const element = document.createElement("optgroup");
-      element.label = group;
+      element.label = t(`shortcuts.group.${group}`);
       element.append(...keys.filter((key) => !others.includes(key)).map(option));
       return element;
     });

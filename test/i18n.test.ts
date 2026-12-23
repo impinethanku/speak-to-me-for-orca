@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { localeOf, translate } from "../src/i18n.ts";
 import { en } from "../src/locales/en.ts";
 import { zhCN } from "../src/locales/zh-CN.ts";
+import { free } from "../src/keys.ts";
 
 test("Orca's Chinese UI language is recognised, Traditional Chinese is not", () => {
   for (const tag of ["zh", "zh-CN", "zh-Hans-CN", "zh-SG", "zh-cn"]) assert.equal(localeOf(tag), "zh-CN", tag);
@@ -29,4 +30,15 @@ test("every static panel string has a translation", () => {
   const keys = [...html.matchAll(/data-i18n(?:-title|-aria-label|-placeholder)?="([^"]+)"/g)].map((match) => match[1]);
   assert.ok(keys.length > 50);
   for (const key of keys) assert.ok(key in en, `missing translation for ${key}`);
+});
+test("every shortcut group has a name in both languages, and the panel shows that name", () => {
+  const groups = new Set([...free("win32"), ...free("darwin")].map(({ group }) => group));
+  assert.equal(groups.size, 11);
+  for (const group of groups) {
+    const key = `shortcuts.group.${group}` as const;
+    assert.ok(en[key]?.trim(), `English ${key} is missing`);
+    assert.ok(zhCN[key]?.trim(), `Chinese ${key} is missing`);
+  }
+  const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8");
+  assert.match(panel, /element\.label = t\(`shortcuts\.group\.\$\{group\}`\)/);
 });
