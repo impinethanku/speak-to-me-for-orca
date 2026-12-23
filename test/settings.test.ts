@@ -65,3 +65,9 @@ test("a bot is known by its folder, also from a folder inside it", () => {
   assert.equal(botFolder(`${root}-other`, root), undefined);
   assert.equal(botFolder(undefined, root), undefined);
 });
+
+test("shortcut labels follow the panel language", () => {
+  assert.equal(label("", "win32", "zh-CN"), "无");
+  assert.equal(label("DoubleTap+Ctrl", "win32", "zh-CN"), "Ctrl 按两次");
+  assert.equal(label("Ctrl+Comma", "win32", "zh-CN"), "Ctrl+,");
+});

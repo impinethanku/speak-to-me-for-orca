@@ -6,14 +6,17 @@
 /** Sentences longer than this are split at a comma or space, so the first audio arrives quickly. */
 const MAX_SENTENCE = 300;
 
+/** The language of the words inserted around a reply, and of the code-block placeholder. */
+export type SpeechLang = "en" | "zh";
+
 /**
  * Chat replies are Markdown. Reading out `**`, `#` and fenced code is noise, so the syntax goes and
  * the words stay. Code blocks are replaced by a short note rather than read symbol by symbol.
  */
-export function stripMarkdown(markdown: string): string {
+export function stripMarkdown(markdown: string, lang: SpeechLang = "en"): string {
   return markdown
     .replace(/\r\n?/g, "\n")
-    .replace(/^(```|~~~)[^\n]*\n[\s\S]*?(^\1[ \t]*$|(?![\s\S]))/gm, "(code block)\n")
+    .replace(/^(```|~~~)[^\n]*\n[\s\S]*?(^\1[ \t]*$|(?![\s\S]))/gm, lang === "zh" ? "（代码块）\n" : "(code block)\n")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1") // images: keep the alt text
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1") // links: keep the label
     .replace(/<\/?[a-z][^>\n]*>/gi, "") // inline HTML tags
@@ -34,6 +37,35 @@ export function stripMarkdown(markdown: string): string {
 
 export type Sentence = { text: string; from: number; to: number };
 
+/** Chinese text is read with Chinese insertions even when the voice is the multilingual default. */
+export const speechLangOf = (voice: string, text = ""): SpeechLang => {
+  // Code and link destinations are not prose: their letters must not choose the insertion language.
+  // A destination ends at a "]" too, so a run of unclosed "](" is gone through once, not once for each.
+  const prose = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ").replace(/\]\([^)\]]*\)/g, "]");
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(prose) || /^ja/i.test(voice)) return "en";
+  // The words that hold a sentence together say its language, whatever names it quotes: "Renamed 设置 to
+  // 打开文件夹." is English, "改了 package.json 和 README.md。" is Chinese. A Korean word carries its own
+  // endings, so it counts against Chinese too.
+  const words = prose.match(/[^\s\p{Script=Han}，。、：；！？（）]+/gu) ?? [];
+  // A file name, path, number or identifier ("package.json", "v1.5.1") is no word here.
+  const latin = words.map((w) => LATIN_WORD.exec(w)?.[1].toLowerCase()).filter((w) => w !== undefined);
+  const chinese = (prose.match(ZH_GLUE) ?? []).length;
+  const other = latin.filter((w) => EN_GLUE.has(w)).length + words.filter((w) => /\p{Script=Hangul}/u.test(w)).length;
+  if (chinese !== other) return chinese > other ? "zh" : /^zh/i.test(voice) ? "zh" : "en";
+  // Neither, as in "版本 v1.5.1 发布": Han characters against plain Latin words.
+  const han = (prose.match(/\p{Script=Han}/gu) ?? []).length;
+  // Hangul counts too, so a Korean answer with a few Han characters is not read as Chinese.
+  const hangul = (prose.match(/\p{Script=Hangul}/gu) ?? []).length;
+  return han > latin.length + hangul ? "zh" : /^zh/i.test(voice) ? "zh" : "en";
+};
+
+/** Chinese particles, pronouns and punctuation that a quoted name or label seldom has. */
+const ZH_GLUE = /[的了是在和把被吗呢吧这那我你也都就已，。、：；！？]/gu;
+/** A word of Latin letters, with the punctuation around it ("it:", "README."). No two classes overlap, so it takes time in proportion to its length. */
+const LATIN_WORD = /^[^\p{L}\p{N}'’-]*(\p{Script=Latin}[\p{Script=Latin}'’-]*)[^\p{L}\p{N}'’-]*$/u;
+/** English words that a quoted Chinese name never is. */
+const EN_GLUE = new Set(["the", "a", "an", "to", "of", "in", "on", "at", "by", "for", "with", "from", "and", "or", "but", "is", "are", "was", "were", "be", "been", "it", "its", "this", "that", "i", "you", "we", "they", "not", "now", "so", "as", "has", "have", "had", "will", "can", "do", "does", "did"]);
+
 const segmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
 
 /** Splits `text` into speakable pieces, each with its character span in `text`. */
@@ -52,7 +84,7 @@ export function splitSentences(text: string): Sentence[] {
       const end = from + segment.length;
       while (end - from > MAX_SENTENCE) {
         const window = text.slice(from, from + MAX_SENTENCE);
-        const cut = Math.max(window.lastIndexOf(", "), window.lastIndexOf("; "), window.lastIndexOf(": "));
+        const cut = Math.max(...[", ", "; ", ": ", "，", "；", "："].map((mark) => window.lastIndexOf(mark)));
         let at = cut > MAX_SENTENCE / 3 ? cut + 1 : window.lastIndexOf(" ") > 0 ? window.lastIndexOf(" ") : MAX_SENTENCE;
         if (/^[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(text.slice(from + at - 1, from + at + 1))) at--; // never split a surrogate pair
         push(from, from + at);

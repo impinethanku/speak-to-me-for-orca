@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Menus and settings follow Orca's language: English or Simplified Chinese. After changing it, open the panel again. The status bar, shortcut labels and voice errors follow it too. So does the "Speak to Me on/off" note when the voice can read Chinese (a Chinese or multilingual online voice) and Language is not set to another language; any other voice says it in English.
+- Chinese replies are read with Chinese insertions for code, tables, IDs and websites, also when they name many files or identifiers. English sentences that quote a few Chinese names keep English ones, though a very short English reply or one that quotes whole Chinese sentences may still get Chinese ones; Chinese link labels that only say "open" or "view" are skipped. A waiting reply's "From …" and how long it waited are said in the language of what is read of it (its answer, note, question or full text), judged again for the usual voice when a bot's own voice fails.
+- SSML declares the voice's language, so Chinese voices are tagged `zh-CN`; Chinese sentences no longer get an extra English full stop.
+- Added `README.zh-CN.md`.
+
 ## 1.5.1
 
 - Fixed: in Orca chats, the panel showed "replies answered with a non-JSON value" instead of the replies. This came in with 1.5.0. Thanks to @zelohon for finding and fixing it.
@@ -27,6 +34,7 @@
 - On Linux and Mac, the settings file in the temp folder, which holds your server's API key, can be read only by you.
 - Security reports now go to GitHub's private form.
 - README: offline voices, server voices, several chats at once, and links to our other Orca plugins.
+
 
 ## 1.4.0
 

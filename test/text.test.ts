@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { align, signed, splitSentences, stripMarkdown, voiceName, wordAt } from "../src/text.ts";
+import { align, signed, speechLangOf, splitSentences, stripMarkdown, voiceName, wordAt } from "../src/text.ts";
 
 const b = (text: string, i: number) => ({ text, offset: i * 1e7, duration: 5e6 });
 
@@ -116,4 +116,102 @@ test("a lone surrogate before a long word does not stop the splitter", () => {
 
 test("stripMarkdown leaves no stray commas or gaps around a table", () => {
   assert.equal(stripMarkdown("Keys:\n\n| Key | Does |\n|---|---|\n| M | mutes |\n"), "Keys:\n\nKey, Does\nM, mutes");
+});
+
+test("Chinese code blocks get a Chinese placeholder", () => {
+  assert.equal(stripMarkdown("代码：\n```\nconst a = 1;\n```", "zh"), "代码：\n（代码块）");
+});
+
+test("Chinese long sentences are split at Chinese punctuation", () => {
+  const text = "甲".repeat(250) + "，" + "乙".repeat(250);
+  const parts = splitSentences(text);
+  assert.ok(parts.length > 1);
+  assert.equal(parts.map((p) => p.text).join(""), text);
+  assert.ok(parts[0].text.endsWith("，"));
+});
+
+test("the inserted language follows the reply before the voice", () => {
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "你好，世界"), "zh");
+  assert.equal(speechLangOf("zh-CN-XiaoxiaoNeural", "Hello"), "zh");
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "Hello"), "en");
+});
+
+test("Japanese text is not detected as Chinese", () => {
+  assert.equal(speechLangOf("ja-JP-NanamiNeural", "日本語の説明です。"), "en");
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "日本語の説明です。"), "en");
+});
+
+test("code blocks do not choose the insertion language", () => {
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "示例代码如下：\n```js\nconst firstVariable = 1;\nconst secondVariable = 2;\n```"), "zh");
+});
+
+test("a Korean reply with Han characters is not read as Chinese", () => {
+  for (const voice of ["ko-KR-SunHiNeural", "en-US-AvaMultilingualNeural"]) {
+    assert.equal(speechLangOf(voice, "이 문서는 大韓民國憲法 해설입니다."), "en", voice);
+    assert.equal(speechLangOf(voice, "한국어 답변입니다."), "en", voice);
+    assert.equal(speechLangOf(voice, "设置里的 한국어 选项已经打开。"), "zh", voice);
+  }
+});
+
+test("a Chinese reply full of file names and identifiers is still Chinese, an English one quoting Chinese is not", () => {
+  const voice = "en-US-AvaMultilingualNeural";
+  assert.equal(speechLangOf(voice, "我修改了 README.md 和 package.json 里的 version 字段"), "zh");
+  assert.equal(speechLangOf(voice, "已更新 src/locales/zh-CN.ts 中的 voice.inUse 和 player.prevTitle。"), "zh");
+  assert.equal(speechLangOf(voice, "The menu now says 设置 instead of Settings."), "en");
+  assert.equal(speechLangOf(voice, "I renamed the button to 打开文件夹 so it matches Orca."), "en");
+  assert.equal(speechLangOf(voice, "README.md 파일의 大韓民國 표기를 고쳤습니다."), "en");
+  assert.equal(speechLangOf(voice, "I fixed the README."), "en");
+});
+
+test("the words that hold a sentence together choose the language, not how many Chinese names it quotes", () => {
+  const voice = "en-US-AvaMultilingualNeural";
+  const english = [
+    "Renamed 设置 to 打开文件夹.",
+    "The button now says 打开文件夹.",
+    "Added 简体中文 and 繁體中文 labels.",
+    "The error was 找不到文件.",
+    "I tested `npm test` and 全部通过.",
+    "Fixed it: the 设置 menu.",
+    "한국어 답변입니다. 漢字 표기는 中華民國입니다.",
+    "完了しました。設定を変更。",
+    // Not in the list it was made from.
+    "Updated the 关于 page.",
+    "Translated 保存 as Save.",
+    "It shows 已完成 when done.",
+    "Changed 打开 to 打开文件夹 in the menu.",
+    "设置 is now 選項.",
+    "Merged PR #19: the 设置 page and the 关于 dialog.",
+    "설정 메뉴를 修正했습니다.",
+  ];
+  const chinese = [
+    "我修改了 README.md 和 package.json 里的 version 字段",
+    "在 src/i18n.ts、src/text.ts、panel/panel.ts 和 test/text.test.ts 里改了。",
+    "改了 package.json 和 README.md。",
+    "已修复 PR #19 的问题，见 CHANGELOG.md。",
+    "更新了 Node 24、macOS 15 和 Windows 11 的说明。",
+    "修改了 3 个文件：a.ts b.ts c.ts d.ts e.ts f.ts g.ts。",
+    "版本 v1.5.1 发布",
+    // Not in the list it was made from.
+    "我已经把 README.md 改好了",
+    "已删除 node_modules 目录",
+    "请运行 npm test 看看结果",
+    "README.md 已更新",
+    "把 timeout 改成 30 秒",
+    "新增 zh-CN 语言",
+    "把按钮文字改成 “Open the folder”。",
+    "这个 PR 修改了 src/text.ts，现在 speechLangOf 会看句子的结构。",
+  ];
+  for (const text of english) assert.equal(speechLangOf(voice, text), "en", text);
+  for (const text of chinese) assert.equal(speechLangOf(voice, text), "zh", text);
+  // Hard to tell even for a person: these go to Chinese.
+  for (const text of ["Done. 完成", "Commit abc123def 已推送。"]) assert.equal(speechLangOf(voice, text), "zh", text);
+});
+
+test("a long run of symbols or digits is judged in time in proportion to its length", () => {
+  // Each of these took seconds when the time grew with the square of the length.
+  for (const text of ["-".repeat(100_000), "1".repeat(100_000), ".".repeat(100_000), "](".repeat(50_000), `a${"-".repeat(100_000)}5`]) {
+    const started = performance.now();
+    speechLangOf("en-US-AvaMultilingualNeural", text);
+    assert.ok(performance.now() - started < 1_000, text.slice(0, 4));
+  }
 });

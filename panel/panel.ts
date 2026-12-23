@@ -7,12 +7,18 @@
  * synthesized ahead, and the spoken word highlighted with the CSS Custom Highlight API.
  */
 
-import { align, signed, splitSentences, stripMarkdown, wordAt, type Boundary, type Sentence, type Word } from "../src/text.ts";
+import { align, signed, speechLangOf, splitSentences, stripMarkdown, wordAt, type Boundary, type Sentence, type Word } from "../src/text.ts";
 import { freshVoices, isApiVoice, isOfflineVoice, listedVoice, mayFallBack, offeredVoices, replacementVoice, shownVoiceName, VOICES_WARNING, withModel } from "../src/voices.ts";
 import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
-import { DEFAULTS, label as keyLabel, type Command } from "../src/keys.ts";
+import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
+import { genderName, localeOf, sampleFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
+import { ago as agoIn } from "../src/ago.ts";
+
+const locale = localeOf(orca.locale || navigator.language);
+document.documentElement.lang = locale;
+const t = (key: MessageKey, params?: Params) => translate(locale, key, params);
 
 /** Sentences synthesized ahead of the one playing, one request at a time (the service throttles bursts). */
 const PREFETCH = 6;
@@ -87,6 +93,14 @@ const save = (key: string, value: unknown) => {
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** Writes the panel's static strings once; dynamic strings call `t` where they are rendered. */
+function applyI18n() {
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n]")) el.textContent = t(el.dataset.i18n as MessageKey);
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-title]")) el.title = t(el.dataset.i18nTitle as MessageKey);
+  for (const el of document.querySelectorAll<HTMLElement>("[data-i18n-aria-label]")) el.setAttribute("aria-label", t(el.dataset.i18nAriaLabel as MessageKey));
+  for (const el of document.querySelectorAll<HTMLInputElement>("[data-i18n-placeholder]")) el.placeholder = t(el.dataset.i18nPlaceholder as MessageKey);
+}
 const ui = {
   status: $("status"),
   toggle: $<HTMLButtonElement>("toggle"),
@@ -133,8 +147,8 @@ if (!load("speedPatched", false)) {
 
 function errorText(error: unknown): string {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
-  if (code === "unavailable") return "The plugin's worker could not start. Is the plugin enabled?";
-  if (code === "timeout") return "That took too long to answer.";
+  if (code === "unavailable") return t("errors.workerUnavailable");
+  if (code === "timeout") return t("errors.timeout");
   return message || String(error);
 }
 
@@ -205,21 +219,21 @@ function setState(next: typeof state) {
   const active = next !== "idle";
   const sounding = next === "playing" || next === "loading";
   document.body.classList.toggle("playing", sounding);
-  const label = sounding ? "Pause" : "Play";
+  const label = sounding ? t("player.pause") : t("player.play");
   ui.toggle.setAttribute("aria-label", label);
-  ui.toggle.title = `${label} (Space)`;
+  ui.toggle.title = sounding ? t("player.pauseTitle") : t("player.playTitle");
   $("while-playing").hidden = !active;
   ui.prev.disabled = !active || index <= 0;
   ui.next.disabled = !active || index >= sentences.length - 1;
   const progress = active && sentences.length ? ((index + (next === "playing" ? 1 : 0)) / sentences.length) * 100 : 0;
   ui.progress.style.width = `${progress}%`;
-  if (next === "playing" || next === "paused") setStatus(fellBack ? "This bot's voice is not available. Reading in the usual one." : "");
-  if (next === "loading") setStatus("Loading…");
+  if (next === "playing" || next === "paused") setStatus(fellBack ? t("player.fellBack") : "");
+  if (next === "loading") setStatus(t("player.loading"));
   for (const card of cards.values()) {
     const mine = card.dataset.id === owner;
     card.classList.toggle("active", mine && active);
     card.classList.toggle("sounding", mine && sounding);
-    card.querySelector(".play")?.setAttribute("aria-label", mine && sounding ? "Pause this reply" : "Play this reply");
+    card.querySelector(".play")?.setAttribute("aria-label", mine && sounding ? t("player.pauseReply") : t("player.playReply"));
   }
   if (switchShows !== playerBot()) renderVoiceSwitch();
   // The worker keeps quiet meanwhile, and does not read this reply again by itself.
@@ -469,7 +483,7 @@ function load_(id: string, text: string, into: HTMLElement): boolean {
   ownerChat = shownConversation;
   stageText(text, into);
   if (!sentences.length) {
-    setStatus("Nothing to read in that.");
+    setStatus(t("replies.nothingToRead"));
     owner = undefined;
     return false;
   }
@@ -506,23 +520,18 @@ const cards = new Map<string, HTMLElement>();
 /** Replies already finished when first seen, or already read automatically: never auto-read. */
 const settled = new Set<string>();
 
-const spokenText = (reply: Reply) => speakable(reply.answer, settings.rules);
-/** A short preview drops the blank lines, so its few lines all hold text; "Show all" has the paragraphs. */
+const spokenText = (reply: Reply) => speakable(reply.answer, settings.rules, true, speechLangOf(voiceFor(shownBot), reply.answer));
+/**
+ * A short preview drops the blank lines, so its few lines all hold text; t("replies.showAll") has the paragraphs.
+ * Its code-block note is in the panel's language. While a reply is read the card shows `spokenText` instead,
+ * which the word highlight is matched to, so this text never has to line up with the speech.
+ */
 const shownText = (reply: Reply, whole: boolean) => {
-  const text = stripMarkdown(reply.answer);
+  const text = stripMarkdown(reply.answer, locale === "zh-CN" ? "zh" : "en");
   return whole ? text : text.replace(/\n\s*\n/g, "\n");
 };
 
-const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "short" });
-function ago(ms: number): string {
-  if (!ms) return "";
-  const seconds = Math.round((ms - Date.now()) / 1000);
-  const abs = Math.abs(seconds);
-  if (abs < 45) return "just now";
-  if (abs < 3600) return rtf.format(Math.round(seconds / 60), "minute");
-  if (abs < 86400) return rtf.format(Math.round(seconds / 3600), "hour");
-  return rtf.format(Math.round(seconds / 86400), "day");
-}
+const ago = (ms: number) => agoIn(locale, ms, t("replies.justNow"));
 
 const CURRENT = "current";
 
@@ -531,7 +540,7 @@ function renderGuess() {
   const shown = conversations.find((c) => c.id === shownConversation);
   const guessed = shown && (shownHow === "folder" || shownHow === "latest");
   $("guess").hidden = !guessed;
-  if (guessed) $("guess").textContent = `No chat on screen. Last used: ${shown.title}`;
+  if (guessed) $("guess").textContent = t("replies.noChatOnScreen", { title: shown.title });
 }
 
 const PLAY_ICON = `<svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>`;
@@ -541,17 +550,17 @@ function makeCard(reply: Reply): HTMLElement {
   card.className = "reply";
   card.dataset.id = reply.id;
   card.innerHTML = `
-    <button class="play round" aria-label="Play this reply">${PLAY_ICON}</button>
+    <button class="play round" aria-label="${t("player.playReply")}">${PLAY_ICON}</button>
     <div class="body">
       <div class="meta"><span class="ask"></span><time></time></div>
       <div class="preview"></div>
       <div class="reader" hidden></div>
-      <div class="foot"><span class="writing" hidden>Still writing…</span><button class="more link" hidden>Show all</button></div>
+      <div class="foot"><span class="writing" hidden>${t("replies.stillWriting")}</span><button class="more link" hidden>${t("replies.showAll")}</button></div>
     </div>`;
   card.querySelector(".play")!.addEventListener("click", () => playReply(card.dataset.id!));
   card.querySelector(".more")!.addEventListener("click", () => {
     const open = card.classList.toggle("expanded");
-    card.querySelector(".more")!.textContent = open ? "Show less" : "Show all";
+    card.querySelector(".more")!.textContent = open ? t("replies.showLess") : t("replies.showAll");
     const reply = replies.find((x) => x.id === card.dataset.id);
     if (reply) fillCard(card, reply);
   });
@@ -560,7 +569,7 @@ function makeCard(reply: Reply): HTMLElement {
 
 function fillCard(card: HTMLElement, reply: Reply) {
   const ask = card.querySelector<HTMLElement>(".ask")!;
-  ask.textContent = reply.fromAgent ? "Message from another agent" : reply.prompt ? `You: ${reply.prompt}` : "Reply";
+  ask.textContent = reply.fromAgent ? t("replies.fromAgent") : reply.prompt ? t("replies.you", { prompt: reply.prompt }) : t("replies.reply");
   ask.title = reply.prompt;
   card.querySelector("time")!.textContent = ago(reply.at);
   const preview = card.querySelector<HTMLElement>(".preview")!;
@@ -569,7 +578,7 @@ function fillCard(card: HTMLElement, reply: Reply) {
   card.querySelector<HTMLElement>(".writing")!.hidden = reply.done;
 }
 
-/** "Show all" only where the preview is actually cut short; measured after layout. */
+/** t("replies.showAll") only where the preview is actually cut short; measured after layout. */
 function measure() {
   for (const card of cards.values()) {
     const preview = card.querySelector<HTMLElement>(".preview")!;
@@ -603,8 +612,8 @@ function renderReplies() {
   ui.empty.hidden = replies.length > 0;
   if (!replies.length) {
     ui.empty.textContent = shownConversation
-      ? "No replies in this conversation yet."
-      : "No conversations found yet. Replies from Orca's chat and from Claude Code or Codex terminals appear here.";
+      ? t("replies.emptyConversation")
+      : t("replies.emptyConversations");
   }
   setState(state);
   requestAnimationFrame(measure);
@@ -630,7 +639,7 @@ function playReply(id: string) {
 function playLatest() {
   if (state === "playing" || state === "loading") return stop();
   const latest = replies.findLast((r) => r.done) ?? replies.at(-1);
-  if (!latest) return setStatus("No reply to read yet.");
+  if (!latest) return setStatus(t("replies.noReplyToRead"));
   showView("replies");
   playReply(latest.id);
 }
@@ -682,6 +691,7 @@ async function pulse() {
       visible: !document.hidden,
       playing: playingNow(),
       prefs: {
+        locale,
         autoRead: settings.autoRead,
         wanted: CURRENT,
         include: "answer",
@@ -708,7 +718,7 @@ async function pulse() {
     if (typeof muted === "boolean") $<HTMLInputElement>("autoRead").checked = !muted;
     const upnext = $("upnext");
     upnext.hidden = !waiting?.length;
-    upnext.textContent = waiting?.length ? `Up next: ${waiting.join("; ")}` : "";
+    upnext.textContent = waiting?.length ? t("replies.upNext", { list: waiting.join("; ") }) : "";
     shownBot = bot ?? undefined;
     if (switchShows !== playerBot()) renderVoiceSwitch();
     if (how !== shownHow) {
@@ -816,7 +826,7 @@ const SPEED_PRESETS = [-25, 0, 25, 50, 100];
 const isOffline = (v: { ShortName: string; Offline?: boolean }) => v.Offline === true || isOfflineVoice(v.ShortName);
 // A server voice is named by what follows "api:", never cut as if it were an Edge name.
 const nameOf = (v: { ShortName: string; Locale: string }) => shownVoiceName(v, isOffline(v));
-// "Read new replies aloud" is the worker's on/off switch (shared with Ctrl+M and the status bar item), handled on its own.
+// t("replies.autoread") is the worker's on/off switch (shared with Ctrl+M and the status bar item), handled on its own.
 const RULE_SELECTS = ["code", "links", "paths", "ids", "tables"] as const;
 
 function paint(key: Slider, value: number) {
@@ -848,15 +858,15 @@ function renderSettings() {
   if ([...ui.voice.options].some((o) => o.value === settings.voice)) ui.voice.value = settings.voice;
   const offline = isOfflineVoice(settings.voice);
   if (isApiVoice(settings.voice)) {
-    $("voice-note").textContent = "Server voice: the text you hear is sent to your TTS server.";
+    $("voice-note").textContent = t("voice.noteServer");
   } else $("voice-note").textContent = offline
     ? Object.values(settings.botVoices).some((voice) => !isOfflineVoice(voice))
-      ? "Runs on this computer. Replies from bots with an online voice are sent to Microsoft."
-      : "Runs on this computer. Nothing you hear is sent anywhere."
-    : "Online voice: the text you hear is sent to Microsoft.";
+      ? t("voice.noteOfflineBots")
+      : t("voice.noteOffline")
+    : t("voice.noteOnline");
   const pitch = $<HTMLInputElement>("pitch");
   pitch.disabled = offline;
-  pitch.title = offline ? "This voice doesn't support pitch" : "";
+  pitch.title = offline ? t("voice.pitchUnsupported") : "";
   $<HTMLInputElement>("api-url").value = settings.apiTts.url;
   $<HTMLInputElement>("api-key").value = settings.apiTts.key;
   $<HTMLInputElement>("api-model").value = settings.apiTts.model;
@@ -872,7 +882,7 @@ function renderLangs() {
   const select = $<HTMLSelectElement>("lang");
   const locales = [...new Set(voiceList.map((v) => v.Locale).filter(Boolean))].sort((a, b) => localeName(a).localeCompare(localeName(b)));
   const wanted = settings.lang && !locales.includes(settings.lang) ? [settings.lang, ...locales] : locales;
-  select.replaceChildren(new Option("Detect (the voice's language)", ""), ...wanted.map((l) => new Option(localeName(l), l)));
+  select.replaceChildren(new Option(t("voice.detect"), ""), ...wanted.map((l) => new Option(localeName(l), l)));
   select.value = settings.lang;
 }
 
@@ -940,13 +950,13 @@ for (const [id, key] of [["api-url", "url"], ["api-key", "key"], ["api-model", "
 $<HTMLButtonElement>("api-test").addEventListener("click", async () => {
   const name = settings.apiTts.voice.trim() || settings.apiTts.model.trim();
   const status = $("api-status");
-  if (!settings.apiTts.url.trim() || !name) return void (status.textContent = "Set the address and a voice or model first.");
-  status.textContent = "Asking the server…";
+  if (!settings.apiTts.url.trim() || !name) return void (status.textContent = t("voice.serverNeeds"));
+  status.textContent = t("voice.serverAsking");
   const started = Date.now();
   try {
     context.resume();
     const { audio } = await request<{ audio: string }>("speak", {
-      text: "This is your server voice.",
+      text: t("voice.serverReady"),
       voice: `api:${name}`,
       rate: signed(settings.rate, "%"),
       pitch: signed(settings.pitch, "Hz"),
@@ -958,9 +968,9 @@ $<HTMLButtonElement>("api-test").addEventListener("click", async () => {
     source.buffer = buffer;
     source.connect(context.destination);
     source.start();
-    status.textContent = `The server answered in ${((Date.now() - started) / 1000).toFixed(1)} s; it is playing now.`;
+    status.textContent = t("voice.serverAnswered", { seconds: ((Date.now() - started) / 1000).toFixed(1) });
   } catch (error) {
-    status.textContent = `The server voice failed: ${errorText(error)}`;
+    status.textContent = t("voice.serverFailed", { error: errorText(error) });
   }
 });
 $("hear").addEventListener("click", () => hear(0));
@@ -988,7 +998,7 @@ function tags(box: HTMLElement, items: { value: string; text: string }[], remove
       const tag = document.createElement("button");
       tag.type = "button";
       tag.className = "tag";
-      tag.title = `Read ${text} aloud again`;
+      tag.title = t("voice.readAgain", { text });
       tag.setAttribute("aria-label", tag.title);
       const name = document.createElement("span");
       name.textContent = text;
@@ -1006,7 +1016,7 @@ function renderMuted() {
   const { mutedBots, mutedWords } = settings;
   const others = bots.filter((bot) => !mutedBots.includes(bot.folder));
   const select = $<HTMLSelectElement>("mute-bot");
-  select.replaceChildren(new Option(others.length ? "Add a bot…" : "No more bots", ""), ...others.map((bot) => new Option(bot.name, bot.folder)));
+  select.replaceChildren(new Option(others.length ? t("voice.addBot") : t("voice.noMoreBots"), ""), ...others.map((bot) => new Option(bot.name, bot.folder)));
   select.disabled = !others.length;
   tags($("muted-bots"), mutedBots.map((value) => ({ value, text: botTitle(value) })), (value) => setSettings({ mutedBots: settings.mutedBots.filter((x) => x !== value) }));
   tags($("muted-words"), mutedWords.map((value) => ({ value, text: value })), (value) => setSettings({ mutedWords: settings.mutedWords.filter((x) => x !== value) }));
@@ -1045,7 +1055,7 @@ function renderBotVoices() {
     botRows = key;
     const focused = (document.activeElement as HTMLElement | null)?.dataset.bot;
     const add = $<HTMLSelectElement>("bot-voice");
-    add.replaceChildren(new Option(others.length ? "Add a bot…" : "No more bots", ""), ...others.map((bot) => new Option(bot.name, bot.folder)));
+    add.replaceChildren(new Option(others.length ? t("voice.addBot") : t("voice.noMoreBots"), ""), ...others.map((bot) => new Option(bot.name, bot.folder)));
     add.disabled = !others.length;
     $("bot-voices").replaceChildren(...own.map(botVoiceRow));
     if (focused) $("bot-voices").querySelector<HTMLElement>(`select[data-bot="${CSS.escape(focused)}"]`)?.focus();
@@ -1053,7 +1063,7 @@ function renderBotVoices() {
   for (const select of $("bot-voices").querySelectorAll("select")) {
     const voice = settings.botVoices[select.dataset.bot!];
     if (!voice) continue;
-    if (![...select.options].some((o) => o.value === voice)) select.prepend(new Option(`${voice} (not available)`, voice));
+    if (![...select.options].some((o) => o.value === voice)) select.prepend(new Option(t("voice.voiceUnavailable", { voice }), voice));
     select.value = voice;
   }
 }
@@ -1067,14 +1077,14 @@ function botVoiceRow(folder: string): HTMLElement {
   label.textContent = label.title = name;
   const select = row.querySelector("select")!;
   select.dataset.bot = folder;
-  select.setAttribute("aria-label", `Voice for ${name}`);
+  select.setAttribute("aria-label", t("voice.voiceFor", { name }));
   select.append(...[...ui.voice.children].map((group) => group.cloneNode(true)));
   select.addEventListener("change", () => {
     setSettings({ botVoices: { ...settings.botVoices, [folder]: select.value } });
     hear(350, select.value);
   });
   const remove = row.querySelector("button")!;
-  remove.title = `Read ${name} in the usual voice`;
+  remove.title = t("voice.readUsual", { name });
   remove.setAttribute("aria-label", remove.title);
   remove.addEventListener("click", () => {
     const { [folder]: _gone, ...botVoices } = settings.botVoices;
@@ -1093,24 +1103,24 @@ $<HTMLSelectElement>("bot-voice").addEventListener("change", (e) => {
 
 // ---------- shortcuts ----------
 
-type Shortcuts = { current: Record<Command, string>; defaults: string[]; groups: { group: string; keys: string[] }[]; platform: string };
+type Shortcuts = { current: Record<Command, string>; defaults: string[]; groups: { group: GroupKey; keys: string[] }[]; platform: string };
 const pickers = [...document.querySelectorAll<HTMLSelectElement>("[data-shortcut]")];
 
 /** Each list holds the keys Orca leaves free, without the ones the other two use. */
 function showShortcuts({ current, defaults, groups, platform }: Shortcuts) {
-  const option = (key: string) => new Option(keyLabel(key, platform), key);
+  const option = (key: string) => new Option(keyLabel(key, platform, locale), key);
   for (const picker of pickers) {
     const mine = picker.dataset.shortcut as Command;
     const others = Object.entries(current).flatMap(([command, key]) => (command === mine ? [] : [key]));
     const groupElements = groups.map(({ group, keys }) => {
       const element = document.createElement("optgroup");
-      element.label = group;
+      element.label = t(`shortcuts.group.${group}`);
       element.append(...keys.filter((key) => !others.includes(key)).map(option));
       return element;
     });
     // The key in use stays on offer even when it is not in the free list, and so does the default unless something else took it.
     const extra = [...new Set([current[mine], ...defaults.filter((key) => key === DEFAULTS[mine])])].filter((key) => key && !others.includes(key) && !groups.some((g) => g.keys.includes(key)));
-    picker.replaceChildren(...extra.map(option), ...groupElements, new Option("None", ""));
+    picker.replaceChildren(...extra.map(option), ...groupElements, new Option(t("shortcuts.none"), ""));
     picker.value = current[mine];
     picker.disabled = !groups.length;
   }
@@ -1132,7 +1142,7 @@ for (const picker of pickers) {
   picker.addEventListener("change", async () => {
     try {
       showShortcuts(await request<Shortcuts>("setShortcut", { command: picker.dataset.shortcut!, key: picker.value }));
-      setStatus("Saved. Restart Orca to use it.");
+      setStatus(t("shortcuts.savedRestart"));
     } catch (error) {
       setStatus(errorText(error), true);
       loadShortcuts();
@@ -1160,10 +1170,10 @@ function hear(delay = 350, voice = settings.voice) {
   sampleTimer = setTimeout(async () => {
     const controller = (sampleRequest = new AbortController());
     const known = voiceList.find((v) => v.ShortName === voice);
-    const name = known ? nameOf(known).split(" ")[0] : "your voice";
-    setStatus(`Previewing ${name}…`);
+    const name = known ? nameOf(known).split(" ")[0] : undefined;
+    setStatus(t("voice.previewing", { name: name ?? t("voice.yourVoice") }));
     try {
-      const clip = await make(`Hi, I'm ${name}. This is how I'll sound reading your replies.`, { ...settings, voice }, controller.signal);
+      const clip = await make(sampleFor(known?.Locale, name), { ...settings, voice }, controller.signal);
       if (controller.signal.aborted || state === "playing" || state === "loading") return;
       const source = (sample = context.createBufferSource());
       source.buffer = clip.buffer;
@@ -1171,7 +1181,7 @@ function hear(delay = 350, voice = settings.voice) {
       source.onended = () => sample === source && state === "idle" && setStatus("");
       source.start(0, 0, clip.length);
     } catch (error) {
-      if (!controller.signal.aborted) setStatus(`Could not play the sample: ${errorText(error)}`, true);
+      if (!controller.signal.aborted) setStatus(t("voice.sampleFailed", { error: errorText(error) }), true);
     }
   }, delay);
 }
@@ -1183,7 +1193,7 @@ ui.reset.addEventListener("click", () => {
 const REPO = "https://github.com/impinethanku/speak-to-me-for-orca";
 ui.repo.hidden = !orca.shell;
 ui.repo.addEventListener("click", () => {
-  orca.shell?.openExternal(REPO).catch((error) => setStatus(`Could not open GitHub: ${errorText(error)}`, true));
+  orca.shell?.openExternal(REPO).catch((error) => setStatus(t("voice.githubFailed", { error: errorText(error) }), true));
 });
 $("tuning-reset").addEventListener("click", () => {
   setSettings({ ...NEUTRAL });
@@ -1197,7 +1207,7 @@ let voiceList: Voice[] = [];
 function toggleFavourite(voice: string) {
   const has = settings.favourites.includes(voice);
   if (!has && settings.favourites.length >= MAX_FAVOURITES) {
-    setStatus(`You can keep up to ${MAX_FAVOURITES} favourites. Remove one first.`, true);
+    setStatus(t("voice.maxFavourites", { max: MAX_FAVOURITES }), true);
     return;
   }
   setSettings({ favourites: has ? settings.favourites.filter((v) => v !== voice) : [...settings.favourites, voice] });
@@ -1217,14 +1227,19 @@ function renderFavourites() {
     pick.type = "button";
     pick.className = "fav-pick";
     pick.setAttribute("aria-pressed", String(short === settings.voice));
-    pick.title = short === settings.voice ? "The voice in use. Press to hear it" : "Use this voice";
+    pick.title = short === settings.voice ? t("voice.voiceInUse") : t("voice.useVoice");
     const label = document.createElement("span");
     label.className = "fav-name";
     label.textContent = name;
     const sub = document.createElement("span");
     sub.className = "fav-sub";
-    sub.textContent = v ? `${localeName(v.Locale)} · ${v.Gender}` : "Not in the voice list";
-    pick.append(label, sub);
+    sub.textContent = v ? `${localeName(v.Locale)} · ${genderName(locale, v.Gender)}` : t("voice.notInList");
+    // aria-pressed already says so to a screen reader.
+    const inUse = document.createElement("span");
+    inUse.className = "in-use";
+    inUse.setAttribute("aria-hidden", "true");
+    inUse.textContent = t("voice.inUse");
+    pick.append(label, sub, inUse);
     pick.addEventListener("click", () => {
       if (short !== settings.voice) setSettings({ voice: short });
       hear(0);
@@ -1234,8 +1249,8 @@ function renderFavourites() {
     remove.className = "icon-button star";
     remove.innerHTML = STAR;
     remove.setAttribute("aria-pressed", "true");
-    remove.title = "Remove from favourites";
-    remove.setAttribute("aria-label", `Remove ${name} from favourites`);
+    remove.title = t("voice.removeFromFavourites");
+    remove.setAttribute("aria-label", t("voice.removeNamed", { name }));
     remove.addEventListener("click", () => toggleFavourite(short));
     row.append(dragHandle(row, name), pick, remove);
     return row;
@@ -1246,7 +1261,7 @@ function renderFavourites() {
   const starred = settings.favourites.includes(settings.voice);
   const star = $<HTMLButtonElement>("favourite");
   star.setAttribute("aria-pressed", String(starred));
-  star.title = starred ? "Remove from favourites" : "Add to favourites";
+  star.title = starred ? t("voice.removeFromFavourites") : t("voice.addToFavourites");
   star.setAttribute("aria-label", star.title);
 }
 
@@ -1260,8 +1275,8 @@ function dragHandle(tile: HTMLElement, label: string): HTMLElement {
   const handle = document.createElement("button");
   handle.type = "button";
   handle.className = "fav-handle";
-  handle.title = "Drag to reorder";
-  handle.setAttribute("aria-label", `Move ${label}. Drag, or use the arrow keys.`);
+  handle.title = t("voice.dragReorder");
+  handle.setAttribute("aria-label", t("voice.move", { label }));
   handle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>`;
 
   handle.addEventListener("pointerdown", (down) => {
@@ -1327,10 +1342,10 @@ function renderVoiceSwitch() {
   switchShows = playerBot();
   const inUse = voiceFor(switchShows);
   const own = switchShows !== undefined && switchShows in settings.botVoices;
-  select.parentElement!.title = own ? `Switch voice for ${botTitle(switchShows!)}` : "Switch voice";
+  select.parentElement!.title = own ? t("voice.switchVoiceFor", { bot: botTitle(switchShows!) }) : t("voice.switchVoice");
   const shorts = settings.favourites.includes(inUse) ? settings.favourites : [inUse, ...settings.favourites];
   const options = shorts.map((short) => new Option(label(short), short));
-  options.push(new Option(settings.favourites.length ? "Manage favourites…" : "Add favourite voices…", MANAGE));
+  options.push(new Option(settings.favourites.length ? t("voice.manageFavourites") : t("voice.addFavouriteVoices"), MANAGE));
   select.replaceChildren(...options);
   select.value = inUse;
 }
@@ -1362,9 +1377,10 @@ const localeName = (locale: string) => {
 };
 
 /** Windows' own voices, listed first. */
-const OFFLINE = "On this computer (offline)";
+const OFFLINE = t("voice.offline");
 /** The voice the configured TTS server offers. */
-const SERVER = "Your TTS server";
+const SERVER = t("voice.yourServer");
+
 
 /** The listed voices with the server voice for the current settings: the worker's copy can lag a pulse behind. */
 function withServerVoice(voices: Voice[]): Voice[] {
@@ -1395,14 +1411,14 @@ function syncVoices() {
   paintedLang = langSetting();
   // Filtering narrows what is offered; a saved voice that is still listed always stays and is never replaced.
   const voices = offeredVoices(withServerVoice(voiceList), paintedLang, settings.voice);
-  const groups = Map.groupBy(voices, (v) => (isApiVoice(v.ShortName) ? SERVER : isOffline(v) ? OFFLINE : `Online · ${localeName(v.Locale)}`));
+  const groups = Map.groupBy(voices, (v) => (isApiVoice(v.ShortName) ? SERVER : isOffline(v) ? OFFLINE : `${t("voice.online")} · ${localeName(v.Locale)}`));
   ui.voice.replaceChildren(
     ...[...groups]
       .sort(([a], [b]) => Number(b === OFFLINE) - Number(a === OFFLINE) || a.localeCompare(b))
       .map(([language, list]) => {
         const group = document.createElement("optgroup");
         group.label = language;
-        for (const v of list) group.append(new Option(listedVoice(v, isOffline(v), isOffline(v) && v.Locale ? localeName(v.Locale) : v.Gender), v.ShortName));
+        for (const v of list) group.append(new Option(listedVoice(v, isOffline(v), isOffline(v) && v.Locale ? localeName(v.Locale) : genderName(locale, v.Gender)), v.ShortName));
         return group;
       }),
   );
@@ -1431,11 +1447,11 @@ async function loadVoices() {
     failedVoices = answer.failed;
     save("voices2", { at: complete ? Date.now() : 0, voices, failed: answer.failed });
     showVoices(voices);
-    if (missing) setStatus(VOICES_WARNING[missing], true);
+    if (missing) setStatus(t(VOICES_WARNING[missing]), true);
   } catch (error) {
     if (cached) return;
     ui.voice.replaceChildren(new Option(settings.voice, settings.voice));
-    setStatus(`Could not load voices: ${errorText(error)}`, true);
+    setStatus(t("voice.loadFailed", { error: errorText(error) }), true);
   }
 }
 
@@ -1443,6 +1459,7 @@ async function loadVoices() {
 // Start
 // =====================================================================================
 
+applyI18n();
 renderSettings();
 setState("idle");
 // A panel closed while it played could not say it stopped.

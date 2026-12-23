@@ -1,6 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { close, listVoices, net, ssml, synthesize } from "../src/tts.ts";
+import { errorIn, translate } from "../src/i18n.ts";
 
 const prosody = { voice: "en-US-AvaMultilingualNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" };
 
@@ -109,6 +110,16 @@ test("a turn with no audio is an error", async () => {
   await assert.rejects(synthesize("Hi.", prosody), /No audio/);
 });
 
+test("the speech service's errors are shown in the panel's language", async () => {
+  behaviour = ["silent"];
+  const error = await synthesize("Hi.", prosody).catch((e: unknown) => e);
+  assert.equal(errorIn("zh-CN", error), translate("zh-CN", "errors.serviceNoAudio"));
+  // Refused once more on a fresh socket: closed, twice.
+  behaviour = ["drop", "drop"];
+  const closed = await synthesize("Hi.", prosody).catch((e: unknown) => e);
+  assert.equal(errorIn("zh-CN", closed), translate("zh-CN", "errors.serviceClosed"));
+});
+
 test("ssml escapes text and refuses values that would break out of attributes", () => {
   assert.match(ssml(`<b>"Tom" & 'Jerry'</b>`, prosody), /&lt;b&gt;&quot;Tom&quot; &amp; &apos;Jerry&apos;&lt;\/b&gt;/);
   assert.throws(() => ssml("x", { ...prosody, voice: "x' onload='" }), /Not a voice/);
@@ -127,4 +138,9 @@ test("listVoices keeps only the fields the panel uses", async () => {
   } finally {
     net.fetch = realFetch;
   }
+});
+
+test("SSML declares the voice's language", () => {
+  assert.match(ssml("你好", { ...prosody, voice: "zh-CN-XiaoxiaoNeural" }), /xml:lang='zh-CN'/);
+  assert.match(ssml("Hello", prosody), /xml:lang='en-US'/);
 });

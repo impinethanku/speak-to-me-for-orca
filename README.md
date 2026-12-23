@@ -1,6 +1,6 @@
 # Speak to Me for Orca
 
-[한국어](README.ko.md)
+[한국어](README.ko.md) · [简体中文](README.zh-CN.md)
 
 <p align="center"><a href="https://github.com/impinethanku/speak-to-me-for-orca/releases"><img src="docs/badges/release.svg" alt="release" height="28"></a> <a href="LICENSE"><img src="docs/badges/license.svg" alt="license" height="28"></a> <a href="https://orca.dev/download"><img src="docs/badges/orca.svg" alt="Orca version" height="28"></a> <a href="#install"><img src="docs/badges/platforms.svg" alt="platforms" height="28"></a></p>
 
@@ -14,7 +14,7 @@ Ever walked away from your desk and wondered whether your agent was done yet?
 
 I wanted to keep working away from my desk while still hearing what my agents were saying through my headphones. Speak to Me reads their replies aloud as they come in, from up to 40 recently active Orca chats, even with the sidebar closed.
 
-Korean replies are read in Korean. Menus and settings are in English.
+Korean and Chinese replies are read in those languages. Menus and settings follow Orca's language: English or Simplified Chinese.
 
 It runs on Windows, Mac and Linux. Microsoft's online voices work on all three platforms. The text read aloud is sent to Microsoft. Every platform also has voices that work offline: Windows' own, the ones built into macOS, `espeak-ng`/`flite` on Linux, `pocket-tts` or `sherpa-onnx` models if you install them, or any command you point `SPEAK_TO_ME_TTS_CMD` at.
 
@@ -170,7 +170,7 @@ If your usual voice is offline but a bot has an online one, that bot's replies g
 - **Reset settings to defaults** puts the settings back. Favorites, bot voices, the bots and words you skip, your **Skip lines with** list and your server settings stay. The voice you use goes back to the default online voice, so text read in it goes to Microsoft.
 - A new shortcut works after you restart Orca. To use it right away, open Orca's Settings → Shortcuts and choose **Reload from disk** in the menu beside **Edit file in Orca**.
 
-The panel follows Orca's light or dark theme.
+The panel follows Orca's light or dark theme. Its menus and settings follow Orca's language: English or Simplified Chinese.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/stm-themes-dark.png">

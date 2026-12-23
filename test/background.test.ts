@@ -454,6 +454,54 @@ test("a bot's replies are read in its own voice, and nothing is said when only l
   }
 });
 
+test("when a bot's own voice fails, the usual voice reads with insertions in the language it judges", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 9_500_000 });
+  const run = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1_000);
+      for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const ids = ["M", "N"];
+  const homes: Record<string, string> = { M: join(homedir(), ".orca", "bots", "zhbot"), N: join(homedir(), ".orca", "bots", "jabot") };
+  const revisions = new Map(ids.map((id) => [id, "1"]));
+  const replies: Record<string, Reply[]> = { M: [], N: [] };
+  const spoken: string[] = [];
+  background.start({
+    chats: async () => ids.map((id) => ({ id: `chat:${id}`, epoch: "e", title: id, home: homes[id] })),
+    revisions: async () => new Map(revisions),
+    chatReplies: async (id) => replies[id],
+    lastAsked: async () => 1,
+    pulse: async () => ({ conversationId: "chat:other", fingerprint: "" }),
+    replies: async () => [],
+    speak: () => new Promise(() => {}),
+    synth: (text, { voice }) => {
+      spoken.push(`${voice}: ${text}`);
+      return voice === "en-US-AvaNeural" ? new Promise(() => {}) : Promise.reject(new Error("no such voice"));
+    },
+    log: () => {},
+  });
+  background.panelPulse(false, { ...(prefs as object), botVoices: { zhbot: "zh-CN-XiaoxiaoNeural", jabot: "ja-JP-NanamiNeural" } } as never);
+  const say = async (id: string, answer: string) => {
+    spoken.length = 0;
+    background.stopReading();
+    replies[id] = [{ ...reply(id, String(replies[id].length)), answer, full: answer }];
+    revisions.set(id, `${revisions.get(id)}+`);
+    await run(8);
+    return spoken.filter((s) => s.startsWith("en-US-AvaNeural: ")).join(" ");
+  };
+  try {
+    await run(2);
+    // A Chinese voice judged this English reply Chinese; the usual voice reads it as English.
+    assert.equal(await say("M", "Here is the fix:\n\n```\nx = 1\n```\n\nIt is done."), "en-US-AvaNeural: From M. Here is the fix: See the code snippet in the chat. It is done.");
+    // A Japanese voice always says English insertions; the usual voice reads this Chinese reply as Chinese.
+    assert.equal(await say("N", "这是修复：\n\n```\nx = 1\n```\n\n已经完成了。"), "en-US-AvaNeural: 来自 N。 这是修复： 请查看聊天中的代码片段。 已经完成了。");
+  } finally {
+    background.stop();
+    mock.timers.reset();
+  }
+});
+
 /** One chat whose reply, questions and voice service the test controls. */
 async function oneChat(id: string, now: number, work: (chat: {
   run: (seconds: number) => Promise<void>;
@@ -608,9 +656,10 @@ test("a reply the voice service failed on is tried again, and the status says wh
   }));
 
 // A stand-in for ffplay that ends at once: with an error, or as it does without a sound device, silent and without one.
-for (const [name, exe, code, problem] of [
-  ["a player that stops with an error is reported", "where.exe", 1, /stopped with an error/],
+for (const [name, exe, code, problem, locale = "en"] of [
+  ["a player that stops with an error is reported", "where.exe", 1, /^the player stopped with an error \(1\)$/],
   ["a player that ends without a sound is reported", "doskey.exe", 0, /no sound came out/],
+  ["a player error is reported in the panel's language", "where.exe", 1, /^播放器出错（1）$/, "zh-CN"],
 ] as const) test(name, { skip: !code && process.platform === "darwin" && "a Mac plays with afplay" }, async () => {
   const folder = mkdtempSync(join(tmpdir(), "speak-to-me-player-"));
   if (process.platform === "win32") copyFileSync(join(process.env.SystemRoot!, "System32", exe), join(folder, "ffplay.exe"));
@@ -618,7 +667,7 @@ for (const [name, exe, code, problem] of [
   const path = process.env.PATH;
   process.env.PATH = `${folder}${delimiter}${path}`;
   try {
-    await oneChat(code ? "P" : "Silent", code ? 14_000_000 : 24_000_000, async ({ run, answer, voice, spoken, state }) => {
+    await oneChat(locale !== "en" ? "PZ" : code ? "P" : "Silent", locale !== "en" ? 34_000_000 : code ? 14_000_000 : 24_000_000, async ({ run, answer, voice, spoken, state }) => {
       await run(2);
       voice("plays garbage");
       answer("1");
@@ -632,7 +681,7 @@ for (const [name, exe, code, problem] of [
       for (const seconds of [6, 21]) await run(seconds), await ended();
       assert.equal(spoken.length, 3);
       assert.match(state().problem, problem);
-    });
+    }, { locale });
   } finally {
     process.env.PATH = path;
   }
@@ -998,7 +1047,7 @@ test("notes are read when the saved settings do not say either way", () =>
   }, { notes: undefined }));
 
 /** Two chats: P's answer hangs while R's answer waits `seconds`, then R gains a question if asked; what is read, in order. */
-async function waitingBehind(now: number, overrides: Record<string, unknown>, seconds: number, question: boolean) {
+async function waitingBehind(now: number, overrides: Record<string, unknown>, seconds: number, question: boolean, answer = "Answer in R.", more: Partial<Reply> = {}) {
   mock.timers.enable({ apis: ["setInterval", "Date"], now });
   const run = async (seconds: number) => {
     for (let i = 0; i < seconds; i++) {
@@ -1030,7 +1079,7 @@ async function waitingBehind(now: number, overrides: Record<string, unknown>, se
     replies.P = [{ ...reply(ids[0], "1"), answer: "Answer in P.", full: "Answer in P." }];
     revision++;
     await run(5);
-    replies.R = [{ ...reply(ids[1], "1"), answer: "Answer in R.", full: "Answer in R." }];
+    replies.R = [{ ...reply(ids[1], "1"), answer, full: answer, ...more } as Reply];
     revision++;
     await run(seconds);
     if (question) {
@@ -1075,6 +1124,25 @@ test("with saying the wait on, a reply that waited long says how long", async ()
   const answerR = spoken.find((t) => t.includes("Answer in R"));
   assert.ok(answerR, `R was read: ${JSON.stringify(spoken)}`);
   assert.match(answerR, /^From R60000000, \d+ minutes ago\. Answer in R\./);
+});
+
+test("a Chinese reply that waited long says who and how long in Chinese, with the usual English voice", async () => {
+  const spoken = await waitingBehind(61_000_000, { sayWaited: true }, 95, false, "我改好了。");
+  const answerR = spoken.find((t) => t.includes("我改好了"));
+  assert.ok(answerR, `R was read: ${JSON.stringify(spoken)}`);
+  assert.match(answerR, /^来自 R61000000，\d+ 分钟前。 ?我改好了。/);
+});
+
+test("a waiting reply's intro is in the language of what is read of it, not of its answer", async () => {
+  const pending = { ready: false, done: false, idle: false } as Partial<Reply>;
+  // An English answer under way, with a note in Chinese, and the other way round.
+  let spoken = await waitingBehind(61_500_000, {}, 95, false, "Working on it.", { ...pending, notes: ["正在检查日志。"] });
+  assert.ok(spoken.some((t) => /^来自 R61500000。 ?正在检查日志。/.test(t)), JSON.stringify(spoken));
+  spoken = await waitingBehind(61_600_000, {}, 95, false, "我还在改。", { ...pending, notes: ["Checking the logs now."] });
+  assert.ok(spoken.some((t) => /^From R61600000\. Checking the logs now\./.test(t)), JSON.stringify(spoken));
+  // With "full" on, the full text is what is read.
+  spoken = await waitingBehind(61_700_000, { include: "full" }, 95, false, "Done.", { full: "我改好了。" });
+  assert.ok(spoken.some((t) => /^来自 R61700000。 ?我改好了。/.test(t)), JSON.stringify(spoken));
 });
 
 test("with the tone by kind off, questions and notes keep the person's pitch and speed", () =>
@@ -1517,6 +1585,52 @@ test("the spoken on/off note goes to a server voice with the server's settings, 
   }
 });
 
+test("the spoken on/off note follows the panel's language when the voice can read it", async () => {
+  const notes: string[] = [];
+  background.start({
+    chats: async () => [],
+    revisions: async () => new Map(),
+    chatReplies: async () => [],
+    lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: "", fingerprint: "" }),
+    replies: async () => [],
+    speak: async (input) => {
+      notes.push((input as { text: string }).text);
+      throw new Error("no sound in tests");
+    },
+    synth: () => new Promise(() => {}),
+    log: () => {},
+  });
+  const heard = async (locale: string, voice: string) => {
+    background.panelPulse(false, { ...(prefs as object), locale, voice } as never);
+    notes.length = 0;
+    await background.toggleMuted();
+    await background.toggleMuted();
+    return notes.join(" ");
+  };
+  try {
+    assert.equal(await heard("zh-CN", "en-US-AvaMultilingualNeural"), "自动朗读已关闭。 自动朗读已开启。");
+    assert.equal(await heard("zh-CN", "zh-CN-XiaoxiaoNeural"), "自动朗读已关闭。 自动朗读已开启。");
+    // A voice that may not read Chinese says it in English rather than not at all.
+    assert.equal(await heard("zh-CN", "en-US-AriaNeural"), "Speak to Me off. Speak to Me on.");
+    assert.equal(await heard("zh-CN", "say:Alex"), "Speak to Me off. Speak to Me on.");
+    assert.equal(await heard("en", "zh-CN-XiaoxiaoNeural"), "Speak to Me off. Speak to Me on.");
+    // A Language set for the voice is what it reads the note in: Chinese only when that is Chinese.
+    const withLang = async (lang: string) => {
+      background.panelPulse(false, { ...(prefs as object), locale: "zh-CN", voice: "en-US-AvaMultilingualNeural", lang } as never);
+      notes.length = 0;
+      await background.toggleMuted();
+      await background.toggleMuted();
+      return notes.join(" ");
+    };
+    assert.equal(await withLang("ko-KR"), "Speak to Me off. Speak to Me on.");
+    assert.equal(await withLang("zh-CN"), "自动朗读已关闭。 自动朗读已开启。");
+    assert.equal(await withLang("auto"), "自动朗读已关闭。 自动朗读已开启。");
+  } finally {
+    background.stop();
+  }
+});
+
 test("a spoken on or off note that the voice is slow to make does not hold up the next reply", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 41_000_000 });
   const run = async (seconds: number) => {
@@ -1613,3 +1727,16 @@ test("a spoken note is dropped when its speech takes over 3 seconds, and skippin
     mock.timers.reset();
   }
 });
+
+test("a Chinese sentence that ends in a Chinese stop gets no full stop after it", () =>
+  oneChat("ZH", 90_000_000, async ({ run, answer, spoken }) => {
+    await run(2);
+    const text = "完成了。他说：「都好了！」你要现在开始吗？下一步没有标点";
+    answer({ ...reply("ZH", "1"), answer: text, full: text } as Reply);
+    await run(8);
+    const heard = spoken.join("\n");
+    assert.ok(heard.includes("完成了。"), `spoken: ${JSON.stringify(spoken)}`);
+    assert.doesNotMatch(heard, /[。！？：；][”’」』）】]*\./);
+    // A sentence with no stop still gets one, as before.
+    assert.match(heard, /下一步没有标点\./);
+  }));

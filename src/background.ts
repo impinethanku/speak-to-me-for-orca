@@ -12,8 +12,10 @@ import { botFolder } from "./bots.ts";
 import { createPlayer, playOnce, PlayerError, type AudioFormat, type Player } from "./player.ts";
 import type { Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
-import { splitSentences } from "./text.ts";
-import { isOfflineVoice, mayFallBack, type ServerConfig } from "./voices.ts";
+import { speechLangOf, splitSentences, type SpeechLang } from "./text.ts";
+import { errorIn, localeOf, translate, type Locale } from "./i18n.ts";
+import { normalizeLang } from "./lang.ts";
+import { isApiVoice, isOfflineVoice, mayFallBack, type ServerConfig } from "./voices.ts";
 
 export type Prefs = {
   autoRead: boolean;
@@ -22,6 +24,8 @@ export type Prefs = {
   include: "answer" | "full";
   /** Read the agent's notes as it writes them, before the answer. On unless turned off. */
   notes?: boolean;
+  /** The panel's UI language, so the status bar and spoken notes match it. */
+  locale?: Locale;
   /** The TTS server the "api:" voices speak with, set in the panel. */
   apiTts?: ServerConfig;
   /** Advanced, off unless turned on: a question the agent waits on is read before older replies. */
@@ -243,7 +247,7 @@ export const waitingUp = () =>
 
 /** `ready` is false until the panel has been opened once: it holds the voice and the other settings. */
 /** `speaking` names the chat being read aloud now ("bot · chat title"), empty in silence. */
-export type State = { muted: boolean; ready: boolean; problem: string; speaking: string; sounding: boolean; waiting: string[]; waitingCount: number };
+export type State = { muted: boolean; ready: boolean; problem: string; speaking: string; sounding: boolean; waiting: string[]; waitingCount: number; locale: Locale };
 let onState: ((state: State) => void) | undefined;
 /** A reply this worker reads aloud now (not a spoken note), with its chat's name for the status bar. */
 let workerShown: { label: string; chat?: Chat } | undefined;
@@ -252,6 +256,8 @@ let sounding = false;
 /** The chat being read aloud now, for the status bar item that opens it. */
 let speakingChat: { id: string; bot: string } | undefined;
 export const readingChat = () => speakingChat;
+/** The panel's UI language, for messages the worker writes without a panel request. */
+export const currentLocale = (): Locale => localeOf(prefs?.locale);
 const showState = () =>
   onState?.({
     muted,
@@ -262,6 +268,7 @@ const showState = () =>
     // The panel and the status bar show what is next: up to three waiting items, and how many there are in all.
     waiting: queue.slice(0, 3).map((q) => chatLabel(q.chat) || q.chat.title),
     waitingCount: queue.length,
+    locale: localeOf(prefs?.locale),
   });
 /** The last waiting list the state carried: the worker is only told when it changes. */
 let waitingSig = "";
@@ -321,7 +328,19 @@ export async function setMuted(next: boolean, announce = false) {
   stopReading();
   showState();
   deps?.log(`Speak to Me: auto-read ${muted ? "off" : "on"}`);
-  if (announce) await say(muted ? "Speak to Me off." : "Speak to Me on.");
+  if (announce) await say(translate(noteLocale(prefs?.voice ?? "", prefs?.lang), muted ? "speech.autoReadOff" : "speech.autoReadOn"));
+}
+
+/**
+ * The on/off note is said in the panel's language when the voice is known to read it: for Chinese, a
+ * Chinese online voice or a multilingual one. Only an online voice's name says its languages; an offline
+ * or server voice may read English only, so it says the note in English, which every voice reads. So
+ * does a voice told to read another language (Language set to ko-KR): it would read the Chinese as that.
+ */
+function noteLocale(voice: string, lang?: string): Locale {
+  if (currentLocale() !== "zh-CN" || isOfflineVoice(voice) || isApiVoice(voice)) return "en";
+  if (!/^zh/i.test(normalizeLang(lang) ?? "zh")) return "en";
+  return /^zh-/i.test(voice) || /Multilingual/.test(voice) ? "zh-CN" : "en";
 }
 
 /** A spoken note whose speech takes longer than this is dropped: heard late, it would only confuse. */
@@ -677,12 +696,16 @@ async function tick() {
     // long it waited" on, how long they waited when it has been a while: with several sessions
     // running, "From charly, three minutes ago" is what ties the voice back to the agent.
     const waited = Date.now() - next.since;
-    const ago = prefs.sayWaited && waited >= 90_000 ? `, ${timeAgo(waited)}` : "";
-    const from = conversationId === chat.id || introduced.has(reply.id) ? "" : `From ${botName(chat)}${ago}. `;
-    deps.log(`Speak to Me: reading ${note ? "a note from " : interrupt ? "a question from " : ""}${reply.id}`);
     // When its notes were already read, only the answer is left to read.
     const only = note ?? interrupt ?? ((notesQueued.get(reply.id) ?? 0) > 0 && (prefs.notes ?? true) ? reply.answer : undefined);
-    void read(reply, { from, only, tone: interrupt ? "question" : note ? "note" : undefined, source: { sid, rev: revs.get(sid), asked }, voice: voiceOf(chat), label: chatLabel(chat), chat, again: () => readAgain(next), item: next });
+    // One language for the intro and what follows it, judged on the text that is read.
+    const lang = speechLangOf(voiceOf(chat) ?? prefs.voice, readText(reply, only));
+    const says = conversationId !== chat.id && !introduced.has(reply.id);
+    const waits = prefs.sayWaited && waited >= 90_000;
+    // Made again in the usual voice's language when the bot's own voice fails (see read).
+    const intro = (l: SpeechLang) => (!says ? "" : waits ? translate(l === "zh" ? "zh-CN" : "en", "speech.fromWaited", { bot: botName(chat), ago: timeAgo(waited, l) }) : translate(l === "zh" ? "zh-CN" : "en", "speech.from", { bot: botName(chat) }));
+    deps.log(`Speak to Me: reading ${note ? "a note from " : interrupt ? "a question from " : ""}${reply.id}`);
+    void read(reply, { from: intro(lang), intro, only, lang, tone: interrupt ? "question" : note ? "note" : undefined, source: { sid, rev: revs.get(sid), asked }, voice: voiceOf(chat), label: chatLabel(chat), chat, again: () => readAgain(next), item: next });
   } catch (error) {
     if (trying) retryAt.set(trying, Date.now() + RETRY_MS);
     chatsAt = 0; // the session may have been started over meanwhile
@@ -698,12 +721,13 @@ function shifted(value: string, delta: number, unit: string): string {
   return `${sum >= 0 ? "+" : ""}${sum}${unit}`;
 }
 
-/** "a minute ago", "three minutes ago", hours past sixty: for the spoken intro of a waiting reply. */
-function timeAgo(ms: number): string {
+/** "a minute ago", "three minutes ago", hours past sixty: for the spoken intro of a waiting reply, in its language. */
+function timeAgo(ms: number, lang: SpeechLang): string {
+  const t = (key: "time.minuteAgo" | "time.minutesAgo" | "time.hourAgo" | "time.hoursAgo", params?: Record<string, number>) => translate(lang === "zh" ? "zh-CN" : "en", key, params);
   const m = Math.round(ms / 60_000);
-  if (m < 60) return m <= 1 ? "a minute ago" : `${m} minutes ago`;
+  if (m < 60) return m <= 1 ? t("time.minuteAgo") : t("time.minutesAgo", { n: m });
   const h = Math.round(m / 60);
-  return h <= 1 ? "an hour ago" : `${h} hours ago`;
+  return h <= 1 ? t("time.hourAgo") : t("time.hoursAgo", { n: h });
 }
 
 /** The voice service failed before a word was heard: the reply waits and is tried again. False when it was tried enough. */
@@ -743,7 +767,8 @@ function pieces(text: string): string[] {
   const out: string[] = [];
   let piece = "";
   for (const { text: sentence } of splitSentences(text)) {
-    const s = /[.!?:;]$/.test(sentence) ? sentence : `${sentence}.`;
+    // Chinese stops count too, also before a closing quote or bracket: "完成了。" gets no "." after it.
+    const s = /(?:[.!?:;]|[。！？：；][”’」』）】]*)$/.test(sentence) ? sentence : `${sentence}.`;
     const limit = out.length ? PIECE : FIRST_PIECE;
     if (piece && piece.length + s.length + 1 > limit) (out.push(piece), (piece = ""));
     piece = piece ? `${piece} ${s}` : s;
@@ -752,13 +777,18 @@ function pieces(text: string): string[] {
   return out;
 }
 
-/** `item`: the queued entry being read, for a play in the panel to take over; none for a reply read with the shortcut. */
-type ReadOptions = { from?: string; only?: string; tone?: "question" | "note"; source?: ReadingFrom; voice?: string; label?: string; chat?: Chat; again?: () => boolean; item?: Queued };
+/** `item`: the queued entry being read, for a play in the panel to take over; none for a reply read with the shortcut. `lang`: as judged for its intro. `intro`: makes `from` in another language. */
+type ReadOptions = { from?: string; intro?: (lang: SpeechLang) => string; only?: string; lang?: SpeechLang; tone?: "question" | "note"; source?: ReadingFrom; voice?: string; label?: string; chat?: Chat; again?: () => boolean; item?: Queued };
+
+/** What is read of a reply: `only` that part, else the answer, or everything with "full" on. */
+const readText = (reply: Reply, only?: string) => only ?? (prefs?.include === "full" ? reply.full : reply.answer);
 
 async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
   if (!deps || !prefs) return;
   const { from = "", only, source } = options;
-  const body = speakable(only ?? (prefs.include === "full" ? reply.full : reply.answer), prefs.rules);
+  const voice = options.voice ?? prefs.voice;
+  const raw = readText(reply, only);
+  const body = speakable(raw, prefs.rules, true, options.lang ?? speechLangOf(voice, raw));
   // Only links, or only lines that are left out: "From Iris." alone would say nothing.
   if (!/[\p{L}\p{N}]/u.test(body)) return;
   const introducedNow = !introduced.has(reply.id);
@@ -767,8 +797,8 @@ async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
   /** Nothing was heard: try later if there are tries left, else say so in the status bar. */
   const unread = (error: Error) => {
     if (introducedNow) introduced.delete(reply.id);
-    if (error instanceof PlayerError && error.missing) return setProblem(error.message); // trying again would not install it
-    if (!options.again?.()) setProblem(error.message);
+    if (error instanceof PlayerError && error.missing) return setProblem(errorIn(currentLocale(), error)); // trying again would not install it
+    if (!options.again?.()) setProblem(errorIn(currentLocale(), error));
   };
   stopReading();
   readingFrom = source;
@@ -780,7 +810,6 @@ async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
   showSpeaking();
   const { signal } = controller;
   const { rate, pitch, volume, lang } = prefs;
-  const voice = options.voice ?? prefs.voice;
   const parts = pieces(from + body);
   // The language overrides the global voice's language; a bot's own voice keeps its own.
   // With "Questions higher, notes faster" on, questions rise a little in pitch and notes run a little
@@ -845,9 +874,11 @@ async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
     // to Microsoft instead.
     if (!signal.aborted && !stream && voice !== prefs.voice && mayFallBack(voice, prefs.voice)) {
       if (introducedNow) introduced.delete(reply.id);
-      return read(reply, { ...options, voice: undefined });
+      // Another voice reads it, so its language is judged again, for the intro too.
+      const usual = speechLangOf(prefs.voice, raw);
+      return read(reply, { ...options, voice: undefined, lang: usual, from: options.intro?.(usual) ?? from });
     }
-    if (!signal.aborted) stream && !(error instanceof PlayerError && !error.heard) ? setProblem((error as Error).message) : unread(error as Error);
+    if (!signal.aborted) stream && !(error instanceof PlayerError && !error.heard) ? setProblem(errorIn(currentLocale(), error)) : unread(error as Error);
     // Let the player finish what it already has and close; left open, it would wait for more forever.
     await stream?.end().catch(() => {});
   } finally {

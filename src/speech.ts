@@ -8,7 +8,8 @@
  * code and links apart from prose.
  */
 
-import { stripMarkdown } from "./text.ts";
+import { stripMarkdown, type SpeechLang } from "./text.ts";
+import { translate } from "./i18n.ts";
 
 export type SpeechRules = {
   /** Fenced code blocks. `mention` says there is one; short one-liners are still read (see `shortCode`). */
@@ -50,9 +51,9 @@ const WINDOWS_PATH = /\b[a-z]:[\\/](?:[^\s\\/:*?"<>|`]+[\\/])*[^\s\\/:*?"<>|`,;)
 const LINK = /(!?)\[([^\]]*)\]\((<[^>\n]*>|(?:[^()\s]|\([^()]*\))+)\)/g;
 /** "report.pdf", "#12" or an address: a link's words that only name the thing it opens. */
 const NAME_ONLY = /^(?:\S+\.\w{1,6}|\S*#\d+|https?:\S+|\S*[\\/]\S*)$/;
-/** "Open it", "PC에서 보기": words that only say to press. */
+/** "Open it", "PC에서 보기", "打开", "查看详情": words that only say to press. */
 const PRESS =
-  /^(?:(?:open|view|see|show|preview|download|click)(?: (?:it|this|here|now|(?:the )?(?:file|page|link|preview|folder|image|pdf|site)))?|link|here|.{0,20}(?:보기|열기|링크|여기|바로 ?가기|다운로드))$/i;
+  /^(?:(?:open|view|see|show|preview|download|click)(?: (?:it|this|here|now|(?:the )?(?:file|page|link|preview|folder|image|pdf|site)))?|link|here|打开|查看|点击查看|打开查看|访问|下载|预览|显示|链接|这里|更多|了解更多|详情|查看详情|.{0,20}(?:보기|열기|링크|여기|바로 ?가기|다운로드))$/i;
 /** A page served from this computer or the home network: "[phone](http://192.168.0.2:8000)". */
 const LOCAL = /^<?https?:\/\/(?:localhost|127(?:\.\d+){3}|10(?:\.\d+){3}|192\.168(?:\.\d+){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d+){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d+){2}|\[::1\])(?=[:/?#>]|$)/i;
 /** A link whose words are worth hearing even alone in a line, like "Note: [Refund policy](…)", is not one of these. */
@@ -62,11 +63,11 @@ const ARROW = /[→←↑↓⇒➜➡►▶]\uFE0F?/gu;
 const EMOJI = /(?![©®™↔])\p{Extended_Pictographic}(?:[\uFE0F\u{1F3FB}-\u{1F3FF}]|\u200D\p{Extended_Pictographic})*/gu;
 const TABLE = /(?:^[ \t]*\|.*\|[ \t]*\n){2,}/gm;
 
-export function domainOf(url: string): string {
+export function domainOf(url: string, lang: SpeechLang = "en"): string {
   try {
     return new globalThis.URL(url).hostname.replace(/^www\./, "");
   } catch {
-    return "a website";
+    return translate(lang === "zh" ? "zh-CN" : "en", "speech.website");
   }
 }
 
@@ -95,7 +96,7 @@ function onlyLinks(line: string): boolean {
  * Turns one reply into the text that gets spoken. The pointer to code says "in the chat" the first
  * time and stays short after that, so ten snippets do not repeat the same sentence ten times.
  */
-export function speakable(markdown: string, rules: SpeechRules = defaultRules, strip = true): string {
+export function speakable(markdown: string, rules: SpeechRules = defaultRules, strip = true, lang: SpeechLang = "en"): string {
   const said = { code: 0, table: 0 };
   let text = markdown.replace(/\r\n?/g, "\n");
 
@@ -104,11 +105,11 @@ export function speakable(markdown: string, rules: SpeechRules = defaultRules, s
     const oneLiner = !code.includes("\n") && code.trim().length > 0 && code.trim().length <= rules.shortCode;
     if (rules.code === "read" || (rules.code === "mention" && oneLiner)) return `${code}\n`;
     if (rules.code === "skip") return "\n";
-    return said.code++ ? "Another code snippet.\n" : "See the code snippet in the chat.\n";
+    return said.code++ ? `${translate(lang === "zh" ? "zh-CN" : "en", "speech.codeAgain")}\n` : `${translate(lang === "zh" ? "zh-CN" : "en", "speech.codeFirst")}\n`;
   });
 
   if (rules.tables === "mention") {
-    text = text.replace(TABLE, () => (said.table++ ? "Another table.\n" : "There's a table here; see it in the chat.\n"));
+    text = text.replace(TABLE, () => (said.table++ ? `${translate(lang === "zh" ? "zh-CN" : "en", "speech.tableAgain")}\n` : `${translate(lang === "zh" ? "zh-CN" : "en", "speech.tableFirst")}\n`));
   }
 
   const skipped = (rules.skipLines ?? []).filter(Boolean).map((words) => words.toLowerCase());
@@ -117,7 +118,7 @@ export function speakable(markdown: string, rules: SpeechRules = defaultRules, s
     .filter((line) => !skipped.some((words) => line.toLowerCase().includes(words)) && !(rules.links === "skip" && onlyLinks(line)))
     // "It is done. [Open it](…) · [on a phone](…)": the links after the last sentence go too.
     .map((line) => {
-      const [, start, end] = (rules.links === "skip" && /^(.*[.!?])\s+(\S.*)$/.exec(line)) || [];
+      const [, start, end] = (rules.links === "skip" && /^(.*[.!?。！？])\s+(\S.*)$/.exec(line)) || [];
       return end && onlyLinks(end) ? start : line;
     })
     .join("\n");
@@ -133,7 +134,7 @@ export function speakable(markdown: string, rules: SpeechRules = defaultRules, s
     }
     URL.lastIndex = 0;
     if (rules.code === "skip") return "";
-    return said.code++ ? "another snippet" : "a code snippet (see the chat)";
+    return said.code++ ? translate(lang === "zh" ? "zh-CN" : "en", "speech.inlineAgain") : translate(lang === "zh" ? "zh-CN" : "en", "speech.inlineFirst");
   });
 
   // Addresses are set aside first so the path and ID rules never rewrite part of one.
@@ -149,14 +150,14 @@ export function speakable(markdown: string, rules: SpeechRules = defaultRules, s
   }
 
   if (rules.ids !== "read") {
-    text = text.replace(new RegExp(`${UUID.source}|${HEX_ID.source}`, "gi"), rules.ids === "skip" ? "" : "an ID");
+    text = text.replace(new RegExp(`${UUID.source}|${HEX_ID.source}`, "gi"), rules.ids === "skip" ? "" : translate(lang === "zh" ? "zh-CN" : "en", "speech.id"));
   }
 
   text = text.replace(/\u0000(\d+)\u0000/g, (_all, n: string) => {
     const url = links[Number(n)];
     if (rules.links === "read") return url;
     if (rules.links === "skip") return "";
-    return domainOf(url);
+    return domainOf(url, lang);
   });
 
   text = text
@@ -169,5 +170,5 @@ export function speakable(markdown: string, rules: SpeechRules = defaultRules, s
     text = text.replace(/\([\s,·]*\)/g, "").replace(/(\S)[ \t]{2,}(?=\S)/g, "$1 ").replace(/(\S)[ \t]+(?=[.,;!?](?:\s|$))/gm, "$1");
   }
 
-  return strip ? stripMarkdown(text) : text.trim();
+  return strip ? stripMarkdown(text, lang) : text.trim();
 }

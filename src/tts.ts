@@ -9,6 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { secMsGec } from "./gec.ts";
 import { edgeLocale, normalizeLang } from "./lang.ts";
+import { ShownError, type MessageKey } from "./i18n.ts";
 
 const TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
 const BASE = "speech.platform.bing.com/consumer/speech/synthesize/readaloud";
@@ -41,7 +42,9 @@ const CONFIG =
     },
   });
 
+
 export type Prosody = { voice: string; rate: string; pitch: string; volume: string; lang?: string; server?: import("./voices.ts").ServerConfig };
+
 /** Times in 100-nanosecond units, as the service reports them. */
 export type Boundary = { offset: number; duration: number; text: string };
 /** `format` is the container `audio` is in; Edge always sends MP3, offline engines send WAV. */
@@ -62,13 +65,17 @@ const unescapeXml = (text: string) =>
 const VOICE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]+)+Neural$/;
 const AMOUNT = /^[+-]\d{1,3}(%|Hz)$/;
 
+
 export function ssml(text: string, { voice, rate, pitch, volume, lang }: Prosody): string {
+
   if (!VOICE.test(voice)) throw new Error(`Not a voice name: ${voice}`);
   for (const value of [rate, pitch, volume]) if (!AMOUNT.test(value)) throw new Error(`Not a prosody value: ${value}`);
   // A language the person picked wins; else the voice name's own locale ("en-US-AvaMultilingualNeural").
   // A fixed en-US mispronounces every other language.
   return (
+
     `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${normalizeLang(lang) ?? edgeLocale(voice) ?? "en-US"}'>` +
+
     `<voice name='${voice}'><prosody pitch='${pitch}' rate='${rate}' volume='${volume}'>` +
     `${escapeXml(text)}</prosody></voice></speak>`
   );
@@ -96,7 +103,7 @@ async function open(): Promise<WebSocket> {
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       socket.close();
-      reject(new Error("Speech service did not answer"));
+      reject(new ShownError("errors.serviceNoAnswer"));
     }, CONNECT_TIMEOUT_MS);
     socket.onopen = () => {
       clearTimeout(timer);
@@ -105,7 +112,7 @@ async function open(): Promise<WebSocket> {
     };
     socket.onerror = () => {
       clearTimeout(timer);
-      reject(new Error("Could not reach the speech service"));
+      reject(new ShownError("errors.serviceUnreachable"));
     };
   });
   return socket;
@@ -126,15 +133,15 @@ function turn(socket: WebSocket, text: string, prosody: Prosody): Promise<Clip> 
   const boundaries: Boundary[] = [];
   return new Promise<Clip>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout>;
-    const fail = (message: string) => {
+    const fail = (key: MessageKey) => {
       clearTimeout(timer);
       socket.onmessage = socket.onerror = socket.onclose = null;
       socket.close();
-      reject(new Error(message));
+      reject(new ShownError(key));
     };
     const alive = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => fail("Speech service stopped answering"), TURN_TIMEOUT_MS);
+      timer = setTimeout(() => fail("errors.serviceStopped"), TURN_TIMEOUT_MS);
     };
     alive();
     socket.onmessage = ({ data }) => {
@@ -156,11 +163,11 @@ function turn(socket: WebSocket, text: string, prosody: Prosody): Promise<Clip> 
       } else if (headers.includes("Path:turn.end")) {
         clearTimeout(timer);
         park(socket);
-        if (!chunks.length) return reject(new Error("No audio received from the speech service"));
+        if (!chunks.length) return reject(new ShownError("errors.serviceNoAudio"));
         resolve({ audio: Buffer.concat(chunks), boundaries });
       }
     };
-    socket.onerror = socket.onclose = () => fail("Speech service closed the connection");
+    socket.onerror = socket.onclose = () => fail("errors.serviceClosed");
     socket.send(`X-RequestId:${id()}\r\nContent-Type:application/ssml+xml\r\nPath:ssml\r\n\r\n${ssml(text, prosody)}`);
   });
 }
@@ -188,7 +195,7 @@ export async function listVoices(): Promise<Voice[]> {
     headers: HEADERS,
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error(`Voice list failed: HTTP ${response.status}`);
+  if (!response.ok) throw new ShownError("errors.voiceListHttp", { status: response.status });
   const voices = (await response.json()) as Voice[];
   return voices.map(({ ShortName, Locale, Gender }) => ({ ShortName, Locale, Gender }));
 }

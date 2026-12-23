@@ -100,3 +100,27 @@ test("tables can be mentioned", () => {
   const md = "| a | b |\n| - | - |\n| 1 | 2 |\n";
   assert.match(speakable(md, { ...defaultRules, tables: "mention" }), /There's a table here/);
 });
+
+test("Chinese code and table insertions are spoken in Chinese", () => {
+  const code = "代码：\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n";
+  assert.match(speakable(code, defaultRules, true, "zh"), /请查看聊天中的代码片段。/);
+  const table = "表格：\n\n| A | B |\n|---|---|\n| 1 | 2 |\n";
+  assert.match(speakable(table, { ...defaultRules, tables: "mention" }, true, "zh"), /这里有一张表格，请查看聊天。/);
+});
+
+test("Chinese link labels that only say to press are left out", () => {
+  assert.equal(speakable("[打开](https://example.com/a)\n[查看详情](https://example.com/b)"), "");
+  assert.equal(speakable("请看 [项目文档](https://example.com/a)。"), "请看 项目文档。");
+});
+test("a Chinese sentence followed only by a press link keeps the sentence", () => {
+  assert.equal(speakable("完成了。 [打开](https://example.com/a)"), "完成了。");
+});
+
+test("meaningful Chinese link labels are kept", () => {
+  assert.match(speakable("[隐私政策详情](https://example.com/a)"), /隐私政策详情/);
+  assert.match(speakable("[禁止下载](https://example.com/a)"), /禁止下载/);
+});
+
+test("Korean link labels that end in a word to press are left out, as on main", () => {
+  for (const words of ["파일 열기", "바로가기", "마켓 카드 보기", "바로 가기", "PC에서 보기"]) assert.equal(speakable(`[${words}](https://example.com/a)`), "", words);
+});

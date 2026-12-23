@@ -10,6 +10,7 @@
 
 import type { Clip, Prosody, Voice } from "./tts.ts";
 import { API_VOICE, isApiVoice, type ServerConfig } from "./voices.ts";
+import { ShownError } from "./i18n.ts";
 
 /** One request takes this long before it counts as hung; servers warm their models slowly. */
 const TIMEOUT_MS = 60_000;
@@ -39,7 +40,7 @@ export async function serverSynthesize(text: string, prosody: Prosody, signal?: 
   // Dropped before it was sent (the panel moved on): the server never hears of it.
   if (signal?.aborted) throw new Error("cancelled");
   const config = prosody.server;
-  if (!config?.url?.trim()) throw new Error("No TTS server configured: set its address in the panel");
+  if (!config?.url?.trim()) throw new ShownError("errors.serverNotSet");
   if (!isApiVoice(prosody.voice)) throw new Error(`Not a server voice: ${prosody.voice}`);
   const timer = new AbortController();
   const timeout = setTimeout(() => timer.abort(), TIMEOUT_MS);
@@ -72,9 +73,9 @@ export async function serverSynthesize(text: string, prosody: Prosody, signal?: 
       }),
       signal: timer.signal,
     });
-    if (!response.ok) throw new Error(`TTS server answered HTTP ${response.status}: ${(await response.text().catch(() => "")).slice(0, 200)}`);
+    if (!response.ok) throw new ShownError("errors.serverHttp", { status: response.status, body: (await response.text().catch(() => "")).slice(0, 200) });
     const audio = new Uint8Array(await response.arrayBuffer());
-    if (!audio.length) throw new Error("TTS server sent no audio");
+    if (!audio.length) throw new ShownError("errors.serverNoAudio");
     return { audio, boundaries: [], format: sniffFormat(audio) };
   } catch (error) {
     if (signal?.aborted) throw new Error("cancelled");

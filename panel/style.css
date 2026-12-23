@@ -26,7 +26,7 @@ body {
   margin: 0;
   /* Room for the player pinned to the bottom, so the last reply is never hidden under it. */
   padding: 0 12px 104px;
-  font: 13px/1.5 system-ui, -apple-system, sans-serif;
+  font: 13px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
   color: var(--fg);
   background: var(--bg);
 }
@@ -70,6 +70,10 @@ summary,
 .field-head,
 .row > :is(label, span):first-child {
   line-height: 20px;
+}
+
+#shortcut-note {
+  white-space: pre-line;
 }
 
 .help {
@@ -556,12 +560,16 @@ details[open] summary svg {
   font-weight: 600;
 }
 
-.fav-pick[aria-pressed="true"]::after {
-  content: "In use";
+.fav-pick .in-use {
+  display: none;
   flex: none;
   margin-left: auto;
   color: var(--muted);
   font-size: 12px;
+}
+
+.fav-pick[aria-pressed="true"] .in-use {
+  display: inline;
 }
 
 .fav-name,
