@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1
+
+- Fixed: in Orca chats, the panel showed "replies answered with a non-JSON value" instead of the replies. This came in with 1.5.0. Thanks to @zelohon for finding and fixing it.
+- Every answer the panel gets is now made the same way, so one missing detail in a voice no longer hides the whole voice list.
+
 ## 1.5.0
 
 - Server voices: read with any OpenAI-compatible TTS server, such as [audio.cpp](https://github.com/0xShug0/audio.cpp), openedai-speech, LocalAI or OpenAI itself. Open **Server voice** under the gear, enter the address and a model, a voice or both (and an API key if your server needs one), then try it with **Test the server voice**. Text read in a server voice goes to that server only, and a server voice never falls back to Microsoft.
