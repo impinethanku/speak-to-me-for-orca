@@ -22,11 +22,12 @@ export type RemoteAgent = {
   updatedAt: number;
 };
 
-export type RemoteEntry = { kind: string; role?: string; text?: string; name?: string; state?: string };
+/** `shortened`: Orca cut the text to its start and "…" to fit. */
+export type RemoteEntry = { kind: string; role?: string; text?: string; name?: string; state?: string; shortened?: boolean };
 export type RemoteRead = {
   entries: RemoteEntry[];
   state?: string;
-  /** Set by `follow`: how many messages the person wrote in the chat before `entries`. */
+  /** Set by `follow`: the number of the chat's turn before the first message of the person's in `entries`. */
   before?: number;
   /** Set by `follow`, one for each reply in `entries`: the chat gave the same answer to the same question before. */
   again?: boolean[];
@@ -165,10 +166,14 @@ export function toReplies(conversation: RemoteConversation, read: RemoteRead): R
   // The same question answered the same way again is another reply: it is named by its turn too.
   // A read nobody followed knows only itself.
   const again = read.again ?? turns.map((t, index) => turns.findIndex((other) => other.hash === t.hash) !== index);
+  // Turns are counted anew when the server is taken out of the settings and added again, while the
+  // reader still knows the ids it read before: which adding it is (`remoteChats` puts it in the epoch) is in the id.
+  const era = conversation.epoch.split(":")[1];
+  const chat = era ? `${conversation.id}@${era}` : conversation.id;
   return turns.map(
     (t, index) =>
       ({
-        id: `${conversation.id}:${t.hash}${again[index] ? `:${t.turn}` : ""}`,
+        id: `${chat}:${t.hash}${again[index] ? `:${t.turn}` : ""}`,
         conversationId: conversation.id,
         at: conversation.updatedAt,
         prompt: oneLine(t.prompt),
@@ -191,32 +196,42 @@ export function latestReplies(conversation: RemoteConversation, read: RemoteRead
   return toReplies(conversation, read).slice(-1);
 }
 
-/** Tool states and pending marks change while a turn runs; the rest of an entry does not. */
-const sameEntry = (a: RemoteEntry, b: RemoteEntry) => a.kind === b.kind && a.role === b.role && a.name === b.name && a.text === b.text;
-/** The agent's message as it was a moment ago, still being written. */
-const grown = (a: RemoteEntry, b: RemoteEntry) => a.kind === "message" && a.role === "assistant" && sameEntry({ ...a, text: "" }, { ...b, text: "" }) && !!b.text?.startsWith(a.text ?? "");
+/**
+ * An entry as it is remembered from one read to the next: whether the person wrote it, and a hash
+ * of what it says. Tool states and pending marks change while a turn runs and are left out.
+ */
+const markOf = (entry: RemoteEntry, text = entry.text ?? "") => `${isPrompt(entry) ? "u" : "-"}${hashOf(entry.kind, entry.role ?? "", entry.name ?? "", text)}`;
+const askedIn = (marks: string[]) => marks.filter((mark) => mark[0] === "u").length;
+
+/** What is remembered of a chat from one read to the next. No text is kept, only what lining up needs. */
+export type Followed = {
+  /** `markOf` each entry of the last read. */
+  marks: string[];
+  /** How long the text of its last entry was. */
+  size: number;
+  /** The number of the turn before its first message of the person's. */
+  before: number;
+  /** How many messages the person has been seen to write. */
+  told: number;
+  /** Question and answer -> the turn that first had them. Only grows: a reply's id is never given to another. */
+  turnOf: Map<string, number>;
+  /** Its last finished turn. */
+  anchor?: { hash: string; turn: number };
+};
 
 /**
  * How many of the last read's entries have left the start of this one. A read holds only the
  * newest entries, and they carry no id, number or time, so two reads are lined up by what they
- * say: the least that fits, so that when in doubt nothing counts as new. All of them when nothing
- * fits: the chat was cleared, or more was said than one read holds.
+ * say: the least that fits, so that when in doubt nothing counts as new. All of them when nothing fits.
  */
-function slidOut(old: RemoteEntry[], now: RemoteEntry[]): number {
-  for (let k = Math.max(0, old.length - now.length); k < old.length; k++)
-    if (old.slice(k).every((entry, i) => sameEntry(entry, now[i]) || (k + i === old.length - 1 && grown(entry, now[i])))) return k;
-  return old.length;
+function slidOut(last: Followed, now: RemoteEntry[], marks: string[]): number {
+  const n = last.marks.length;
+  // The last entry may be the agent's message as it was a moment ago, still being written: it is known
+  // by its start. That holds when Orca shortens it too: it cuts an entry by itself, to its start and "…".
+  const grown = (entry: RemoteEntry) => entry.kind === "message" && entry.role === "assistant" && markOf(entry, entry.text?.slice(0, last.size)) === last.marks[n - 1];
+  for (let k = Math.max(0, n - now.length); k < n; k++) if (last.marks.slice(k).every((mark, i) => mark === marks[i] || (k + i === n - 1 && grown(now[i])))) return k;
+  return n;
 }
-
-/** What is remembered of a chat from one read to the next. */
-export type Followed = {
-  entries: RemoteEntry[];
-  /** How many messages the person wrote before `entries`, and how many with them. */
-  before: number;
-  told: number;
-  /** Question and answer -> the turn that first had them. Only grows: a reply's id is never given to another. */
-  turnOf: Map<string, number>;
-};
 
 /**
  * Places a read after the one before it in the same chat (`last`), and writes on it what
@@ -225,16 +240,41 @@ export type Followed = {
  */
 export function follow(conversation: RemoteConversation, read: RemoteRead, last?: Followed): Followed {
   const entries = read.entries ?? [];
-  const out = last ? slidOut(last.entries, entries) : 0;
-  // Nothing lined up: one turn is left out, so that what the read starts with is not taken for the turn the last one ended on.
-  const apart = last?.entries.length && out === last.entries.length ? 1 : 0;
-  read.before = last ? last.before + last.entries.slice(0, out).filter(isPrompt).length + apart : 0;
+  const marks = entries.map((entry) => markOf(entry));
+  const top = last ? last.before + askedIn(last.marks) : 0;
+  let apart = 0;
+  read.before = 0;
+  if (last) {
+    const out = slidOut(last, entries, marks);
+    if (out < last.marks.length || !out) read.before = last.before + askedIn(last.marks.slice(0, out));
+    else {
+      // Nothing lined up. A cleared chat's read starts at the divider, and all of it is new; so it is when
+      // more was said than one read holds. But when half of the shorter read is known from the other, they
+      // overlap and an earlier entry reads differently: the reply that reads like the last finished one
+      // is that one, and is not read out a second time.
+      const cleared = entries[0]?.kind === "message" && entries[0].role === "system";
+      const overlap = marks.filter((mark) => last.marks.includes(mark)).length * 2 >= Math.min(marks.length, last.marks.length);
+      const known = cleared || !overlap ? undefined : turnsOf(conversation, read).findLast((t) => t.hash === last.anchor?.hash);
+      // Without one, a turn is left out, so that what the read starts with is not taken for the turn the last one ended on.
+      apart = known ? 0 : 1;
+      read.before = known ? last.anchor!.turn - known.turn : top + 1;
+    }
+  }
   const turnOf = last?.turnOf ?? new Map<string, number>();
   const turns = turnsOf(conversation, read);
   // A turn still being written changes with every read: it is not remembered until it is over.
   for (const t of turns) if (t.finished && !turnOf.has(t.hash)) turnOf.set(t.hash, t.turn);
   read.again = turns.map((t) => (turnOf.get(t.hash) ?? t.turn) !== t.turn);
-  return { entries, before: read.before, told: read.before + entries.filter(isPrompt).length, turnOf };
+  const anchor = turns.findLast((t) => t.finished);
+  return {
+    marks,
+    size: entries.at(-1)?.text?.length ?? 0,
+    before: read.before,
+    // Only a message of the person's that is in the read and was not counted before: not the turn left out.
+    told: last ? last.told + Math.max(0, read.before + askedIn(marks) - top - apart) : askedIn(marks),
+    turnOf,
+    anchor: anchor && { hash: anchor.hash, turn: anchor.turn },
+  };
 }
 
 /** The listing is asked for again after this long. */

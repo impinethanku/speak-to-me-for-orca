@@ -213,6 +213,11 @@ test("after the chat is cleared the same question and answer are new replies, ea
     ids.push(replies.at(-1)!.id);
   }
   assert.equal(new Set(ids).size, 5);
+  // Words of the agent's with no question before them, the same before and after the divider.
+  const greeting = { ...chat, id: "remote:Orca-Server:cleared-3" };
+  const [hello, again] = [read([say("Hello.")]), read([cleared, say("Hello.")])];
+  follow(greeting, again, follow(greeting, hello));
+  assert.notEqual(toReplies(greeting, again)[0].id, toReplies(greeting, hello)[0].id);
 });
 
 test("two long turns that end in the same words, each longer than a read, are two replies", () => {
@@ -227,6 +232,87 @@ test("two long turns that end in the same words, each longer than a read, are tw
   assert.equal(next(all).replies[0].id, two.id);
 });
 
+test("a reply already read keeps its id when the reads overlap but an earlier entry reads differently", () => {
+  // What stands before and after the entry that changes. In the last one the same question and answer come twice.
+  const cases = [
+    ["edited", [ask("a")], []],
+    ["edited-short", [], []],
+    ["edited-twice", [ask("a")], [...turn("b", "y"), ...turn("c", "z")]],
+  ] as const;
+  for (const [name, head, tail] of cases) {
+    const c = { ...chat, id: `remote:Orca-Server:${name}` };
+    const one = read([...head, say("x"), ...tail, ask("b"), say("y")]);
+    const first = follow(c, one);
+    const [known] = toReplies(c, one).slice(-1);
+    // Nothing lines up entry for entry, but the reply to "b" is plainly the one read before.
+    const two = read([...head, say("x (edited)"), ...tail, ask("b"), say("y")]);
+    const second = follow(c, two, first);
+    assert.equal(toReplies(c, two).at(-1)!.id, known.id, name);
+    assert.equal(second.told, first.told, name); // and the person wrote nothing
+    // What comes after it is new, and counted once.
+    const three = read([...two.entries, ask("b"), say("y")]);
+    const third = follow(c, three, second);
+    assert.deepEqual(toReplies(c, three).slice(-2).map((r) => r.id === known.id), [true, false], name);
+    assert.equal(third.told, second.told + 1, name);
+  }
+});
+
+test("a read that lines up with nothing counts only the person's messages that are in it", () => {
+  const c = { ...chat, id: "remote:Orca-Server:apart" };
+  // One turn; between two reads more goes by than a read holds, and the person writes nothing.
+  const first = follow(c, read([ask("go"), tool("completed", "Read"), tool("completed", "Grep")], "working"));
+  const done = read([tool("completed", "Edit"), tool("completed", "Bash"), say("done")]);
+  const second = follow(c, done, first);
+  assert.equal(second.told, first.told);
+  assert.deepEqual(toReplies(c, done).map((r) => [r.answer, r.ready]), [["done", true]]);
+  // The same again, and this time a message of theirs is in the read.
+  const third = follow(c, read([tool("completed", "Write"), ask("and now?"), tool("running", "Test")], "working"), second);
+  assert.equal(third.told, second.told + 1);
+});
+
+test("a read shorter or longer than the last one lines up with it", () => {
+  const c = { ...chat, id: "remote:Orca-Server:sizes" };
+  const ids = new Map<string, string>();
+  let last: Followed | undefined;
+  const next = (entries: RemoteRead["entries"]) => {
+    const now = read(entries);
+    const told = last?.told;
+    last = follow(c, now, last);
+    for (const r of toReplies(c, now)) {
+      assert.equal(r.id, ids.get(r.answer) ?? r.id, `${r.answer} was renamed`);
+      ids.set(r.answer, r.id);
+    }
+    assert.equal(new Set(ids.values()).size, ids.size);
+    return told === undefined ? 0 : last.told - told;
+  };
+  let all = talk(60);
+  next(all.slice(-100));
+  // A hundred entries, then forty: the read is cut by bytes too. One new turn is in it.
+  all = [...all, ...talk(1, 60)];
+  assert.equal(next(all.slice(-40)), 1);
+  assert.equal(next(all.slice(-40)), 0);
+  // Then a hundred again, reaching further back than the forty did: nothing in it is new.
+  assert.equal(next(all.slice(-100)), 0);
+  all = [...all, ...talk(1, 61)];
+  assert.equal(next(all.slice(-40)), 1);
+  assert.equal(ids.size, 52); // the fifty turns of the first read and the two since
+});
+
+test("what is remembered of a chat between reads holds none of its text", () => {
+  const c = { ...chat, id: "remote:Orca-Server:no-text" };
+  const words = "The quick brown fox jumps over the lazy dog. ".repeat(40);
+  const one = read([ask(`Tell me: ${words}`), tool(), say(`Here: ${words}`), ask("And?"), say("Writing: The quick")], "working");
+  const kept = follow(c, one);
+  const all = JSON.stringify({ ...kept, turnOf: [...kept.turnOf] });
+  assert.ok(!/quick|Tell|Here|And|Writing/.test(all), all);
+  assert.ok(all.length < 300, String(all.length));
+  // It still knows the message being written by its start, also when Orca shortens it to its start and "…".
+  const two = read([...one.entries.slice(0, -1), { ...say(`Writing: ${words.slice(0, 900)}…`), shortened: true }], "working");
+  const then = follow(c, two, kept);
+  assert.deepEqual([then.before, then.told], [kept.before, kept.told]);
+  assert.equal(toReplies(c, two)[0].id, toReplies(c, one)[0].id);
+});
+
 test("a message still being written and a tool still running do not make a new turn of it", () => {
   const next = growing("writing");
   let all = [...turn("Old?", "Old."), ask("Look at it."), say("Let me"), tool("running")];
@@ -238,6 +324,11 @@ test("a message still being written and a tool still running do not make a new t
   assert.equal(done.wrote, false);
   assert.equal(done.replies.at(-1)!.answer, "It is fine.");
   assert.equal(done.replies.at(-1)!.id.split(":").length, 4); // the first with these words: no number
+  // The chat's first turn, with no finished one before it to go by.
+  const first = growing("writing-first");
+  first([ask("Hi."), say("Let")], "working");
+  assert.equal(first([ask("Hi."), say("Let me look.")], "working").wrote, false);
+  assert.equal(first([ask("Hi."), say("Let me look."), tool("running")], "working").wrote, false);
 });
 
 test("the person writing again is noticed in the same words too, also while their earlier message slides out", () => {
@@ -556,6 +647,34 @@ test("the panel's read, made at once when no place is free, names the replies as
   }
 });
 
+test("a read that lines up with nothing does not say the person wrote", async () => {
+  clock(9_400_000);
+  try {
+    const server = servers({ A: [remoteAgent("gap", 1)] });
+    server.reads.gap = read([ask("go"), tool("completed", "Read"), tool("completed", "Grep")], "working");
+    const remotes = remoteChats(() => ["A"], server.exec);
+    const reread = async (rev: number) => {
+      server.listed.A = [remoteAgent("gap", rev)];
+      mock.timers.tick(10_001);
+      remotes.list();
+      await settle();
+      const [c] = remotes.list().conversations;
+      remotes.latest(c);
+      await settle();
+      return c;
+    };
+    assert.equal(remotes.asked(await reread(1)), 0);
+    server.reads.gap = read([tool("completed", "Edit"), tool("completed", "Bash"), say("done")]);
+    const c = await reread(2);
+    assert.equal(latestReplies(c, remotes.latest(c)!)[0].answer, "done");
+    assert.equal(remotes.asked(c), 0);
+    server.reads.gap = read([tool("completed", "Write"), ask("and now?"), tool("running", "Test")], "working");
+    assert.equal(remotes.asked(await reread(3)), Date.now());
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("a server taken out of the settings and added again starts over, with another epoch", async () => {
   clock(9_500_000);
   try {
@@ -580,6 +699,11 @@ test("a server taken out of the settings and added again starts over, with anoth
     const [made, two] = await listing();
     assert.notEqual(two.epoch, one.epoch);
     assert.equal(two.id, one.id);
+    // Its replies are counted anew, so their ids say which adding of the server they are from:
+    // the reader still knows the ids it read before, and none may come back.
+    const idsOf = async (c: RemoteConversation) => toReplies(c, await remotes.read(c)).map((r) => r.id);
+    const [before, after] = [await idsOf(one), await idsOf(two)];
+    assert.equal(new Set([...before, ...after]).size, 4);
     assert.deepEqual([made.fresh, two.fresh], [undefined, undefined]);
     assert.deepEqual((await listing()).map((c) => c.epoch), [two.epoch, two.epoch]);
   } finally {
@@ -817,6 +941,45 @@ test("a server taken out of the settings and added again does not read out what 
       server.reads.back = read([...turn("First?", "Said while it was listed."), ...turn("Meanwhile?", "Said while the server was out."), ...turn("Now?", "Said after.")]);
       await run(20);
       assert.deepEqual(spoken.slice(1), ["From Remote bot. Said after."]);
+    },
+    () => wanted,
+  );
+});
+
+test("the same question and answer as before a server was taken out is read when it comes again after it is added back", () => {
+  let wanted = ["A"];
+  const tests = turn("run tests", "281 pass.");
+  const cleared = { kind: "message", role: "system", text: "Context cleared" };
+  const server = servers({ A: [remoteAgent("era")] });
+  server.reads.era = read(turn("Old?", "Old."));
+  const tell = (rev: number, entries: RemoteRead["entries"]) => {
+    server.listed.A = [remoteAgent("era", rev)];
+    server.reads.era = read(entries);
+  };
+  return reader(
+    server,
+    130_000_000,
+    async ({ run, spoken }) => {
+      await run(15);
+      tell(2, [...turn("Old?", "Old."), ...tests]);
+      await run(20);
+      assert.deepEqual(spoken, ["From Remote bot. 281 pass."]);
+      background.stopReading();
+      // The server is out while the chat is cleared, and is added again: nothing to read yet.
+      wanted = [];
+      await run(10);
+      tell(3, [cleared]);
+      wanted = ["A"];
+      await run(30);
+      assert.equal(spoken.length, 1);
+      tell(4, [cleared, ...tests]);
+      await run(20);
+      assert.deepEqual(spoken.slice(1), ["From Remote bot. 281 pass."]);
+      background.stopReading();
+      // And not a second time when the chat changes without a word.
+      tell(5, [cleared, ...tests]);
+      await run(20);
+      assert.equal(spoken.length, 2);
     },
     () => wanted,
   );
