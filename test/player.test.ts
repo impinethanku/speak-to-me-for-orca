@@ -187,7 +187,7 @@ test("a player that fails partway through a GPT-SoVITS reading says so in the pa
   try {
     let made = 0;
     const { problems, settle } = await readWithGpt(long, async () => {
-      if (made++) throw new PlayerError("errors.noSound");
+      if (made++) throw new PlayerError("errors.noSound", true);
       return "OggS";
     }, "ko");
     await settle(() => !background.readingNow());
