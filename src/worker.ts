@@ -66,16 +66,26 @@ const gptSerial = <T>(job: () => Promise<T>): Promise<T> => {
   return next;
 };
 
-/** What the person is told when GPT-SoVITS could not read, by the error's code. A value the panel does not offer goes with its reason, as a server's own error does. */
-const GPT_ERRORS: Record<GptSovitsError["code"], MessageKey> = {
+/** What the person is told when GPT-SoVITS could not read, by the error's code. A `value` is told by its field instead (`gptError`). */
+const GPT_ERRORS: Record<Exclude<GptSovitsError["code"], "value">, MessageKey> = {
   config: "errors.gptNotConfigured",
   url: "errors.gptUrl",
-  value: "errors.gptResponse",
+  address: "errors.gptUrlInvalid",
   connection: "errors.gptConnection",
   response: "errors.gptResponse",
   audio: "errors.gptAudio",
   timeout: "errors.gptTimeout",
 };
+
+/**
+ * A GPT-SoVITS error in `locale`. A language or format refused here never reached the server, so it is not told as an
+ * error of the server's: it is said to be one that cannot be used, by the name its field has in the panel.
+ */
+function gptError(locale: Locale, { code, message, refused }: GptSovitsError): string {
+  if (code !== "value") return translate(locale, GPT_ERRORS[code], { error: message });
+  const field = refused ? translate(locale, refused.field) : message;
+  return translate(locale, "voice.voiceUnavailable", { voice: refused?.value ? `${field}: ${refused.value}` : field });
+}
 
 function invalid(message: string): Error {
   return Object.assign(new Error(message), { code: "invalid_params" });
@@ -97,7 +107,7 @@ export async function speak(input: unknown, signal?: AbortSignal) {
         const audio = (await gptSovitsSynthesize(text, config, prosody, signal)).toString("base64");
         return { audio, boundaries: [], format: config.mediaType };
       } catch (error) {
-        if (error instanceof GptSovitsError) throw new Error(translate(bg.currentLocale(), GPT_ERRORS[error.code], { error: error.message }));
+        if (error instanceof GptSovitsError) throw new Error(gptError(bg.currentLocale(), error));
         throw error;
       }
     });
@@ -470,14 +480,21 @@ const activate: Activate = (orca) => {
 export const tipMarks = (locale: Locale) =>
   locale === "zh-CN" || locale === "ja" ? { left: "（", right: "）", end: "。", gap: "" } : { left: " (", right: ")", end: ".", gap: " " };
 
+/** The marks that end a value's own sentence or lead on to more. The tooltip's sentence goes on or ends there instead. */
+const GIVES_WAY = /[\s.．。｡:：;；,，、､]+$/;
+/** A mark that stays and ends the tooltip's sentence too: "?", "!" or "…", or any of these and a full stop inside closing quotes. */
+const ENDS = /[\p{Sentence_Terminal}…‥⋯][\s"'`“”„‘’«»‹›」』｣＂＇]*$/u;
+
 /**
- * A tooltip whose sentence ends right after `value`. An error or a title can end in a mark of its own, and one is
- * enough: its full stop gives way to the sentence's, and after "?" or "!" the sentence adds none.
+ * A tooltip with `value` in it, whose sentence may end right after. An error or a title can end in a mark of its own,
+ * and one is enough: a full stop, colon or comma gives way to the sentence's stop, and after any mark that stays
+ * the sentence adds none.
  */
 export function closed(locale: Locale, key: MessageKey, name: string, value: string): string {
-  const said = value.replace(/[\s.．。]+$/, "") || value;
-  const text = translate(locale, key, { [name]: said });
-  return /[?!？！]$/.test(said) ? text.replace(`${said}${tipMarks(locale).end}`, () => said) : text;
+  const said = value.replace(GIVES_WAY, "") || value;
+  const sentence = translate(locale, key);
+  const slot = `{${name}}`;
+  return (ENDS.test(said) ? sentence.replace(slot + tipMarks(locale).end, slot) : sentence).replace(slot, () => said);
 }
 
 export default activate;

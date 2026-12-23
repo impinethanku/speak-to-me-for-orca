@@ -216,6 +216,7 @@ export const ko: Record<MessageKey, string> = {
   "errors.timeout": "응답이 너무 오래 걸렸습니다.",
   "errors.gptNotConfigured": "먼저 GPT-SoVITS 서버 주소, 참조 음성 경로, 참조 음성의 글을 넣으세요.",
   "errors.gptUrl": "http:// 또는 https://로 시작하는 GPT-SoVITS 서버 주소를 넣으세요.",
+  "errors.gptUrlInvalid": "GPT-SoVITS 서버 주소가 잘못됐습니다. 호스트 이름과 포트를 확인하세요.",
   "errors.gptConnection": "GPT-SoVITS 서버에 연결하지 못했습니다: {error}",
   "errors.gptResponse": "GPT-SoVITS가 오류를 돌려줬습니다: {error}",
   "errors.gptAudio": "GPT-SoVITS가 보낸 소리를 읽을 수 없는 형식입니다.",

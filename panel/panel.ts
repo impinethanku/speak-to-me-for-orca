@@ -129,7 +129,7 @@ const ui = {
 
 const stored = load<Partial<Settings>>("settings", {});
 const MAX_FAVOURITES = 10;
-let settings: Settings = { ...defaults, ...stored, rules: { ...defaultRules, ...(stored.rules ?? {}) } };
+let settings: Settings = { ...defaults, ...stored, rules: { ...defaultRules, ...(stored.rules ?? {}) }, gptsovits: { ...GPTSOVITS_DEFAULTS, ...stored.gptsovits } };
 // Speed, pitch and volume used to be kept per voice. They now stay as set whichever voice is picked:
 // when the voice in use had none, carry over what was set for another.
 const perVoice = (stored as { tuning?: Record<string, typeof NEUTRAL> }).tuning;

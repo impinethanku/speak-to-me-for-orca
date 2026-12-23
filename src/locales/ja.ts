@@ -216,6 +216,7 @@ export const ja: Record<MessageKey, string> = {
   "errors.timeout": "応答に時間がかかりすぎました。",
   "errors.gptNotConfigured": "先に GPT-SoVITS サーバーの URL、参照音声のパス、参照音声のテキストを入力してください。",
   "errors.gptUrl": "http:// または https:// で始まる GPT-SoVITS サーバーの URL を入力してください。",
+  "errors.gptUrlInvalid": "GPT-SoVITS サーバーの URL が正しくありません。ホスト名とポートを確認してください。",
   "errors.gptConnection": "GPT-SoVITS サーバーに接続できませんでした：{error}",
   "errors.gptResponse": "GPT-SoVITS がエラーを返しました：{error}",
   "errors.gptAudio": "GPT-SoVITS から届いた音声をデコードできませんでした。",

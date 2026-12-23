@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { GPTSOVITS_DEFAULTS, GPTSOVITS_VOICE, GptSovitsError, gptSovitsListed, gptSovitsProblem, gptSovitsSampleLocale, gptSovitsSynthesize, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
 
@@ -67,6 +68,20 @@ test("the voice is listed only with settings a request accepts", () => {
   // Fresh settings are not listed until the reference voice is filled in; then they are.
   assert.deepEqual(gptSovitsListed(GPTSOVITS_DEFAULTS), []);
   assert.equal(gptSovitsListed({ ...GPTSOVITS_DEFAULTS, refAudioPath: "ref.wav", promptText: "Ref." }).length, 1);
+});
+
+test("saved settings with a field missing or not a text are not listed, and do not fail", () => {
+  for (const field of ["url", "refAudioPath", "promptText"] as const)
+    for (const value of [undefined, null, 5]) {
+      const saved = { ...config, [field]: value } as never;
+      assert.deepEqual(gptSovitsListed(saved), [], `${field} ${value}`);
+    }
+  assert.deepEqual(gptSovitsListed({} as never), []);
+});
+
+test("the panel fills in what its saved GPT-SoVITS settings lack, so no box says \"undefined\"", () => {
+  const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8");
+  assert.match(panel, /let settings: Settings = \{[^\n]*gptsovits: \{ \.\.\.GPTSOVITS_DEFAULTS, \.\.\.stored\.gptsovits \}/);
 });
 
 test("settings that cannot be sent are told apart from an error the server gave", async () => {

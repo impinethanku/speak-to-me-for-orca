@@ -107,9 +107,68 @@ test("a tooltip that ends its sentence after an error or a title has one mark th
     assert.equal(closed(locale, "status.next", "list", "Fix it; Done."), translate(locale, "status.next", { list: "Fix it; Done" }), locale);
     assert.equal(closed(locale, "status.reading", "name", "Fix it."), translate(locale, "status.reading", { name: "Fix it" }), locale);
     // The panel's own errors, as the status bar gets them.
-    for (const key of ["errors.gptNotConfigured", "errors.gptUrl", "errors.gptTimeout", "errors.gptAudio"] as const)
+    for (const key of ["errors.gptNotConfigured", "errors.gptUrl", "errors.gptUrlInvalid", "errors.gptTimeout", "errors.gptAudio"] as const)
       assert.doesNotMatch(closed(locale, "status.problem", "problem", translate(locale, key)), /[.。]\s*[.。]/, `${locale} ${key}`);
   }
+});
+
+test("a mark a value ends on is not followed by a second one, in every language", () => {
+  /** What the value says at the end of a sentence, and whether the sentence still adds its own stop there. */
+  const cases: [value: string, said: string, stop: boolean][] = [
+    // A shortened title, as most long ones are.
+    ["Fix the lo…", "Fix the lo…", false],
+    ["Fix it….", "Fix it…", false],
+    ["Fix it‥", "Fix it‥", false],
+    ["修复登录……", "修复登录……", false],
+    // A mark inside closing quotes, of every language's kind.
+    ['Say "Done."', 'Say "Done."', false],
+    ["Say 'Done.'", "Say 'Done.'", false],
+    ["Say “Done.”", "Say “Done.”", false],
+    ["Say “Done.”.", "Say “Done.”", false],
+    ["Say “Done?”", "Say “Done?”", false],
+    ["Say “Fix the lo…”", "Say “Fix the lo…”", false],
+    ["„Fertig.“", "„Fertig.“", false],
+    ["»Fertig.«", "»Fertig.«", false],
+    ["« Fini. »", "« Fini. »", false],
+    ["「完了。」", "「完了。」", false],
+    ["『完了！』", "『完了！』", false],
+    ["Say “Done”", "Say “Done”", true],
+    ["Say “Done”.", "Say “Done”", true],
+    // A mark that leads on to something: the sentence ends there instead.
+    ["Fix it:", "Fix it", true],
+    ["Fix it：", "Fix it", true],
+    ["Fix it;", "Fix it", true],
+    ["Fix it；", "Fix it", true],
+    ["Fix it,", "Fix it", true],
+    ["Fix it，", "Fix it", true],
+    ["Fix it、", "Fix it", true],
+    // The half-width Japanese marks.
+    ["Fix it｡", "Fix it", true],
+    ["Fix it､", "Fix it", true],
+    ["「完了｡｣", "「完了｡｣", false],
+    ["Fix it?!", "Fix it?!", false],
+    ["Fix it?.", "Fix it?", false],
+    // Brackets are a part of the sentence, which still ends after them.
+    ["Fix it (etc.)", "Fix it (etc.)", true],
+    ["Fix it", "Fix it", true],
+    // Nothing but marks: they are all there is to show.
+    ["...", "...", false],
+    ["。", "。", false],
+    [":", ":", true],
+  ];
+  for (const locale of LOCALES) {
+    const { end } = tipMarks(locale);
+    for (const [key, name] of [["status.next", "list"], ["status.problem", "problem"], ["status.reading", "name"]] as const) {
+      const sentence = translate(locale, key);
+      for (const [value, said, stop] of cases) {
+        // In Korean, Japanese and German the name stands inside the sentence, whose own stop comes later and stays.
+        const wanted = (stop ? sentence : sentence.replace(`{${name}}${end}`, `{${name}}`)).replace(`{${name}}`, () => said);
+        assert.equal(closed(locale, key, name, value), wanted, `${locale} ${key} ${value}`);
+      }
+    }
+  }
+  assert.equal(closed("en", "status.reading", "name", "Fix the lo…"), "Reading Fix the lo… Click to open the chat.");
+  assert.equal(closed("en", "status.next", "list", "$& {list}."), "Next: $& {list}.", "a value is written as it is");
 });
 
 const gpt = { url: "http://127.0.0.1:9880", refAudioPath: "ref.wav", promptText: "Ref.", promptLang: "zh", textLang: "zh", mediaType: "ogg" };
@@ -118,15 +177,25 @@ const GPT_CASES = [
   ["an address without http", { url: "localhost:9880" }, "errors.gptUrl"],
   ["an address of another kind", { url: "ftp://localhost:9880" }, "errors.gptUrl"],
   ["an address that cannot be read", { url: "127.0.0.1:9880" }, "errors.gptUrl"],
+  ["an address with nothing after http://", { url: "http://" }, "errors.gptUrlInvalid"],
+  ["an address with a space in it", { url: "http://my server:9880" }, "errors.gptUrlInvalid"],
+  ["an address with a port that does not exist", { url: "http://127.0.0.1:99999" }, "errors.gptUrlInvalid"],
+  ["an address with an unclosed bracket", { url: "http://[::1" }, "errors.gptUrlInvalid"],
+  ["an https address that cannot be read", { url: " HTTPS://:9880 " }, "errors.gptUrlInvalid"],
+  ["an address with half of http://", { url: "http:" }, "errors.gptUrl"],
+  ["no address at all", { url: undefined }, "errors.gptNotConfigured"],
+  ["no reference audio path at all", { refAudioPath: undefined }, "errors.gptNotConfigured"],
+  ["no reference text at all", { promptText: undefined }, "errors.gptNotConfigured"],
   ["an empty reference audio path", { refAudioPath: "" }, "errors.gptNotConfigured"],
   ["an empty reference text", { promptText: " " }, "errors.gptNotConfigured"],
-  ["an unsupported text language", { textLang: "xx" }, "errors.gptResponse", "unsupported text language: xx"],
-  ["an unsupported prompt language", { promptLang: "xx" }, "errors.gptResponse", "unsupported prompt language: xx"],
-  ["an unsupported format", { mediaType: "flac" }, "errors.gptResponse", "unsupported media type: flac"],
+  ["an unsupported text language", { textLang: "xx" }, "voice.gptTextLang", ": xx"],
+  ["an unsupported prompt language", { promptLang: "xx" }, "voice.gptPromptLang", ": xx"],
+  ["an unsupported format", { mediaType: "flac" }, "voice.gptMedia", ": flac"],
+  ["no text language at all", { textLang: undefined }, "voice.gptTextLang", ""],
   ["settings that can be sent", {}, undefined],
 ] as const;
 
-for (const [name, change, key, reason = ""] of GPT_CASES) test(`GPT-SoVITS with ${name}: what the panel and the background reading say, in every language`, async (t) => {
+for (const [name, change, key, refused] of GPT_CASES) test(`GPT-SoVITS with ${name}: what the panel and the background reading say, in every language`, async (t) => {
   const real = globalThis.fetch;
   let sent = 0;
   globalThis.fetch = (async () => (sent++, new Response(new Uint8Array([0x4f, 0x67, 0x67, 0x53]), { status: 200 }))) as typeof fetch;
@@ -148,7 +217,9 @@ for (const [name, change, key, reason = ""] of GPT_CASES) test(`GPT-SoVITS with 
   t.after(() => background.stop());
   for (const locale of LOCALES) {
     background.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", rules: {}, ...voice, locale, gptsovits } as never);
-    const said = key && translate(locale, key, { error: reason });
+    // A value refused here is said to be one that cannot be used, by the field's name in the panel, not to be an error of the server's.
+    const said = key && (refused === undefined ? translate(locale, key) : translate(locale, "voice.voiceUnavailable", { voice: translate(locale, key) + refused }));
+    if (refused !== undefined) assert.ok(!said!.includes(translate(locale, "errors.gptResponse", { error: "" }).trim()), locale);
     // Played in the panel.
     const heard = speak({ text: "Hello", ...voice, gptsovits });
     if (said) await assert.rejects(heard, { message: said }, locale);

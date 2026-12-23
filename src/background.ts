@@ -601,10 +601,11 @@ async function tick() {
       chatsAt = Date.now();
       // A server taken out of the settings starts over when it is added again. One that only fails to list keeps its place.
       const listed = new Set(chats.map((c) => c.id));
-      for (const id of seen.keys()) {
-        const server = listed.has(id) ? undefined : remoteParts(id)?.environment;
-        if (server !== undefined && !prefs.remoteEnvironments?.includes(server)) seen.delete(id);
-      }
+      for (const kept of [seen, pending, unreadable, retryAt])
+        for (const id of kept.keys()) {
+          const server = listed.has(id) ? undefined : remoteParts(id)?.environment;
+          if (server !== undefined && !prefs.remoteEnvironments?.includes(server)) kept.delete(id);
+        }
     }
     const revs = await deps.revisions();
     // The person wrote again in the chat being read: the reply is old news, stop reading it.

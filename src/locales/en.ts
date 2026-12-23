@@ -215,6 +215,7 @@ export const en = {
   "errors.timeout": "That took too long to answer.",
   "errors.gptNotConfigured": "Fill in the GPT-SoVITS server URL, reference audio path and prompt text first.",
   "errors.gptUrl": "Enter a GPT-SoVITS server URL that starts with http:// or https://.",
+  "errors.gptUrlInvalid": "The GPT-SoVITS server URL is not valid. Check its host name and port.",
   "errors.gptConnection": "Could not reach the GPT-SoVITS server: {error}",
   "errors.gptResponse": "GPT-SoVITS returned an error: {error}",
   "errors.gptAudio": "GPT-SoVITS returned audio that could not be decoded.",

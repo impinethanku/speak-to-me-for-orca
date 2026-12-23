@@ -216,6 +216,7 @@ export const de: Record<MessageKey, string> = {
   "errors.timeout": "Die Antwort hat zu lange gedauert.",
   "errors.gptNotConfigured": "Gib zuerst die URL des GPT-SoVITS-Servers, den Pfad zur Referenzaufnahme und ihren Text an.",
   "errors.gptUrl": "Gib eine URL des GPT-SoVITS-Servers an, die mit http:// oder https:// beginnt.",
+  "errors.gptUrlInvalid": "Die URL des GPT-SoVITS-Servers ist ungültig. Prüfe den Hostnamen und den Port.",
   "errors.gptConnection": "Der GPT-SoVITS-Server ist nicht erreichbar: {error}",
   "errors.gptResponse": "GPT-SoVITS hat einen Fehler gemeldet: {error}",
   "errors.gptAudio": "Die Audiodaten von GPT-SoVITS konnten nicht dekodiert werden.",
