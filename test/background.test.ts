@@ -823,7 +823,7 @@ test("the language setting reaches the global voice but not a bot's own voice", 
   };
   const ids = ["LG", "OG"];
   const revisions = new Map(ids.map((id) => [id, "1"]));
-  const replies: Record<string, Reply[]> = { N: [], O: [] };
+  const replies: Record<string, Reply[]> = { LG: [], OG: [] };
   const prosodies: { voice: string; lang?: string }[] = [];
   const logs: string[] = [];
   background.start({

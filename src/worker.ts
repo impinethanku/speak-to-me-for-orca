@@ -160,52 +160,17 @@ let listing: Promise<{ conversations: Conversation[]; problems: string[] }> | un
 /** Listing walks the transcript folders; the panel's pulse asks often, so answers are reused briefly. */
 const LIST_TTL_MS = 8_000;
 
-/** Remote chats come from the Orca CLI; the panel and the reader share one short-lived listing. */
-const REMOTE_TTL_MS = 10_000;
-let remoteAt = 0;
-let remoteValue: { conversations: remote.RemoteConversation[]; problems: string[] } = { conversations: [], problems: [] };
-let remoteRefreshing: Promise<void> | undefined;
-function remoteList(): Promise<{ conversations: remote.RemoteConversation[]; problems: string[] }> {
-  // A slow or offline server must not hold up local replies: the cached list is returned at once and
-  // the CLI refresh runs beside the reading.
-  if (!remoteRefreshing && Date.now() - remoteAt > REMOTE_TTL_MS) {
-    const environments = bg.currentPrefs()?.remoteEnvironments ?? [];
-    const refresh = (async () => {
-      const results = await Promise.allSettled(
-        environments.map(async (environment) => remote.conversations(environment, await remote.listRemote(environment))),
-      );
-      const conversations = results.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
-      const problems = results.flatMap((result, index) =>
-        result.status === "rejected"
-          ? [translate(bg.currentLocale(), "errors.remoteUnreadable", { environment: environments[index], message: (result.reason as Error).message })]
-          : [],
-      );
-      remoteValue = { conversations, problems };
-      remoteAt = Date.now();
-    })();
-    remoteRefreshing = refresh;
-    refresh.finally(() => {
-      if (remoteRefreshing === refresh) remoteRefreshing = undefined;
-    });
-  }
-  return Promise.resolve(remoteValue);
+/**
+ * Chats on the paired Orca servers in the settings. A slow or offline server must not hold up local
+ * replies: the listing and the reads answer with what is known, and the CLI runs beside the reading.
+ */
+const remotes = remote.remoteChats(() => bg.currentPrefs()?.remoteEnvironments ?? []);
+function remoteList(): { conversations: remote.RemoteConversation[]; problems: string[] } {
+  const { conversations, problems } = remotes.list();
+  return { conversations, problems: problems.map((problem) => translate(bg.currentLocale(), "errors.remoteUnreadable", problem)) };
 }
 
-async function remoteConversation(id: string): Promise<remote.RemoteConversation | undefined> {
-  return (await remoteList()).conversations.find((c) => c.id === id);
-}
-
-/** A pending remote chat is looked at every tick; the CLI read is reused for a few seconds. */
-const REMOTE_READ_TTL_MS = 3_000;
-const remoteReads = new Map<string, { at: number; value: Promise<remote.RemoteRead> }>();
-function remoteRead(conversation: remote.RemoteConversation): Promise<remote.RemoteRead> {
-  const hit = remoteReads.get(conversation.id);
-  if (hit && Date.now() - hit.at < REMOTE_READ_TTL_MS) return hit.value;
-  const value = remote.readRemote(conversation.environment, conversation.sessionId);
-  remoteReads.set(conversation.id, { at: Date.now(), value });
-  value.catch(() => remoteReads.delete(conversation.id));
-  return value;
-}
+const remoteConversation = (id: string) => remotes.list().conversations.find((c) => c.id === id);
 
 const publicShape = ({ id, source, agent, title, place, path, updatedAt, askedAt }: Known): Conversation => ({
   id,
@@ -238,7 +203,7 @@ async function list(force = false) {
     } catch (error) {
       problems.push(translate(bg.currentLocale(), "errors.transcriptsUnreadable", { message: (error as Error).message }));
     }
-    const remoteChats = await remoteList();
+    const remoteChats = remoteList();
     problems.push(...remoteChats.problems);
     known.clear();
     for (const c of [...chats, ...terminals, ...remoteChats.conversations]) known.set(c.id, c);
@@ -260,9 +225,9 @@ export async function replies(input: unknown): Promise<Reply[]> {
   const { conversationId, limit = 30 } = (input ?? {}) as { conversationId?: string; limit?: number };
   if (typeof conversationId !== "string") throw invalid("conversationId is required");
   if (conversationId.startsWith("remote:")) {
-    const conversation = await remoteConversation(conversationId);
+    const conversation = remoteConversation(conversationId);
     if (!conversation) throw Object.assign(new Error(translate(bg.currentLocale(), "errors.conversationGone")), { code: "action_failed" });
-    return remote.toReplies(conversation, await remoteRead(conversation)).slice(-limit);
+    return remote.toReplies(conversation, await remotes.read(conversation)).slice(-limit);
   }
   const c = await find(conversationId);
   const list = c.source === "chat"
@@ -315,6 +280,13 @@ export async function pulse(input: unknown) {
   const c = await find(id).catch(() => undefined);
   if (!c) return { conversationId: null, fingerprint: "", how };
   return { conversationId: c.id, fingerprint: await fingerprint(c), how, bot: botFolder((c as { home?: string }).home) ?? null };
+}
+
+/** Every chat's revision. A computer with no Orca chats of its own has no chat database to ask, and still reads remote ones. */
+export async function revisions(): Promise<Map<string, string>> {
+  const revs = chat.available() ? await chat.revisions() : new Map<string, string>();
+  for (const c of remotes.list().conversations) revs.set(c.id, String(c.updatedAt));
+  return revs;
 }
 
 /**
@@ -378,21 +350,20 @@ const activate: Activate = (orca) => {
     return { ...(await pulse(input)), muted: bg.isMuted(), waiting: bg.waitingUp() };
   });
   bg.start({
-    chats: async () => [...(chat.available() ? await chat.conversations() : []), ...(await remoteList()).conversations],
-    revisions: async () => {
-      const revs = await chat.revisions();
-      for (const c of (await remoteList()).conversations) revs.set(c.id, String(c.updatedAt));
-      return revs;
-    },
+    chats: async () => [...(chat.available() ? await chat.conversations() : []), ...remotes.list().conversations],
+    revisions,
     chatReplies: async (sessionId, epoch) => {
-      if (sessionId.startsWith("remote:")) {
-        const conversation = await remoteConversation(sessionId);
-        if (!conversation) return [];
-        return remote.latestReplies(conversation, await remoteRead(conversation));
-      }
-      return chat.replies(sessionId, epoch);
+      if (!sessionId.startsWith("remote:")) return chat.replies(sessionId, epoch);
+      const conversation = remoteConversation(sessionId);
+      if (!conversation) return [];
+      const read = remotes.latest(conversation);
+      return read && remote.latestReplies(conversation, read);
     },
-    lastAsked: (sessionId) => (sessionId.startsWith("remote:") ? Promise.resolve(0) : chat.lastAsked(sessionId)),
+    lastAsked: async (sessionId) => {
+      if (!sessionId.startsWith("remote:")) return chat.lastAsked(sessionId);
+      const conversation = remoteConversation(sessionId);
+      return conversation ? remotes.asked(conversation) : 0;
+    },
     pulse: (wanted) => pulse({ conversationId: wanted }),
     replies: (conversationId) => replies({ conversationId }),
     speak,
@@ -429,8 +400,6 @@ const activate: Activate = (orca) => {
     lastPrefs = prefs;
     anywhereOn = prefs ? (prefs.anywhere ?? true) : false;
     anywhere();
-    remoteAt = 0; // the remote environment list may have changed
-    remoteRefreshing = undefined;
   });
   // Keys changed in Orca's own keybindings file (and reloaded there) are followed outside Orca too.
   if (process.platform === "win32") watchFile(KEYS_FILE, { interval: 2000 }, () => (anywhere(), bg.refreshState()));

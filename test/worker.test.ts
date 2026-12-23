@@ -9,7 +9,7 @@ import { test } from "node:test";
 process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
 delete process.env.SPEAK_TO_ME_TTS_CMD;
 delete process.env.TTS_CMD;
-const { speak } = await import("../src/worker.ts");
+const { revisions, speak } = await import("../src/worker.ts");
 
 /** A TTS server that answers "slow" after `delay` ms and everything else at once. */
 async function tts(t: { after: (fn: () => void) => void }, delay: number) {
@@ -69,4 +69,15 @@ test("the background reader's speech ends with its signal", async (t) => {
   stopped.abort();
   await assert.rejects(synth("hello", input("hello", "api:alloy", url), stopped.signal), /cancelled/);
   assert.equal(asked, 0, "nothing was sent for a reading already stopped");
+});
+
+test("a computer with no Orca chats of its own still gets the chats' revisions", async () => {
+  const before = process.env.ORCA_USER_DATA_PATH;
+  process.env.ORCA_USER_DATA_PATH = mkdtempSync(join(tmpdir(), "speak-to-me-nochats-")); // no chat database in it
+  try {
+    assert.deepEqual(await revisions(), new Map());
+  } finally {
+    if (before === undefined) delete process.env.ORCA_USER_DATA_PATH;
+    else process.env.ORCA_USER_DATA_PATH = before;
+  }
 });
