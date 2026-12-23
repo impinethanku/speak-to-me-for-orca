@@ -6,7 +6,6 @@
 import { voiceName } from "./text.ts";
 import type { MessageKey } from "./i18n.ts";
 import { isGptSovitsVoice } from "./gptsovits.ts";
-)
 
 export const OFFLINE_ENGINES = ["win", "say", "pocket", "sherpa", "espeak", "flite", "custom"] as const;
 export type OfflineEngine = (typeof OFFLINE_ENGINES)[number];

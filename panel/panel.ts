@@ -1303,8 +1303,10 @@ function renderFavourites() {
     label.textContent = name;
     const sub = document.createElement("span");
     sub.className = "fav-sub";
+
     sub.textContent = isGptSovitsVoice(short) ? t("voice.gptSovits") : v ? `${localeName(v.Locale)} · ${genderName(locale, v.Gender)}` : t("voice.notInList");
     // aria-pressed already says so to a screen reader.
+
     const inUse = document.createElement("span");
     inUse.className = "in-use";
     inUse.setAttribute("aria-hidden", "true");
@@ -1486,7 +1488,9 @@ function syncVoices() {
   paintedLang = langSetting();
   // Filtering narrows what is offered; a saved voice that is still listed always stays and is never replaced.
   const voices = offeredVoices(withServerVoice(voiceList), paintedLang, settings.voice);
+
   const groups = Map.groupBy(voices, (v) => (isApiVoice(v.ShortName) ? SERVER : isOffline(v) ? OFFLINE : isGptSovitsVoice(v.ShortName) ? GPTSOVITS : `${t("voice.online")} · ${localeName(v.Locale)}`));
+
 
   ui.voice.replaceChildren(
     ...[...groups]

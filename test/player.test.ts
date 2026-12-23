@@ -140,3 +140,13 @@ test("a GPT-SoVITS voice is read through the worker as OGG", async () => {
     background.stop();
   }
 });
+
+test("filePlayer passes OGG and AAC through to the player", async () => {
+  for (const format of ["ogg", "aac"] as const) {
+    const seen: string[] = [];
+    const player = filePlayer(format, never, (async (_audio: Buffer, _seconds?: number, _signal?: AbortSignal, ext?: string) => { seen.push(ext!); }) as never);
+    player.write(Buffer.from("audio"));
+    await player.end();
+    assert.deepEqual(seen, [format]);
+  }
+});
