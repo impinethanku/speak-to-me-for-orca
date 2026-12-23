@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GptSovitsError, gptSovitsProblem, gptSovitsSynthesize, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
+import { GPTSOVITS_DEFAULTS, GPTSOVITS_VOICE, GptSovitsError, gptSovitsListed, gptSovitsProblem, gptSovitsSynthesize, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
 
 const config: GptSovitsConfig = {
   url: "http://127.0.0.1:9880/",
@@ -52,6 +52,54 @@ test("GPT-SoVITS turns a JSON error into a response error", async () => {
   globalThis.fetch = (async () => new Response(JSON.stringify({ message: "bad voice", Exception: "ref not found" }), { status: 400, headers: { "content-type": "application/json" } })) as typeof fetch;
   try {
     await assert.rejects(gptSovitsSynthesize("Hello", config, prosody), (error: unknown) => error instanceof GptSovitsError && error.code === "response" && /bad voice/.test(error.message));
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("the voice is listed only with settings a request accepts", () => {
+  assert.deepEqual(gptSovitsListed(config).map((v) => v.ShortName), [GPTSOVITS_VOICE]);
+  // Whatever a request refuses is not offered: an empty prompt text, no reference audio, no settings at all.
+  for (const bad of [{ ...config, promptText: " " }, { ...config, refAudioPath: "" }, { ...config, url: "127.0.0.1:9880" }, undefined]) {
+    assert.ok(gptSovitsProblem(bad));
+    assert.deepEqual(gptSovitsListed(bad), []);
+  }
+  // Fresh settings are not listed until the reference voice is filled in; then they are.
+  assert.deepEqual(gptSovitsListed(GPTSOVITS_DEFAULTS), []);
+  assert.equal(gptSovitsListed({ ...GPTSOVITS_DEFAULTS, refAudioPath: "ref.wav", promptText: "Ref." }).length, 1);
+});
+
+test("replies are sent in any language unless the person chose one", async () => {
+  assert.equal(GPTSOVITS_DEFAULTS.textLang, "auto");
+  const real = globalThis.fetch;
+  const sent: string[] = [];
+  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    sent.push((JSON.parse(String(init!.body)) as { text_lang: string }).text_lang);
+    return new Response(new Uint8Array([0x4f, 0x67, 0x67, 0x53]), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const fresh = { ...GPTSOVITS_DEFAULTS, refAudioPath: "ref.wav", promptText: "Ref." };
+    await gptSovitsSynthesize("안녕하세요", fresh, prosody);
+    await gptSovitsSynthesize("你好", { ...fresh, textLang: "zh" }, prosody); // a saved choice is sent as it is
+    assert.deepEqual(sent, ["auto", "zh"]);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("spaces around the server URL do not break the request", async () => {
+  const real = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    urls.push(String(new Request(url, { method: "POST" }).url)); // throws on a URL fetch itself would refuse
+    return new Response(new Uint8Array([0x4f, 0x67, 0x67, 0x53]), { status: 200 });
+  }) as typeof fetch;
+  try {
+    for (const url of ["http://127.0.0.1:9880 ", " http://127.0.0.1:9880/ "]) {
+      assert.equal(gptSovitsProblem({ ...config, url }), undefined);
+      await gptSovitsSynthesize("Hello", { ...config, url }, prosody);
+    }
+    assert.deepEqual(urls, ["http://127.0.0.1:9880/tts", "http://127.0.0.1:9880/tts"]);
   } finally {
     globalThis.fetch = real;
   }

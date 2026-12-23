@@ -28,7 +28,7 @@ import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
 import { offlineSynthesize, offlineVoices } from "./engines.ts";
 import { isApiVoice, isOfflineVoice, OFFLINE_ENGINES } from "./voices.ts";
 import { serverSynthesize, serverVoice } from "./servervoice.ts";
-import { GPTSOVITS_VOICE, GptSovitsError, gptSovitsProblem, gptSovitsSynthesize, isGptSovitsVoice, type GptSovitsConfig } from "./gptsovits.ts";
+import { GptSovitsError, gptSovitsListed, gptSovitsSynthesize, isGptSovitsVoice, type GptSovitsConfig } from "./gptsovits.ts";
 
 // ---------- speech ----------
 
@@ -143,7 +143,7 @@ export async function voices(): Promise<{ voices: Voice[]; failed: string[] }> {
   const installed = offline.status === "fulfilled" ? offline.value.voices : [];
   const failed = [...(edge.status === "rejected" ? ["edge"] : []), ...(offline.status === "fulfilled" ? offline.value.failed : OFFLINE_ENGINES)];
   const server = serverVoice(lastPrefs?.apiTts);
-  const gpt = lastPrefs?.gptsovits && !gptSovitsProblem(lastPrefs.gptsovits) ? [{ ShortName: GPTSOVITS_VOICE, Locale: "zh", Gender: "" }] : [];
+  const gpt = gptSovitsListed(lastPrefs?.gptsovits);
   if (edge.status === "fulfilled") return { voices: [...edge.value, ...installed, ...gpt, ...server], failed };
   if (installed.length || server.length || gpt.length) return { voices: [...installed, ...gpt, ...server], failed };
   throw edge.reason;

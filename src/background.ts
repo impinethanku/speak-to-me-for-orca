@@ -71,6 +71,8 @@ type Deps = {
   log: (message: string) => void;
   /** Speech without the panel's one-at-a-time queue, so pieces can be made side by side. `signal` ends it with the reading. */
   synth: (text: string, prosody: { voice: string; rate: string; pitch: string; volume: string; lang?: string }, signal?: AbortSignal) => Promise<{ audio: Uint8Array; boundaries: { offset: number; duration: number }[]; format?: AudioFormat }>;
+  /** Tests pass a player that makes no sound; the worker leaves it out and gets this machine's. */
+  player?: typeof createPlayer;
 };
 
 const TICK_MS = 1_000;
@@ -799,7 +801,7 @@ async function readGptSovits(parts: string[], prosody: { voice: string; rate: st
       const clip = await deps!.speak({ text: part, ...prosody, gptsovits: prefs?.gptsovits }, signal);
       if (signal.aborted) return;
       const format = (prefs?.gptsovits?.mediaType ?? "ogg") as AudioFormat;
-      stream ??= createPlayer(format, signal);
+      stream ??= (deps!.player ?? createPlayer)(format, signal);
       stream.write(Buffer.from(clip.audio, "base64"));
       heardSome = true;
     }
@@ -809,7 +811,11 @@ async function readGptSovits(parts: string[], prosody: { voice: string; rate: st
     if (signal.aborted) return;
     if (heardSome) setProblem((error as Error).message);
     else unread(error as Error);
+    // Let the player finish what it already has and close; left open, it would wait for more forever.
+    await stream?.end().catch(() => {});
   } finally {
+    // Stopped or skipped: the signal ends the player, and this ends one that missed it.
+    if (signal.aborted) stream?.stop();
     endReading(controller);
   }
 }
@@ -911,7 +917,7 @@ async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
     }
   } catch (error) {
     if (!signal.aborted) deps.log(`Speak to Me: could not read aloud: ${(error as Error).message}`);
-    // The bot's own voice may be gone; nothing was heard yet, so the usual one reads it ? but never
+    // The bot's own voice may be gone; nothing was heard yet, so the usual one reads it — but never
     // on a more exposed service: text meant for this computer or the person's server is never sent
     // to Microsoft instead.
     const sameGpt = isGptSovitsVoice(voice) === isGptSovitsVoice(prefs.voice);

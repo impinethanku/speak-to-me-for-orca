@@ -15,7 +15,7 @@ import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src
 import { resetSettings } from "./reset.ts";
 import { genderName, localeOf, sampleFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
 import { ago as agoIn } from "../src/ago.ts";
-import { GPTSOVITS_VOICE, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
+import { GPTSOVITS_DEFAULTS, gptSovitsListed, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
 
 
 const locale = localeOf(orca.locale || navigator.language);
@@ -73,14 +73,7 @@ const defaults = {
   metrics: false,
 
   /** GPT-SoVITS server and reference voice. */
-  gptsovits: {
-    url: "http://127.0.0.1:9880",
-    refAudioPath: "",
-    promptText: "",
-    promptLang: "zh",
-    textLang: "zh",
-    mediaType: "ogg",
-  } as GptSovitsConfig,
+  gptsovits: { ...GPTSOVITS_DEFAULTS },
 
 };
 /** The voice's own speed, pitch and loudness. */
@@ -1039,6 +1032,7 @@ const GPT_FIELDS = {
 for (const [key, id] of Object.entries(GPT_FIELDS) as [keyof GptSovitsConfig, string][]) {
   $(id).addEventListener("change", (event) => {
     const value = (event.target as HTMLInputElement | HTMLSelectElement).value;
+    paintedVoices = undefined; // the voice list gains or loses GPT-SoVITS with these fields
     setSettings({ gptsovits: { ...settings.gptsovits, [key]: value } as GptSovitsConfig });
   });
 }
@@ -1454,7 +1448,6 @@ const OFFLINE = t("voice.offline");
 /** The voice the configured TTS server offers. */
 const SERVER = t("voice.yourServer");
 const GPTSOVITS = t("voice.gptSovits");
-const gptConfigured = () => Boolean(settings.gptsovits.url.trim() && settings.gptsovits.refAudioPath.trim());
 
 /** The listed voices with the server and GPT voices for the current settings: the worker's copy can lag a pulse behind. */
 
@@ -1463,7 +1456,7 @@ function withServerVoice(voices: Voice[]): Voice[] {
   const without = voices.filter((v) => !isApiVoice(v.ShortName) && !isGptSovitsVoice(v.ShortName));
   const name = settings.apiTts.voice.trim() || settings.apiTts.model.trim();
   const server = settings.apiTts.url.trim() && name ? [{ ShortName: `api:${name}`, Locale: "", Gender: "", FriendlyName: `${name} (server)` }] : [];
-  const gpt = gptConfigured() ? [{ ShortName: GPTSOVITS_VOICE, Locale: "zh", Gender: "" }] : [];
+  const gpt = gptSovitsListed(settings.gptsovits);
   return [...without, ...gpt, ...server];
 }
 
@@ -1472,7 +1465,7 @@ const langSetting = () => (typeof settings.lang === "string" ? settings.lang : "
 
 /** The voice list saved before this load: where a gone voice's language is found when its name does not say it. */
 let savedVoices: Voice[] = [];
-/** The lists that did not come with it ("edge", "win"?): their voices are hidden, not gone. */
+/** The lists that did not come with it ("edge", "win"…): their voices are hidden, not gone. */
 let failedVoices: string[] = [];
 let paintedVoices: Voice[] | undefined;
 let paintedLang: string | undefined;

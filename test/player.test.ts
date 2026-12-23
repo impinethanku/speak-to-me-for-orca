@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { filePlayer, fixturePlayer } from "../src/player.ts";
-import * as background from "../src/background.ts";
+import { filePlayer, fixturePlayer, type Player } from "../src/player.ts";
+
+// The module keeps its settings in the temp folder; point it at an empty one before loading it.
+const temp = (process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-test-")));
+const background = await import("../src/background.ts");
 
 const never = new AbortController().signal;
 
@@ -113,29 +119,80 @@ test("without ffplay a reading still ends, through playOnce and the player creat
     await wav.end();
   }));
 
-test("a GPT-SoVITS voice is read through the worker as OGG", async () => {
-  const reply = { id: "chat:A:1", conversationId: "chat:A", at: 0, prompt: "Hi", fromAgent: false, answer: "Short.", full: "Short.", done: true, idle: true, ready: true };
-  const spoken: string[] = [];
+const gptPrefs = {
+  autoRead: true, wanted: "current", include: "answer", rules: {}, voice: "gptsovits:default",
+  rate: "+0%", pitch: "+0Hz", volume: "+0%",
+  gptsovits: { url: "http://127.0.0.1:9880", refAudioPath: "ref.wav", promptText: "Ref.", promptLang: "zh", textLang: "zh", mediaType: "ogg" },
+} as never;
+/** Long enough to be read as two pieces. */
+const long = Array.from({ length: 6 }, (_, i) => `Sentence number ${i} is here to make several pieces.`).join(" ");
+
+/** Reads one reply with a GPT-SoVITS voice. No GPT-SoVITS server and no player run: `speak` and the player are stand-ins. */
+async function readWithGpt(answer: string, speak: (text: string, signal?: AbortSignal) => Promise<string>) {
+  const reply = { id: `chat:A:${answer.length}`, conversationId: "chat:A", at: 0, prompt: "Hi", fromAgent: false, answer, full: answer, done: true, idle: true, ready: true };
+  const player = { formats: [] as string[], written: [] as string[], ended: 0, stopped: 0 };
+  const problems: string[] = [];
+  background.watchState(({ problem }) => problems.push(problem));
   background.start({
     chats: async () => [], revisions: async () => new Map(), chatReplies: async () => [], lastAsked: async () => 0,
     pulse: async () => ({ conversationId: "chat:A", fingerprint: "" }), replies: async () => [reply],
-    speak: async (input) => {
-      spoken.push((input as { text: string }).text);
-      return { audio: Buffer.from("OggS").toString("base64"), boundaries: [] };
-    },
+    speak: async (input, signal) => ({ audio: Buffer.from(await speak((input as { text: string }).text, signal)).toString("base64"), boundaries: [] }),
     synth: async () => { throw new Error("unused"); },
     log: () => {},
+    player: (format): Player => {
+      player.formats.push(format);
+      return { write: (chunk) => void player.written.push(String(chunk)), end: async () => void player.ended++, stop: () => void player.stopped++ };
+    },
   });
-  background.panelPulse(false, {
-    autoRead: true, wanted: "current", include: "answer", rules: {}, voice: "gptsovits:default",
-    rate: "+0%", pitch: "+0Hz", volume: "+0%",
-    gptsovits: { url: "http://127.0.0.1:9880", refAudioPath: "ref.wav", promptText: "Ref.", promptLang: "zh", textLang: "zh", mediaType: "ogg" },
-  } as never);
+  background.panelPulse(false, gptPrefs);
+  await background.readLatest();
+  const settle = async (until: () => boolean) => {
+    for (let i = 0; i < 200 && !until(); i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  return { player, problems, settle };
+}
+
+test("a GPT-SoVITS voice is read through the worker as OGG, and its player is closed", async () => {
   try {
-    await background.readLatest();
-    for (let i = 0; i < 50 && !spoken.length; i++) await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(spoken.length, 1);
-    assert.equal(spoken[0], "Short.");
+    const { player, settle } = await readWithGpt("Short.", async () => "OggS");
+    await settle(() => !background.readingNow());
+    assert.deepEqual(player, { formats: ["ogg"], written: ["OggS"], ended: 1, stopped: 0 });
+    // The settings went to this test's own folder, not to the real file in the temp folder.
+    assert.equal(tmpdir(), temp);
+    assert.ok(existsSync(join(temp, "speak-to-me-prefs.json")));
+  } finally {
+    background.stop();
+  }
+});
+
+test("when GPT-SoVITS fails after the first piece, the player is still closed", async () => {
+  try {
+    let made = 0;
+    const { player, problems, settle } = await readWithGpt(long, async () => {
+      if (made++) throw new Error("the server went away");
+      return "OggS";
+    });
+    await settle(() => !background.readingNow());
+    assert.equal(made, 2);
+    assert.deepEqual(player, { formats: ["ogg"], written: ["OggS"], ended: 1, stopped: 0 });
+    assert.equal(problems.at(-1), "the server went away");
+    assert.equal(background.readingNow(), false);
+  } finally {
+    background.stop();
+  }
+});
+
+test("stopping a GPT-SoVITS reading while the next piece is made stops its player", async () => {
+  try {
+    let made = 0;
+    const { player, settle } = await readWithGpt(long, (_text, signal) =>
+      made++ ? new Promise((_, reject) => signal!.addEventListener("abort", () => reject(new Error("cancelled")))) : Promise.resolve("OggS"));
+    await settle(() => made === 2);
+    assert.equal(background.readingNow(), true);
+    background.stopReading();
+    await settle(() => player.stopped > 0);
+    assert.equal(player.stopped, 1);
+    assert.equal(background.readingNow(), false);
   } finally {
     background.stop();
   }

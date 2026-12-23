@@ -152,10 +152,19 @@ Orca 状态栏中的 **Speak to Me** 显示朗读状态。点击它可以打开�
 
 **服务器语音。** 在语音设置中，你可以让 Speak to Me 使用任何 OpenAI 兼容的 TTS 服务器：本地的如 [audio.cpp](https://github.com/0xShug0/audio.cpp) 或 openedai-speech，托管的如 OpenAI 自己的 API。填写地址、可选的 API 密钥，以及语音或模型；该语音会以 `api:<voice>` 加入列表，位于 **你的 TTS 服务器** 下，**测试服务器语音** 按钮会播放一句话，一键检查设置。语速设置会作为 OpenAI 的 `speed`（0.25–4）发送。用服务器语音朗读的文本只会发送到该服务器。服务器语音永远不会退回到 Microsoft。如果某个 Agent 的在线语音失败，而你的默认语音在你的服务器上，就由你的服务器朗读那条回复。
 ### GPT-SoVITS
+
 可以使用你自己运行的 GPT-SoVITS 服务器。
+
+1. 启动 API：
+
+   ```sh
+   python api_v2.py -a 127.0.0.1 -p 9880
+   ```
+
 2. 把参考音频放在 GPT-SoVITS 服务器上，并记下它在服务器上的路径。
 3. 在“设置 → 语音 → GPT-SoVITS”中填写服务器地址、参考音频路径、参考文本、参考语言和合成语言。
 4. 在语音列表中选择 GPT-SoVITS，点击扬声器试听。
+
 参考音频路径是 GPT-SoVITS 服务器上的路径，不是运行 Orca 的电脑上的路径。GPT-SoVITS 不提供单词时间戳，因此不支持逐词高亮、音调和音量；语速会映射为服务器的 speed factor。文本会发送到配置的服务器。该 API 没有鉴权，请只在可信网络中使用。
 
 
