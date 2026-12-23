@@ -5,10 +5,9 @@
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { oneLine, summarize, type Reply, type Step } from "../replies.ts";
+import { cli } from "../openchat.ts";
 
 const run = promisify(execFile);
 const TIMEOUT_MS = 15_000;
@@ -44,17 +43,9 @@ export type RemoteConversation = {
 /** Runs the Orca CLI. Tests pass a fake; the worker uses the real one. */
 export type Exec = (args: string[]) => Promise<string>;
 
-/**
- * The worker's PATH can hold Orca's internal Node shim instead of its CLI. The real CLI sits beside
- * the app; when this code runs outside Orca (tests), `orca` on PATH is used.
- */
-function cliPath(): string {
-  const beside = join(dirname(process.execPath), "resources", "bin", process.platform === "win32" ? "orca.exe" : "orca");
-  return existsSync(beside) ? beside : "orca";
-}
-
 const execCli: Exec = async (args) => {
-  const { stdout } = await run(cliPath(), args, { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, windowsHide: true, encoding: "utf8" });
+  const exe = (await cli()) || "orca";
+  const { stdout } = await run(exe, args, { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, windowsHide: true, encoding: "utf8" });
   return stdout;
 };
 
@@ -114,7 +105,8 @@ export function conversations(environment: string, agents: RemoteAgent[]): Remot
       environment,
       sessionId: a.orcaSessionId,
       state: a.state,
-    }));
+    }))
+    .slice(0, 40);
 }
 
 /**

@@ -102,3 +102,8 @@ test("a reply id is stable for the same prompt and answer", () => {
   ];
   assert.equal(toReplies(chat, read(entries))[0].id, toReplies(chat, read(entries))[0].id);
 });
+
+test("remote chats are capped at forty", () => {
+  const agents = Array.from({ length: 50 }, (_, i) => ({ ...agent, orcaSessionId: `session-${i}` }));
+  assert.equal(conversations("Orca-Server", agents).length, 40);
+});

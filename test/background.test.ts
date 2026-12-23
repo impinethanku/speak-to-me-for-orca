@@ -91,10 +91,12 @@ test("a remote chat is looked up by its full id", async () => {
   const id = "remote:Orca-Server:session-1";
   const looked: string[] = [];
   const remoteReply = { ...reply("session-1", "1"), id: `${id}:1`, conversationId: id, at: 3_002_500 } as Reply;
+  let remoteReplies: Reply[] = [];
+  let revision = "1";
   background.start({
     chats: async () => [{ id, epoch: "1", title: "Remote bot" }],
-    revisions: async () => new Map([[id, "1"]]),
-    chatReplies: async (sessionId) => (looked.push(sessionId), [remoteReply]),
+    revisions: async () => new Map([[id, revision]]),
+    chatReplies: async (sessionId) => (looked.push(sessionId), remoteReplies),
     lastAsked: async (sessionId) => (looked.push(`asked:${sessionId}`), 0),
     pulse: async () => ({ conversationId: null, fingerprint: "" }),
     replies: async () => [remoteReply],
@@ -104,7 +106,10 @@ test("a remote chat is looked up by its full id", async () => {
   });
   background.panelPulse(false, prefs);
   try {
-    await run(6);
+    await run(1);
+    revision = "2";
+    remoteReplies = [remoteReply];
+    await run(5);
     assert.ok(looked.includes(id));
     assert.ok(looked.includes(`asked:${id}`));
     assert.equal(background.readingNow(), true);

@@ -163,26 +163,32 @@ const LIST_TTL_MS = 8_000;
 /** Remote chats come from the Orca CLI; the panel and the reader share one short-lived listing. */
 const REMOTE_TTL_MS = 10_000;
 let remoteAt = 0;
-let remoteListing: Promise<{ conversations: remote.RemoteConversation[]; problems: string[] }> | undefined;
+let remoteValue: { conversations: remote.RemoteConversation[]; problems: string[] } = { conversations: [], problems: [] };
+let remoteRefreshing: Promise<void> | undefined;
 function remoteList(): Promise<{ conversations: remote.RemoteConversation[]; problems: string[] }> {
-  if (remoteListing && Date.now() - remoteAt < REMOTE_TTL_MS) return remoteListing;
-  remoteAt = Date.now();
-  const environments = bg.currentPrefs()?.remoteEnvironments ?? [];
-  remoteListing = (async () => {
-    const problems: string[] = [];
-    const conversations: remote.RemoteConversation[] = [];
-    for (const environment of environments) {
-      try {
-        const agents = await remote.listRemote(environment);
-        conversations.push(...remote.conversations(environment, agents));
-      } catch (error) {
-        problems.push(translate(bg.currentLocale(), "errors.remoteUnreadable", { environment, message: (error as Error).message }));
-      }
-    }
-    return { conversations, problems };
-  })();
-  remoteListing.catch(() => (remoteListing = undefined));
-  return remoteListing;
+  // A slow or offline server must not hold up local replies: the cached list is returned at once and
+  // the CLI refresh runs beside the reading.
+  if (!remoteRefreshing && Date.now() - remoteAt > REMOTE_TTL_MS) {
+    const environments = bg.currentPrefs()?.remoteEnvironments ?? [];
+    const refresh = (async () => {
+      const results = await Promise.allSettled(
+        environments.map(async (environment) => remote.conversations(environment, await remote.listRemote(environment))),
+      );
+      const conversations = results.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
+      const problems = results.flatMap((result, index) =>
+        result.status === "rejected"
+          ? [translate(bg.currentLocale(), "errors.remoteUnreadable", { environment: environments[index], message: (result.reason as Error).message })]
+          : [],
+      );
+      remoteValue = { conversations, problems };
+      remoteAt = Date.now();
+    })();
+    remoteRefreshing = refresh;
+    refresh.finally(() => {
+      if (remoteRefreshing === refresh) remoteRefreshing = undefined;
+    });
+  }
+  return Promise.resolve(remoteValue);
 }
 
 async function remoteConversation(id: string): Promise<remote.RemoteConversation | undefined> {
@@ -424,7 +430,7 @@ const activate: Activate = (orca) => {
     anywhereOn = prefs ? (prefs.anywhere ?? true) : false;
     anywhere();
     remoteAt = 0; // the remote environment list may have changed
-    remoteListing = undefined;
+    remoteRefreshing = undefined;
   });
   // Keys changed in Orca's own keybindings file (and reloaded there) are followed outside Orca too.
   if (process.platform === "win32") watchFile(KEYS_FILE, { interval: 2000 }, () => (anywhere(), bg.refreshState()));

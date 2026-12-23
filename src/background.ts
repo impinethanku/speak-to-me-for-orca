@@ -627,7 +627,8 @@ async function tick() {
         if (forgotten(r)) continue;
         remember(r);
         // A chat made since then can have its first answer before it is first seen here: that one is new.
-        const old = first && r.at <= startedAt;
+        // A remote chat first seen after the worker started may carry old replies: they are history, not new.
+        const old = first && (chat.id.startsWith("remote:") || r.at <= startedAt);
         // Notes the agent finished while still working are read straight away, in order.
         const had = notesQueued.get(r.id) ?? 0;
         const notes = r.notes ?? [];
