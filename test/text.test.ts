@@ -255,6 +255,12 @@ test("the insertion language for each kind of voice and reply", () => {
   }
 });
 
+test("an English reply that quotes Korean keeps English insertions on a multilingual voice", () => {
+  for (const text of ["I renamed the 설정 button to 환경 설정 and fixed the tests.", 'The label now says "읽는 단어 표시" in the panel.']) {
+    assert.equal(speechLangOf("en-US-AvaMultilingualNeural", text), "en", text);
+  }
+});
+
 test("the code-block note is in the language asked for", () => {
   assert.equal(stripMarkdown("코드:\n```\nconst a = 1;\n```", "ko"), "코드:\n(코드 블록)");
   assert.equal(stripMarkdown("コード：\n```\nconst a = 1;\n```", "ja"), "コード：\n（コードブロック）");

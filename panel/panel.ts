@@ -15,6 +15,8 @@ import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src
 import { resetSettings } from "./reset.ts";
 import { genderName, localeOf, sampleFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
 import { ago as agoIn } from "../src/ago.ts";
+import { GPTSOVITS_DEFAULTS, gptSovitsListed, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
+
 
 const locale = localeOf(orca.locale || navigator.language);
 document.documentElement.lang = locale;
@@ -58,6 +60,8 @@ const defaults = {
   anywhere: true,
   /** Voice short names, in the order they were starred. */
   favourites: [] as string[],
+
+
   /** The OpenAI-compatible TTS server behind "api:" voices; an empty url turns it off. */
   apiTts: { url: "", key: "", model: "", voice: "", oldModels: [] as string[] },
   /** Advanced, for several sessions at once; all off unless turned on. A question an agent waits on is read before older replies. */
@@ -68,6 +72,14 @@ const defaults = {
   toneByKind: false,
   /** One timing line per reply in the plugin log. */
   metrics: false,
+
+
+  /** Paired Orca environments whose chats are read too. */
+  remoteEnvironments: [] as string[],
+
+  /** GPT-SoVITS server and reference voice. */
+  gptsovits: { ...GPTSOVITS_DEFAULTS },
+
 };
 /** The voice's own speed, pitch and loudness. */
 const NEUTRAL = { rate: 0, pitch: 0, volume: 0 };
@@ -292,13 +304,34 @@ function decodeBase64(base64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-async function make(text: string, { voice, rate, pitch, volume, lang }: Settings, signal: AbortSignal): Promise<Clip> {
-  const { audio, boundaries } = await request<{ audio: string; boundaries: Boundary[] }>(
-    "speak",
-    { text, voice, rate: signed(rate, "%"), pitch: signed(pitch, "Hz"), volume: signed(volume, "%"), ...(lang ? { lang } : {}), server: settings.apiTts },
-    { signal },
-  );
-  const buffer = await context.decodeAudioData(decodeBase64(audio));
+async function make(text: string, { voice, rate, pitch, volume, lang, gptsovits }: Settings, signal: AbortSignal): Promise<Clip> {
+  const gpt = isGptSovitsVoice(voice);
+  const call = (mediaType?: GptSovitsConfig["mediaType"]) =>
+    request<{ audio: string; boundaries: Boundary[] }>(
+      "speak",
+      {
+        text,
+        voice,
+        rate: signed(rate, "%"),
+        pitch: signed(pitch, "Hz"),
+        volume: signed(volume, "%"),
+        ...(lang ? { lang } : {}),
+        server: settings.apiTts,
+        ...(gpt ? { gptsovits: mediaType ? { ...gptsovits, mediaType } : gptsovits } : {}),
+      },
+      { signal, timeoutMs: gpt ? 120_000 : REQUEST_TIMEOUT_MS },
+    );
+  const { audio, boundaries } = await call();
+  let buffer: AudioBuffer;
+  try {
+    buffer = await context.decodeAudioData(decodeBase64(audio));
+  } catch (error) {
+    // Chromium builds without Vorbis/AAC decoding still play WAV; keep the request small by only falling back on failure.
+    if (!gpt || gptsovits.mediaType === "wav") throw error;
+    const fallback = await call("wav");
+    buffer = await context.decodeAudioData(decodeBase64(fallback.audio));
+  }
+
   const words = align(text, boundaries);
   const last = words.at(-1);
   const length = last ? Math.min(buffer.duration, last.end + SENTENCE_GAP) : buffer.duration;
@@ -311,7 +344,9 @@ function clip(i: number): Promise<Clip> {
   const { rate, pitch, volume } = settings;
   // The language is the global voice's override: a bot with its own voice keeps that voice's language.
   const lang = voice === settings.voice ? settings.lang : "";
-  const key = [voice, rate, pitch, volume, lang, sentences[i].text].join("|");
+  const provider = isGptSovitsVoice(voice) ? JSON.stringify(settings.gptsovits) : "";
+  const key = [voice, rate, pitch, volume, lang, provider, sentences[i].text].join("|");
+
   let pending = cache.get(key);
   cache.delete(key);
   if (!pending) {
@@ -321,7 +356,8 @@ function clip(i: number): Promise<Clip> {
     pending = make(text, { ...settings, voice, lang }, controller.signal).catch(async (error) => {
       // Never onto a more exposed service, as in the worker: an offline voice never turns into an
       // online or server one, and a server voice never into Microsoft's.
-      if (voice === settings.voice || !mayFallBack(voice, settings.voice) || controller.signal.aborted) throw error;
+      if (voice === settings.voice || !mayFallBack(voice, settings.voice) || (isGptSovitsVoice(voice) && !isGptSovitsVoice(settings.voice)) || controller.signal.aborted) throw error;
+
       const usual = await make(text, settings, controller.signal).catch(() => Promise.reject(error));
       cache.delete(key); // it holds the usual voice, which can be changed
       if (!controller.signal.aborted && owner === mine && voiceFor(ownerBot) === voice) fellBack = true;
@@ -510,6 +546,8 @@ function seek(delta: number) {
 // =====================================================================================
 
 let conversations: Conversation[] = [];
+/** A remote chat picked in the panel, instead of the chat on screen. */
+let picked: string | null = null;
 /** The conversation shown: what the worker resolved "current" to. */
 let shownConversation: string | null = null;
 /** How the worker found the current chat: tab, folder, latest or empty-chat. */
@@ -663,11 +701,30 @@ function autoRead(fresh: Reply[]) {
   for (const r of fresh) if (r.ready ?? r.done) settled.add(r.id);
 }
 
+function renderRemotePicker() {
+  const remote = conversations.filter((c) => c.id.startsWith("remote:"));
+  const pick = $<HTMLSelectElement>("remote-chat");
+  $("remote-pick").hidden = !remote.length;
+  if (picked && !remote.some((c) => c.id === picked)) picked = null;
+  pick.replaceChildren(new Option(t("remote.current"), ""), ...remote.map((c) => new Option(c.title, c.id)));
+  pick.value = picked ?? "";
+}
+
+$<HTMLSelectElement>("remote-chat").addEventListener("change", (event) => {
+  picked = (event.target as HTMLSelectElement).value || null;
+  shownConversation = null;
+  shownFingerprint = "";
+  replies = [];
+  renderReplies();
+  void pulse();
+});
+
 async function listConversations(force = false) {
   try {
     const answer = await request<{ conversations: Conversation[]; problems: string[]; engine: string }>("conversations", { force });
     conversations = answer.conversations;
     if (answer.problems.length) setStatus(answer.problems.join(" "), true);
+    renderRemotePicker();
     renderGuess();
   } catch (error) {
     setStatus(errorText(error), true);
@@ -685,15 +742,17 @@ async function pulse() {
   pulsing = true;
   pulseAgain = false;
   try {
+
     const { conversationId, fingerprint, how, muted, bot, waiting } = await request<{ conversationId: string | null; fingerprint: string; how: string; muted?: boolean; bot?: string | null; waiting?: string[] }>("pulse", {
-      conversationId: CURRENT,
+      conversationId: picked ?? CURRENT,
+
       // The worker reads aloud by itself while no panel is on screen, with these settings.
       visible: !document.hidden,
       playing: playingNow(),
       prefs: {
         locale,
         autoRead: settings.autoRead,
-        wanted: CURRENT,
+        wanted: picked ?? CURRENT,
         include: "answer",
         notes: settings.notes,
         rules: settings.rules,
@@ -713,6 +772,9 @@ async function pulse() {
         rate: signed(settings.rate, "%"),
         pitch: signed(settings.pitch, "Hz"),
         volume: signed(settings.volume, "%"),
+        remoteEnvironments: settings.remoteEnvironments,
+
+        gptsovits: settings.gptsovits,
       },
     });
     if (typeof muted === "boolean") $<HTMLInputElement>("autoRead").checked = !muted;
@@ -825,8 +887,11 @@ const SPEED_PRESETS = [-25, 0, 25, 50, 100];
 // no word timings, no pitch, and the text never leaves this computer.
 const isOffline = (v: { ShortName: string; Offline?: boolean }) => v.Offline === true || isOfflineVoice(v.ShortName);
 // A server voice is named by what follows "api:", never cut as if it were an Edge name.
-const nameOf = (v: { ShortName: string; Locale: string }) => shownVoiceName(v, isOffline(v));
-// t("replies.autoread") is the worker's on/off switch (shared with Ctrl+M and the status bar item), handled on its own.
+const nameOf = (v: { ShortName: string; Locale: string }) =>
+  isGptSovitsVoice(v.ShortName) ? t("voice.gptSovits") : shownVoiceName(v, isOffline(v));
+const gender = (value: string) => (value === "Female" ? t("voice.female") : value === "Male" ? t("voice.male") : value);
+// "Read new replies aloud" is the worker's on/off switch (shared with Ctrl+M and the status bar item), handled on its own.
+
 const RULE_SELECTS = ["code", "links", "paths", "ids", "tables"] as const;
 
 function paint(key: Slider, value: number) {
@@ -846,6 +911,13 @@ function renderSettings() {
     $<HTMLInputElement>(key).value = String(settings[key]);
     paint(key, settings[key]);
   }
+  $<HTMLInputElement>("gpt-url").value = settings.gptsovits.url;
+  $<HTMLInputElement>("gpt-ref").value = settings.gptsovits.refAudioPath;
+  $<HTMLInputElement>("gpt-prompt").value = settings.gptsovits.promptText;
+  $<HTMLSelectElement>("gpt-prompt-lang").value = settings.gptsovits.promptLang;
+  $<HTMLSelectElement>("gpt-text-lang").value = settings.gptsovits.textLang;
+  $<HTMLSelectElement>("gpt-media").value = settings.gptsovits.mediaType;
+  $<HTMLInputElement>("remote-environments").value = settings.remoteEnvironments.join(", ");
   $<HTMLInputElement>("wordHighlight").checked = settings.wordHighlight;
   for (const key of ADVANCED) $<HTMLInputElement>(key).checked = settings[key];
   $<HTMLSelectElement>("notes").value = settings.notes ? "notes" : "answer";
@@ -857,20 +929,25 @@ function renderSettings() {
   syncVoices();
   if ([...ui.voice.options].some((o) => o.value === settings.voice)) ui.voice.value = settings.voice;
   const offline = isOfflineVoice(settings.voice);
-  if (isApiVoice(settings.voice)) {
-    $("voice-note").textContent = t("voice.noteServer");
-  } else $("voice-note").textContent = offline
+  const gpt = isGptSovitsVoice(settings.voice);
+  if (gpt) $("voice-note").textContent = t("voice.noteGptSovits");
+  else if (isApiVoice(settings.voice)) $("voice-note").textContent = t("voice.noteServer");
+  else $("voice-note").textContent = offline
     ? Object.values(settings.botVoices).some((voice) => !isOfflineVoice(voice))
       ? t("voice.noteOfflineBots")
       : t("voice.noteOffline")
     : t("voice.noteOnline");
   const pitch = $<HTMLInputElement>("pitch");
-  pitch.disabled = offline;
-  pitch.title = offline ? t("voice.pitchUnsupported") : "";
+  pitch.disabled = offline || gpt;
+  pitch.title = gpt ? t("voice.gptPitchUnsupported") : offline ? t("voice.pitchUnsupported") : "";
+  const volume = $<HTMLInputElement>("volume");
+  volume.disabled = gpt;
+  volume.title = gpt ? t("voice.gptPitchUnsupported") : "";
   $<HTMLInputElement>("api-url").value = settings.apiTts.url;
   $<HTMLInputElement>("api-key").value = settings.apiTts.key;
   $<HTMLInputElement>("api-model").value = settings.apiTts.model;
   $<HTMLInputElement>("api-voice").value = settings.apiTts.voice;
+
   renderFavourites();
   renderMuted();
   renderBotVoices();
@@ -974,6 +1051,28 @@ $<HTMLButtonElement>("api-test").addEventListener("click", async () => {
   }
 });
 $("hear").addEventListener("click", () => hear(0));
+
+const GPT_FIELDS = {
+  url: "gpt-url",
+  refAudioPath: "gpt-ref",
+  promptText: "gpt-prompt",
+  promptLang: "gpt-prompt-lang",
+  textLang: "gpt-text-lang",
+  mediaType: "gpt-media",
+} as const;
+for (const [key, id] of Object.entries(GPT_FIELDS) as [keyof GptSovitsConfig, string][]) {
+  $(id).addEventListener("change", (event) => {
+    const value = (event.target as HTMLInputElement | HTMLSelectElement).value;
+    paintedVoices = undefined; // the voice list gains or loses GPT-SoVITS with these fields
+    setSettings({ gptsovits: { ...settings.gptsovits, [key]: value } as GptSovitsConfig });
+  });
+}
+$<HTMLInputElement>("remote-environments").addEventListener("change", (event) => {
+  const input = event.target as HTMLInputElement;
+  const environments = [...new Set(input.value.split(/[,\uff0c\n]+/).map((value) => value.trim()).filter(Boolean))];
+  input.value = environments.join(", ");
+  setSettings({ remoteEnvironments: environments });
+});
 
 // ---------- bots and words not read aloud ----------
 
@@ -1170,8 +1269,10 @@ function hear(delay = 350, voice = settings.voice) {
   sampleTimer = setTimeout(async () => {
     const controller = (sampleRequest = new AbortController());
     const known = voiceList.find((v) => v.ShortName === voice);
+
     const name = known ? nameOf(known).split(" ")[0] : undefined;
     setStatus(t("voice.previewing", { name: name ?? t("voice.yourVoice") }));
+
     try {
       const clip = await make(sampleFor(known?.Locale, name), { ...settings, voice }, controller.signal);
       if (controller.signal.aborted || state === "playing" || state === "loading") return;
@@ -1233,13 +1334,16 @@ function renderFavourites() {
     label.textContent = name;
     const sub = document.createElement("span");
     sub.className = "fav-sub";
-    sub.textContent = v ? `${localeName(v.Locale)} · ${genderName(locale, v.Gender)}` : t("voice.notInList");
+
+    sub.textContent = isGptSovitsVoice(short) ? t("voice.gptSovits") : v ? `${localeName(v.Locale)} · ${genderName(locale, v.Gender)}` : t("voice.notInList");
     // aria-pressed already says so to a screen reader.
+
     const inUse = document.createElement("span");
     inUse.className = "in-use";
     inUse.setAttribute("aria-hidden", "true");
     inUse.textContent = t("voice.inUse");
     pick.append(label, sub, inUse);
+
     pick.addEventListener("click", () => {
       if (short !== settings.voice) setSettings({ voice: short });
       hear(0);
@@ -1380,14 +1484,17 @@ const localeName = (locale: string) => {
 const OFFLINE = t("voice.offline");
 /** The voice the configured TTS server offers. */
 const SERVER = t("voice.yourServer");
+const GPTSOVITS = t("voice.gptSovits");
+
+/** The listed voices with the server and GPT voices for the current settings: the worker's copy can lag a pulse behind. */
 
 
-/** The listed voices with the server voice for the current settings: the worker's copy can lag a pulse behind. */
 function withServerVoice(voices: Voice[]): Voice[] {
-  const without = voices.filter((v) => !isApiVoice(v.ShortName));
+  const without = voices.filter((v) => !isApiVoice(v.ShortName) && !isGptSovitsVoice(v.ShortName));
   const name = settings.apiTts.voice.trim() || settings.apiTts.model.trim();
-  if (!settings.apiTts.url.trim() || !name) return without;
-  return [...without, { ShortName: `api:${name}`, Locale: "", Gender: "", FriendlyName: `${name} (server)` }];
+  const server = settings.apiTts.url.trim() && name ? [{ ShortName: `api:${name}`, Locale: "", Gender: "", FriendlyName: `${name} (server)` }] : [];
+  const gpt = gptSovitsListed(settings.gptsovits);
+  return [...without, ...gpt, ...server];
 }
 
 /** A stored setting can be anything: a non-string language is no filter at all. */
@@ -1411,14 +1518,21 @@ function syncVoices() {
   paintedLang = langSetting();
   // Filtering narrows what is offered; a saved voice that is still listed always stays and is never replaced.
   const voices = offeredVoices(withServerVoice(voiceList), paintedLang, settings.voice);
-  const groups = Map.groupBy(voices, (v) => (isApiVoice(v.ShortName) ? SERVER : isOffline(v) ? OFFLINE : `${t("voice.online")} · ${localeName(v.Locale)}`));
+
+  const groups = Map.groupBy(voices, (v) => (isApiVoice(v.ShortName) ? SERVER : isOffline(v) ? OFFLINE : isGptSovitsVoice(v.ShortName) ? GPTSOVITS : `${t("voice.online")} · ${localeName(v.Locale)}`));
+
+
   ui.voice.replaceChildren(
     ...[...groups]
-      .sort(([a], [b]) => Number(b === OFFLINE) - Number(a === OFFLINE) || a.localeCompare(b))
+      .sort(([a], [b]) => Number(b === OFFLINE) - Number(a === OFFLINE) || Number(b === GPTSOVITS) - Number(a === GPTSOVITS) || a.localeCompare(b))
       .map(([language, list]) => {
         const group = document.createElement("optgroup");
         group.label = language;
-        for (const v of list) group.append(new Option(listedVoice(v, isOffline(v), isOffline(v) && v.Locale ? localeName(v.Locale) : genderName(locale, v.Gender)), v.ShortName));
+        for (const v of list) {
+          const label = isGptSovitsVoice(v.ShortName) ? t("voice.gptSovits") : listedVoice(v, isOffline(v), isOffline(v) && v.Locale ? localeName(v.Locale) : genderName(locale, v.Gender));
+          group.append(new Option(label, v.ShortName));
+        }
+
         return group;
       }),
   );
@@ -1431,6 +1545,7 @@ function showVoices(voices: Voice[]) {
   paintedVoices = undefined;
   syncVoices();
   renderLangs();
+
   renderSettings();
 }
 
@@ -1441,6 +1556,7 @@ async function loadVoices() {
   if (cached?.voices.length) showVoices(cached.voices);
   if (cached && Date.now() - cached.at < VOICES_MAX_AGE_MS) return;
   try {
+
     // A list that did not come (the online service unreachable, an engine of this computer failing): keep its saved voices, and ask again next time (at: 0).
     const answer = await request<{ voices: Voice[]; failed: string[] }>("voices");
     const { voices, complete, missing } = freshVoices(answer.voices, cached?.voices ?? [], settings.voice, answer.failed);
@@ -1448,6 +1564,7 @@ async function loadVoices() {
     save("voices2", { at: complete ? Date.now() : 0, voices, failed: answer.failed });
     showVoices(voices);
     if (missing) setStatus(t(VOICES_WARNING[missing]), true);
+
   } catch (error) {
     if (cached) return;
     ui.voice.replaceChildren(new Option(settings.voice, settings.voice));

@@ -151,6 +151,33 @@ If your usual voice is offline but a bot has an online one, that bot's replies g
 
 **Server voices.** In the voice settings you can point Speak to Me at any OpenAI-compatible TTS server — a local one like [audio.cpp](https://github.com/0xShug0/audio.cpp) or openedai-speech, or a hosted one like OpenAI's own API. Set the address, an optional API key, and a voice or model; the voice joins the list as `api:<voice>` under **Your TTS server**, and the Test button plays a sentence so you can check the setup in one click. The speed setting is sent as OpenAI `speed` (0.25–4). Text read in a server voice goes to that server only. A server voice never falls back to Microsoft. If a bot's online voice fails and your usual voice is on your server, your server reads that reply.
 
+### GPT-SoVITS
+
+Speak to Me can use a GPT-SoVITS server you run yourself.
+
+1. Start the API:
+
+   ```sh
+   python api_v2.py -a 127.0.0.1 -p 9880
+   ```
+
+2. Put a reference audio file on the GPT-SoVITS server and note its path there.
+3. In Settings → Voice → GPT-SoVITS, enter the server URL, reference audio path, prompt text, prompt language and text language.
+4. Select GPT-SoVITS in the voice list and press the speaker to test it.
+
+The reference audio path is a path on the GPT-SoVITS server, not on the computer running Orca. GPT-SoVITS has no word timings, so word highlighting is not available; pitch and volume are not supported, and speed maps to the server's speed factor. Text is sent to the configured server. The API has no authentication, so keep it on a trusted network.
+
+### Remote Orca servers
+
+Speak to Me can also read chats on a paired Orca server, such as one you reach with `orca --environment Orca-Server`.
+
+1. Pair the server in Orca.
+2. In Settings → Remote Orca servers, enter the environment name, for example `Orca-Server`. Separate several with commas.
+3. Replies from those chats are read like local ones.
+4. Open the panel's **Remote chat** menu and pick a server chat to see its replies.
+
+The plugin uses the `orca` CLI on this computer to list and read the remote chats. Remote replies can take about ten seconds to arrive, and the CLI does not report whether a message came from another agent, so agent mail may be read too.
+
 ### What gets read
 
 <picture>
@@ -182,6 +209,8 @@ The panel follows Orca's light or dark theme. Its menus and settings follow Orca
 - Speak to Me reads your chats on your computer and never changes them. It doesn't keep a history of your replies. When playback or offline voice synthesis needs temporary audio or text files, Speak to Me deletes those files afterward.
 - **Online voices** send the text being read to the speech service behind Edge's Read Aloud. You don't need an account to use online voices.
 - **Offline voices** that come with the system or the engines above keep the text on your computer. Your own command may send it elsewhere, and server voices send it to your server.
+- **GPT-SoVITS voices** send the text being read to the GPT-SoVITS server you configured.
+- **Remote Orca servers** are read with the Orca CLI on this computer; the chat text comes from that server.
 
 <details>
 <summary><b>What it reads and saves</b></summary>
@@ -221,3 +250,4 @@ Thanks also to everyone who sent a pull request:
 - **Feat** [Add voices from an OpenAI-compatible TTS server](https://github.com/impinethanku/speak-to-me-for-orca/pull/17) by [@espetro](https://github.com/espetro)
 - **Feat** [Read several sessions with attention cues, and measure voices](https://github.com/impinethanku/speak-to-me-for-orca/pull/18) by [@espetro](https://github.com/espetro)
 - [Fix "replies answered with a non-JSON value" in Orca chats](https://github.com/impinethanku/speak-to-me-for-orca/pull/25) by [@zelohon](https://github.com/zelohon)
+- [feat: add Simplified Chinese \(zh-CN\) i18n](https://github.com/impinethanku/speak-to-me-for-orca/pull/19) by [@zelohon](https://github.com/zelohon)

@@ -12,6 +12,7 @@ const defaults = {
   mutedBots: [] as string[],
   mutedWords: [] as string[],
   apiTts: { url: "", key: "", model: "", voice: "", oldModels: [] as string[] },
+  gptsovits: { url: "", refAudioPath: "", promptText: "", promptLang: "zh", textLang: "zh", mediaType: "ogg" },
 };
 
 test("a reset keeps the server and the lines to skip, and puts a server voice back to the default voice", () => {
@@ -26,9 +27,11 @@ test("a reset keeps the server and the lines to skip, and puts a server voice ba
     mutedBots: ["research"],
     mutedWords: ["HEARTBEAT_OK"],
     apiTts,
+    gptsovits: { url: "http://127.0.0.1:9880", refAudioPath: "ref.wav", promptText: "Ref.", promptLang: "zh", textLang: "zh", mediaType: "ogg" },
   };
   const after = resetSettings(defaults, defaultRules, current);
   assert.deepEqual(after.apiTts, apiTts);
+  assert.deepEqual(after.gptsovits, current.gptsovits);
   assert.deepEqual(after.rules, { code: "mention", links: "skip", skipLines: ["HEARTBEAT"] });
   assert.equal(after.voice, defaults.voice);
   assert.equal(after.rate, 0);

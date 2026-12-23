@@ -80,6 +80,45 @@ test("only a new message in the chat being read stops the reading", async () => 
   }
 });
 
+test("a remote chat is looked up by its full id", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 3_000_000 });
+  const run = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1_000);
+      for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const id = "remote:Orca-Server:session-1";
+  const looked: string[] = [];
+  const remoteReply = { ...reply("session-1", "1"), id: `${id}:1`, conversationId: id, at: 3_002_500 } as Reply;
+  let remoteReplies: Reply[] = [];
+  let revision = "1";
+  background.start({
+    chats: async () => [{ id, epoch: "1", title: "Remote bot" }],
+    revisions: async () => new Map([[id, revision]]),
+    chatReplies: async (sessionId) => (looked.push(sessionId), remoteReplies),
+    lastAsked: async (sessionId) => (looked.push(`asked:${sessionId}`), 0),
+    pulse: async () => ({ conversationId: null, fingerprint: "" }),
+    replies: async () => [remoteReply],
+    speak: () => new Promise(() => {}),
+    synth: () => new Promise(() => {}),
+    log: () => {},
+  });
+  background.panelPulse(false, prefs);
+  try {
+    await run(1);
+    revision = "2";
+    remoteReplies = [remoteReply];
+    await run(5);
+    assert.ok(looked.includes(id));
+    assert.ok(looked.includes(`asked:${id}`));
+    assert.equal(background.readingNow(), true);
+  } finally {
+    background.stop();
+    mock.timers.reset();
+  }
+});
+
 test("a failed lookup is tried again, and turning reading off during one stops it", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 2_000_000 });
   const run = async (seconds: number) => {
@@ -784,7 +823,7 @@ test("the language setting reaches the global voice but not a bot's own voice", 
   };
   const ids = ["LG", "OG"];
   const revisions = new Map(ids.map((id) => [id, "1"]));
-  const replies: Record<string, Reply[]> = { N: [], O: [] };
+  const replies: Record<string, Reply[]> = { LG: [], OG: [] };
   const prosodies: { voice: string; lang?: string }[] = [];
   const logs: string[] = [];
   background.start({
@@ -1131,6 +1170,23 @@ test("a Chinese reply that waited long says who and how long in Chinese, with th
   const answerR = spoken.find((t) => t.includes("我改好了"));
   assert.ok(answerR, `R was read: ${JSON.stringify(spoken)}`);
   assert.match(answerR, /^来自 R61000000，\d+ 分钟前。 ?我改好了。/);
+});
+
+test("who a waiting reply is from, and how long it waited, is said in the voice's own language", async () => {
+  const intros: [string, RegExp][] = [
+    ["ko-KR-SunHiNeural", /^R\d+, \d+분 전 답입니다\. /],
+    ["ja-JP-NanamiNeural", /^R\d+ から、\d+ 分前。/],
+    ["es-ES-ElviraNeural", /^De R\d+, hace \d+ minutos\. /],
+    ["fr-FR-DeniseNeural", /^Envoyé par R\d+, il y a \d+ minutes\. /],
+    ["de-DE-KatjaNeural", /^Von R\d+, vor \d+ Minuten\. /],
+  ];
+  let now = 63_000_000;
+  for (const [voice, intro] of intros) {
+    const spoken = await waitingBehind((now += 100_000), { sayWaited: true, voice }, 95, false);
+    const answerR = spoken.find((t) => t.includes("Answer in R"));
+    assert.ok(answerR, `${voice}: R was read: ${JSON.stringify(spoken)}`);
+    assert.match(answerR, intro, voice);
+  }
 });
 
 test("a waiting reply's intro is in the language of what is read of it, not of its answer", async () => {

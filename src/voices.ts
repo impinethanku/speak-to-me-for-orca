@@ -5,6 +5,7 @@
 
 import { voiceName } from "./text.ts";
 import type { MessageKey } from "./i18n.ts";
+import { isGptSovitsVoice } from "./gptsovits.ts";
 
 export const OFFLINE_ENGINES = ["win", "say", "pocket", "sherpa", "espeak", "flite", "custom"] as const;
 export type OfflineEngine = (typeof OFFLINE_ENGINES)[number];
@@ -52,17 +53,23 @@ export const listedVoice = (v: { ShortName: string; Locale: string }, offline: b
   isApiVoice(v.ShortName) ? shownVoiceName(v, offline) : `${shownVoiceName(v, offline)} (${detail})`;
 
 /** Where text goes when read with a voice: Microsoft, this computer, or the person's own server. */
-export type VoiceClass = "edge" | "offline" | "server";
-export const voiceClass = (shortName: string): VoiceClass => (isApiVoice(shortName) ? "server" : isOfflineVoice(shortName) ? "offline" : "edge");
+export type VoiceClass = "edge" | "offline" | "server" | "gpt";
+export const voiceClass = (shortName: string): VoiceClass => (isApiVoice(shortName) ? "server" : isGptSovitsVoice(shortName) ? "gpt" : isOfflineVoice(shortName) ? "offline" : "edge");
 
 /** How far the text travels with each class: this computer, the person's own server, Microsoft. */
-const EXPOSURE: Record<VoiceClass, number> = { offline: 0, server: 1, edge: 2 };
+const EXPOSURE: Record<VoiceClass, number> = { offline: 0, server: 1, gpt: 1, edge: 2 };
 /**
  * Whether the usual voice may read what a failed voice (a bot's own) could not. Never onto a more
  * exposed service: text meant for this computer or the person's server is never sent to Microsoft
  * instead, and offline text never leaves the computer. The panel and the worker both ask this.
  */
-export const mayFallBack = (failed: string, usual: string) => EXPOSURE[voiceClass(usual)] <= EXPOSURE[voiceClass(failed)];
+export const mayFallBack = (failed: string, usual: string) => {
+  const a = voiceClass(failed);
+  const b = voiceClass(usual);
+  // GPT-SoVITS text goes to its own server; never cross that boundary in either direction.
+  if (a === "gpt" || b === "gpt") return a === b;
+  return EXPOSURE[b] <= EXPOSURE[a];
+};
 
 /** The primary language subtag decides the match: picking "English (US)" keeps en-GB voices too. */
 export const sameLanguage = (locale: string, lang: string) => locale.split("-")[0]?.toLowerCase() === lang.split("-")[0]?.toLowerCase();
@@ -90,7 +97,7 @@ export function offeredVoices<T extends { ShortName: string; Locale: string }>(v
  */
 export function freshVoices<T extends { ShortName: string; Offline?: boolean }>(fetched: T[], saved: T[], current: string, failed: readonly string[] = []): { voices: T[]; complete: boolean; warn: boolean; missing?: "edge" | "offline" } {
   const offline = (v: T) => v.Offline === true || isOfflineVoice(v.ShortName);
-  const online = (v: T) => !offline(v) && !isApiVoice(v.ShortName);
+  const online = (v: T) => !offline(v) && !isApiVoice(v.ShortName) && !isGptSovitsVoice(v.ShortName);
   const onlineCame = !failed.includes("edge") && (!fetched.length || fetched.some(online));
   const failedEngine = (v: T) => offline(v) && failed.some((engine) => engine === engineOf(v.ShortName));
   const listed = new Set(fetched.map((v) => v.ShortName));
@@ -134,7 +141,7 @@ export function replacementVoice<T extends { ShortName: string; Locale: string; 
   const wanted = voiceClass(current);
   if (wanted === "server") return undefined;
   if (failed.includes(wanted === "edge" ? "edge" : (engineOf(current) ?? ""))) return undefined;
-  const classOf = (v: T): VoiceClass => (isApiVoice(v.ShortName) ? "server" : v.Offline === true || isOfflineVoice(v.ShortName) ? "offline" : "edge");
+  const classOf = (v: T): VoiceClass => (isApiVoice(v.ShortName) ? "server" : isGptSovitsVoice(v.ShortName) ? "gpt" : v.Offline === true || isOfflineVoice(v.ShortName) ? "offline" : "edge");
   const same = voices.filter((v) => classOf(v) === wanted);
   const engine = engineOf(current);
   // "en-US-JennyNeural" -> "en-US": an Edge name is its locale and a name.

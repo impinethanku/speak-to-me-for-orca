@@ -10,6 +10,7 @@ type Kept = {
   mutedBots: unknown;
   mutedWords: unknown;
   apiTts: unknown;
+  gptsovits?: unknown;
 };
 
 /**
@@ -27,5 +28,6 @@ export function resetSettings<S extends Kept>(defaults: S, defaultRules: S["rule
     mutedBots: current.mutedBots,
     mutedWords: current.mutedWords,
     apiTts: current.apiTts,
+    ...(current.gptsovits !== undefined ? { gptsovits: current.gptsovits } : {}),
   };
 }

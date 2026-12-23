@@ -15,6 +15,7 @@ import { close, listVoices, synthesize, type Prosody, type Voice } from "./tts.t
 import * as chat from "./sources/chat.ts";
 import { openChat } from "./openchat.ts";
 import * as terminal from "./sources/transcripts.ts";
+import * as remote from "./sources/remote.ts";
 import type { Conversation, Reply } from "./replies.ts";
 import { engine } from "./sqlite.ts";
 import { focus } from "./sources/focus.ts";
@@ -28,6 +29,7 @@ import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
 import { offlineSynthesize, offlineVoices } from "./engines.ts";
 import { isApiVoice, isOfflineVoice, OFFLINE_ENGINES } from "./voices.ts";
 import { serverSynthesize, serverVoice } from "./servervoice.ts";
+import { GptSovitsError, gptSovitsListed, gptSovitsSynthesize, isGptSovitsVoice, type GptSovitsConfig } from "./gptsovits.ts";
 
 // ---------- speech ----------
 
@@ -39,7 +41,7 @@ const MAX_TEXT = 2000;
 /** No retry starts after this long, so a request settles before the panel's 60 s timeout. */
 const RETRY_BUDGET_MS = 20_000;
 
-type SpeakInput = Prosody & { text: string; lang?: string };
+type SpeakInput = Prosody & { text: string; lang?: string; gptsovits?: GptSovitsConfig };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -56,6 +58,13 @@ const serial = <T>(job: () => Promise<T>): Promise<T> => {
   queue = next.catch(() => {});
   return next;
 };
+/** GPT-SoVITS is slow and has its own server lock; it must not hold up Edge requests. */
+let gptQueue: Promise<unknown> = Promise.resolve();
+const gptSerial = <T>(job: () => Promise<T>): Promise<T> => {
+  const next = gptQueue.then(job, job);
+  gptQueue = next.catch(() => {});
+  return next;
+};
 
 function invalid(message: string): Error {
   return Object.assign(new Error(message), { code: "invalid_params" });
@@ -64,11 +73,27 @@ function invalid(message: string): Error {
 let lastPrefs: bg.Prefs | undefined;
 
 export async function speak(input: unknown, signal?: AbortSignal) {
-  const { text, voice, rate, pitch, volume, lang, server } = (input ?? {}) as Partial<SpeakInput>;
+  const { text, voice, rate, pitch, volume, lang, server, gptsovits } = (input ?? {}) as Partial<SpeakInput>;
   if (typeof text !== "string" || !text.trim() || text.length > MAX_TEXT) throw invalid("text must be 1-2000 characters");
   if (![voice, rate, pitch, volume].every((v) => typeof v === "string")) throw invalid("voice, rate, pitch and volume are strings");
   if (lang !== undefined && typeof lang !== "string") throw invalid("lang is a string");
   const prosody = { voice, rate, pitch, volume, lang, server } as Prosody;
+  if (isGptSovitsVoice(prosody.voice)) {
+    const config = gptsovits ?? bg.currentPrefs()?.gptsovits;
+    if (!config) throw invalid(translate(bg.currentLocale(), "errors.gptNotConfigured"));
+    return gptSerial(async () => {
+      try {
+        const audio = (await gptSovitsSynthesize(text, config, prosody, signal)).toString("base64");
+        return { audio, boundaries: [], format: config.mediaType };
+      } catch (error) {
+        if (error instanceof GptSovitsError) {
+          const key = error.code === "timeout" ? "errors.gptTimeout" : error.code === "audio" ? "errors.gptAudio" : error.code === "connection" ? "errors.gptConnection" : "errors.gptResponse";
+          throw new Error(translate(bg.currentLocale(), key, { error: error.message }));
+        }
+        throw error;
+      }
+    });
+  }
   if (isApiVoice(prosody.voice)) {
     // Not in the line: each server request runs as soon as it comes, with its own timeout.
     const clip = await serverSynthesize(text, prosody, signal);
@@ -80,6 +105,7 @@ export async function speak(input: unknown, signal?: AbortSignal) {
       const clip = await offlineSynthesize(text, prosody, signal);
       return { audio: Buffer.from(clip.audio).toString("base64"), boundaries: clip.boundaries, format: clip.format };
     });
+
   }
   return serial(async () => {
     const started = Date.now();
@@ -118,20 +144,33 @@ export async function voices(): Promise<{ voices: Voice[]; failed: string[] }> {
   const installed = offline.status === "fulfilled" ? offline.value.voices : [];
   const failed = [...(edge.status === "rejected" ? ["edge"] : []), ...(offline.status === "fulfilled" ? offline.value.failed : OFFLINE_ENGINES)];
   const server = serverVoice(lastPrefs?.apiTts);
-  if (edge.status === "fulfilled") return { voices: [...edge.value, ...installed, ...server], failed };
-  if (installed.length || server.length) return { voices: [...installed, ...server], failed };
+  const gpt = gptSovitsListed(lastPrefs?.gptsovits);
+  if (edge.status === "fulfilled") return { voices: [...edge.value, ...installed, ...gpt, ...server], failed };
+  if (installed.length || server.length || gpt.length) return { voices: [...installed, ...gpt, ...server], failed };
   throw edge.reason;
 }
 
 // ---------- replies ----------
 
-type Known = chat.ChatConversation | terminal.TranscriptConversation;
+type Known = chat.ChatConversation | terminal.TranscriptConversation | remote.RemoteConversation;
 /** The last listing, so `replies` and `pulse` know where a conversation lives without listing again. */
 const known = new Map<string, Known>();
 let listedAt = 0;
 let listing: Promise<{ conversations: Conversation[]; problems: string[] }> | undefined;
 /** Listing walks the transcript folders; the panel's pulse asks often, so answers are reused briefly. */
 const LIST_TTL_MS = 8_000;
+
+/**
+ * Chats on the paired Orca servers in the settings. A slow or offline server must not hold up local
+ * replies: the listing and the reads answer with what is known, and the CLI runs beside the reading.
+ */
+const remotes = remote.remoteChats(() => bg.currentPrefs()?.remoteEnvironments ?? []);
+function remoteList(): { conversations: remote.RemoteConversation[]; problems: string[] } {
+  const { conversations, problems } = remotes.list();
+  return { conversations, problems: problems.map((problem) => translate(bg.currentLocale(), "errors.remoteUnreadable", problem)) };
+}
+
+const remoteConversation = (id: string) => remotes.list().conversations.find((c) => c.id === id);
 
 const publicShape = ({ id, source, agent, title, place, path, updatedAt, askedAt }: Known): Conversation => ({
   id,
@@ -164,8 +203,10 @@ async function list(force = false) {
     } catch (error) {
       problems.push(translate(bg.currentLocale(), "errors.transcriptsUnreadable", { message: (error as Error).message }));
     }
+    const remoteChats = remoteList();
+    problems.push(...remoteChats.problems);
     known.clear();
-    for (const c of [...chats, ...terminals]) known.set(c.id, c);
+    for (const c of [...chats, ...terminals, ...remoteChats.conversations]) known.set(c.id, c);
     const conversations = [...known.values()].sort((a, b) => b.updatedAt - a.updatedAt).map(publicShape);
     return { conversations, problems };
   })();
@@ -183,6 +224,11 @@ async function find(id: string): Promise<Known> {
 export async function replies(input: unknown): Promise<Reply[]> {
   const { conversationId, limit = 30 } = (input ?? {}) as { conversationId?: string; limit?: number };
   if (typeof conversationId !== "string") throw invalid("conversationId is required");
+  if (conversationId.startsWith("remote:")) {
+    const conversation = remoteConversation(conversationId);
+    if (!conversation) throw Object.assign(new Error(translate(bg.currentLocale(), "errors.conversationGone")), { code: "action_failed" });
+    return remote.toReplies(conversation, await remotes.read(conversation)).slice(-limit);
+  }
   const c = await find(conversationId);
   const list = c.source === "chat"
     ? await chat.replies((c as chat.ChatConversation).id.slice("chat:".length), (c as chat.ChatConversation).epoch, limit)
@@ -193,6 +239,7 @@ export async function replies(input: unknown): Promise<Reply[]> {
 
 /** Changes whenever the conversation may have a new or longer reply. Costs one lookup or one stat. */
 async function fingerprint(c: Known): Promise<string> {
+  if (c.id.startsWith("remote:")) return `${c.id}|${(c as remote.RemoteConversation).updatedAt}`;
   if (c.source === "chat") return `${c.id}|${await chat.revision(c.id.slice("chat:".length))}`;
   const s = await stat((c as terminal.TranscriptConversation).file);
   return `${c.id}|${s.size}|${s.mtimeMs}`;
@@ -210,8 +257,8 @@ export function latestAsked(conversations: Conversation[]): Conversation | undef
 export async function current(conversations: Conversation[]): Promise<{ id: string | null; how: "tab" | "folder" | "latest" | "empty-chat" }> {
   const f = await focus();
   if (f?.chatSessionId) {
-    const id = `chat:${f.chatSessionId}`;
-    if (conversations.some((c) => c.id === id)) return { id, how: "tab" };
+    const id = remote.conversationForSession(conversations, f.chatSessionId);
+    if (id) return { id, how: "tab" };
     // A chat with no reply yet is not listed; show it as empty rather than another chat.
     return { id: null, how: "empty-chat" };
   }
@@ -235,6 +282,13 @@ export async function pulse(input: unknown) {
   return { conversationId: c.id, fingerprint: await fingerprint(c), how, bot: botFolder((c as { home?: string }).home) ?? null };
 }
 
+/** Every chat's revision. A computer with no Orca chats of its own has no chat database to ask, and still reads remote ones. */
+export async function revisions(): Promise<Map<string, string>> {
+  const revs = chat.available() ? await chat.revisions() : new Map<string, string>();
+  for (const c of remotes.list().conversations) revs.set(c.id, String(c.updatedAt));
+  return revs;
+}
+
 /**
  * Speech sockets and file reads can fail after the request that started them has answered. Such a
  * stray error must cost one log line, never the worker: Orca stops a plugin that keeps crashing.
@@ -255,6 +309,7 @@ const plain = (answer: unknown): unknown => JSON.parse(JSON.stringify(answer) ??
 
 const activate: Activate = (orca) => {
   guard();
+
   /**
    * Every panel request is registered here, so none can answer with something the bridge refuses.
    * An error meant for the person goes to the panel in its language; any other goes as it is.
@@ -270,6 +325,7 @@ const activate: Activate = (orca) => {
   handle("speak", (input, { signal }) => speak(input, signal));
   handle("voices", () => voices());
   handle("conversations", async (input) => {
+
     const { force = false } = (input ?? {}) as { force?: boolean };
     return { ...(await list(force)), engine: await engine() };
   });
@@ -294,10 +350,20 @@ const activate: Activate = (orca) => {
     return { ...(await pulse(input)), muted: bg.isMuted(), waiting: bg.waitingUp() };
   });
   bg.start({
-    chats: () => chat.conversations(),
-    revisions: () => chat.revisions(),
-    chatReplies: (sessionId, epoch) => chat.replies(sessionId, epoch),
-    lastAsked: (sessionId) => chat.lastAsked(sessionId),
+    chats: async () => [...(chat.available() ? await chat.conversations() : []), ...remotes.list().conversations],
+    revisions,
+    chatReplies: async (sessionId, epoch) => {
+      if (!sessionId.startsWith("remote:")) return chat.replies(sessionId, epoch);
+      const conversation = remoteConversation(sessionId);
+      if (!conversation) return [];
+      const read = remotes.latest(conversation);
+      return read && remote.latestReplies(conversation, read);
+    },
+    lastAsked: async (sessionId) => {
+      if (!sessionId.startsWith("remote:")) return chat.lastAsked(sessionId);
+      const conversation = remoteConversation(sessionId);
+      return conversation ? remotes.asked(conversation) : 0;
+    },
     pulse: (wanted) => pulse({ conversationId: wanted }),
     replies: (conversationId) => replies({ conversationId }),
     speak,
