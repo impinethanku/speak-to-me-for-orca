@@ -1,0 +1,119 @@
+name: credits
+# Adds each merged pull request to the README credits: its type (Feat, Fix or
+# Docs, from the labels), its title as a link, and its author.
+# It runs on each push to main and asks GitHub which pull requests that push
+# merged, because GitHub blocks pull_request_target on public repositories by
+# default. The token can write, so this workflow only checks out main, never a
+# pull request's branch. The title is untrusted text: it is read from GitHub's
+# answer, a JSON file, by scripts/credits.mjs, which escapes it, and is never put
+# in a shell command or an expression. Only pull request numbers go between jobs.
+# The README commit starts no new run, as GitHub starts none for a push made with
+# GITHUB_TOKEN; if it did, that run would find no pull request and end.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Number of a merged pull request to credit
+        required: true
+        type: number
+permissions:
+  pull-requests: read
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      prs: ${{ steps.find.outputs.prs }}
+    steps:
+      - name: Find merged pull requests
+        id: find
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_INPUT: ${{ inputs.pr }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            prs=$(jq -nc '[env.PR_INPUT | tonumber]')
+          else
+            # A merged pull request's merge_commit_sha is one of the pushed
+            # commits: the merge commit, the squashed commit, or the last of the
+            # rebased ones. GitHub may show a merge a little after the push, and
+            # then a push without a pull request looks the same, so always look
+            # four times, a while apart, and use the last answer.
+            prs=
+            for look in 1 2 3 4; do
+              sleep "${CREDITS_RETRY_SECONDS:-15}"
+              if found=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100" |
+                jq -c --slurpfile push "$GITHUB_EVENT_PATH" '
+                  ($push[0] | [.after, .commits[].id]) as $pushed
+                  | map(select(.merged_at and (.merge_commit_sha | IN($pushed[]))))
+                  | sort_by(.merged_at, .number) | map(.number)'); then
+                prs=$found
+              fi
+              echo "look $look: ${found:-no answer}"
+            done
+            if [ -z "$prs" ]; then
+              echo "::error::could not read the pull requests"
+              exit 1
+            fi
+          fi
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+  credits:
+    needs: find
+    if: needs.find.outputs.prs != '[]'
+    permissions:
+      contents: write
+      pull-requests: read
+    strategy:
+      # One at a time, so the credits are in the order of merging.
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.find.outputs.prs) }}
+    concurrency:
+      group: credits-${{ matrix.pr }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Commit changed credits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ matrix.pr }}
+        run: |
+          pr_json="$RUNNER_TEMP/pr.json"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$pr_json"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Other merges may push first, several at once: each time, start
+          # again from the new main and build the READMEs again. Every run
+          # that is still waiting gets in within as many tries as there are
+          # runs, and the random part of the wait keeps them from pushing in
+          # step. CREDITS_RETRY_SECONDS only exists so the tests need not wait.
+          # Any step of a try that fails, such as a fetch while GitHub is down
+          # for a moment, only ends that try: the next one starts again from
+          # main, and after the last one the run fails with an error.
+          tries=10
+          delay=${CREDITS_RETRY_SECONDS:-3}
+          for ((attempt = 1; attempt <= tries; attempt++)); do
+            if ((attempt > 1)); then
+              sleep $(( (attempt <= 5 ? attempt - 1 : 5) * delay + RANDOM % (delay + 1) ))
+              if ! { git fetch origin main && git reset --hard origin/main; }; then continue; fi
+            fi
+            if ! node scripts/credits.mjs readme --pr-json "$pr_json" --owner "$GITHUB_REPOSITORY_OWNER" --repo "$GITHUB_REPOSITORY"; then continue; fi
+            if git diff --quiet -- README.md README.ko.md; then exit 0; fi
+            if git add README.md README.ko.md && git commit -m "README: credit #$PR_NUMBER" && git push origin HEAD:main; then exit 0; fi
+          done
+          echo "::error::could not push the credits after $tries tries"
+          exit 1

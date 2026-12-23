@@ -247,30 +247,38 @@ function guard() {
   process.on("uncaughtException", (error) => console.error("Speak to Me: uncaught exception:", error));
 }
 
+/**
+ * An answer as Orca's panel bridge takes it: plain JSON, or it refuses the whole answer. Optional
+ * fields are left out rather than sent as undefined; no answer at all is null.
+ */
+const plain = (answer: unknown): unknown => JSON.parse(JSON.stringify(answer) ?? "null");
+
 const activate: Activate = (orca) => {
   guard();
-  orca.panels.handle("speak", (input, { signal }) => speak(input, signal));
-  orca.panels.handle("voices", () => voices());
-  orca.panels.handle("conversations", async (input) => {
+  /** Every panel request is registered here, so none can answer with something the bridge refuses. */
+  const handle = (name: string, handler: Parameters<typeof orca.panels.handle>[1]) => orca.panels.handle(name, async (input, context) => plain(await handler(input, context)));
+  handle("speak", (input, { signal }) => speak(input, signal));
+  handle("voices", () => voices());
+  handle("conversations", async (input) => {
     const { force = false } = (input ?? {}) as { force?: boolean };
     return { ...(await list(force)), engine: await engine() };
   });
-  orca.panels.handle("replies", (input) => replies(input));
-  orca.panels.handle("setMuted", (input) => bg.setMuted(Boolean((input as { muted?: boolean } | undefined)?.muted)));
-  orca.panels.handle("playing", (input) => {
+  handle("replies", (input) => replies(input));
+  handle("setMuted", (input) => bg.setMuted(Boolean((input as { muted?: boolean } | undefined)?.muted)));
+  handle("playing", (input) => {
     const { id, finished, sounded, chat } = (input ?? {}) as bg.Playing;
     bg.panelPlays(id, finished, sounded, chat);
   });
-  orca.panels.handle("bots", () => bots());
-  orca.panels.handle("shortcuts", () => shortcuts());
-  orca.panels.handle("setShortcut", (input) => {
+  handle("bots", () => bots());
+  handle("shortcuts", () => shortcuts());
+  handle("setShortcut", (input) => {
     const { command = "", key = "" } = (input ?? {}) as { command?: string; key?: string };
     const result = setShortcut(command, key, undefined, bg.currentLocale());
     bg.refreshState(); // the tooltips name the keys
     anywhere(); // and the keys outside Orca follow
     return result;
   });
-  orca.panels.handle("pulse", async (input) => {
+  handle("pulse", async (input) => {
     const { visible = true, prefs, playing } = (input ?? {}) as { visible?: boolean; prefs?: bg.Prefs; playing?: bg.Playing };
     bg.panelPulse(visible, prefs, playing);
     return { ...(await pulse(input)), muted: bg.isMuted(), waiting: bg.waitingUp() };
