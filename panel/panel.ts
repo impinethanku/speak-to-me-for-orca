@@ -14,6 +14,7 @@ import type { Conversation, Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
 import { genderName, localeOf, sampleKeyFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
+import { ago as agoIn } from "../src/ago.ts";
 
 const locale = localeOf(orca.locale || navigator.language);
 document.documentElement.lang = locale;
@@ -526,16 +527,7 @@ const shownText = (reply: Reply, whole: boolean) => {
   return whole ? text : text.replace(/\n\s*\n/g, "\n");
 };
 
-const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "short" });
-function ago(ms: number): string {
-  if (!ms) return "";
-  const seconds = Math.round((ms - Date.now()) / 1000);
-  const abs = Math.abs(seconds);
-  if (abs < 45) return t("replies.justNow");
-  if (abs < 3600) return rtf.format(Math.round(seconds / 60), "minute");
-  if (abs < 86400) return rtf.format(Math.round(seconds / 3600), "hour");
-  return rtf.format(Math.round(seconds / 86400), "day");
-}
+const ago = (ms: number) => agoIn(locale, ms, t("replies.justNow"));
 
 const CURRENT = "current";
 
