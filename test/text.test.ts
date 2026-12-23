@@ -152,3 +152,13 @@ test("a Korean reply with Han characters is not read as Chinese", () => {
     assert.equal(speechLangOf(voice, "设置里的 한국어 选项已经打开。"), "zh", voice);
   }
 });
+
+test("a Chinese reply full of file names and identifiers is still Chinese, an English one quoting Chinese is not", () => {
+  const voice = "en-US-AvaMultilingualNeural";
+  assert.equal(speechLangOf(voice, "我修改了 README.md 和 package.json 里的 version 字段"), "zh");
+  assert.equal(speechLangOf(voice, "已更新 src/locales/zh-CN.ts 中的 voice.inUse 和 player.prevTitle。"), "zh");
+  assert.equal(speechLangOf(voice, "The menu now says 设置 instead of Settings."), "en");
+  assert.equal(speechLangOf(voice, "I renamed the button to 打开文件夹 so it matches Orca."), "en");
+  assert.equal(speechLangOf(voice, "README.md 파일의 大韓民國 표기를 고쳤습니다."), "en");
+  assert.equal(speechLangOf(voice, "I fixed the README."), "en");
+});

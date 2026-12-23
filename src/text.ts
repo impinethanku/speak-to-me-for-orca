@@ -43,7 +43,9 @@ export const speechLangOf = (voice: string, text = ""): SpeechLang => {
   const prose = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ").replace(/\]\([^)]*\)/g, "]");
   if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(prose) || /^ja/i.test(voice)) return "en";
   const han = (prose.match(/\p{Script=Han}/gu) ?? []).length;
-  const latin = (prose.match(/\p{Script=Latin}/gu) ?? []).length;
+  // A Han character is about a word, so Latin is counted in words: a file name, path or identifier
+  // ("package.json", "src/i18n.ts") is one, as a Chinese reader would hear it.
+  const latin = (prose.match(/[\p{Script=Latin}\p{N}_.\/\\'’-]*\p{Script=Latin}[\p{Script=Latin}\p{N}_.\/\\'’-]*/gu) ?? []).length;
   // Hangul counts too, so a Korean answer with a few Han characters is not read as Chinese.
   const hangul = (prose.match(/\p{Script=Hangul}/gu) ?? []).length;
   return han > latin + hangul ? "zh" : /^zh/i.test(voice) ? "zh" : "en";

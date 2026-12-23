@@ -12,9 +12,9 @@ import { botFolder } from "./bots.ts";
 import { createPlayer, playOnce, PlayerError, type AudioFormat, type Player } from "./player.ts";
 import type { Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
-import { speechLangOf, splitSentences } from "./text.ts";
+import { speechLangOf, splitSentences, type SpeechLang } from "./text.ts";
 import { errorIn, localeOf, translate, type Locale } from "./i18n.ts";
-import { isOfflineVoice, mayFallBack, type ServerConfig } from "./voices.ts";
+import { isApiVoice, isOfflineVoice, mayFallBack, type ServerConfig } from "./voices.ts";
 
 export type Prefs = {
   autoRead: boolean;
@@ -327,10 +327,17 @@ export async function setMuted(next: boolean, announce = false) {
   stopReading();
   showState();
   deps?.log(`Speak to Me: auto-read ${muted ? "off" : "on"}`);
-  if (announce) {
-    const lang = speechLangOf(prefs?.voice ?? "");
-    await say(translate(lang === "zh" ? "zh-CN" : "en", muted ? "speech.autoReadOff" : "speech.autoReadOn"));
-  }
+  if (announce) await say(translate(noteLocale(prefs?.voice ?? ""), muted ? "speech.autoReadOff" : "speech.autoReadOn"));
+}
+
+/**
+ * The on/off note is said in the panel's language when the voice is known to read it: for Chinese, a
+ * Chinese online voice or a multilingual one. Only an online voice's name says its languages; an offline
+ * or server voice may read English only, so it says the note in English, which every voice reads.
+ */
+function noteLocale(voice: string): Locale {
+  if (currentLocale() !== "zh-CN" || isOfflineVoice(voice) || isApiVoice(voice)) return "en";
+  return /^zh-/i.test(voice) || /Multilingual/.test(voice) ? "zh-CN" : "en";
 }
 
 /** A spoken note whose speech takes longer than this is dropped: heard late, it would only confuse. */
@@ -686,8 +693,9 @@ async function tick() {
     // long it waited" on, how long they waited when it has been a while: with several sessions
     // running, "From charly, three minutes ago" is what ties the voice back to the agent.
     const waited = Date.now() - next.since;
-    const ago = prefs.sayWaited && waited >= 90_000 ? `, ${timeAgo(waited)}` : "";
+    // One language for the whole intro: the wait is said in the language its "From" is.
     const lang = speechLangOf(voiceOf(chat) ?? prefs.voice, reply.answer);
+    const ago = prefs.sayWaited && waited >= 90_000 ? `, ${timeAgo(waited, lang)}` : "";
     const from = conversationId === chat.id || introduced.has(reply.id) ? "" : ago ? translate(lang === "zh" ? "zh-CN" : "en", "speech.fromWaited", { bot: botName(chat), ago: ago.slice(2) }) : translate(lang === "zh" ? "zh-CN" : "en", "speech.from", { bot: botName(chat) });
     deps.log(`Speak to Me: reading ${note ? "a note from " : interrupt ? "a question from " : ""}${reply.id}`);
     // When its notes were already read, only the answer is left to read.
@@ -708,9 +716,8 @@ function shifted(value: string, delta: number, unit: string): string {
   return `${sum >= 0 ? "+" : ""}${sum}${unit}`;
 }
 
-/** "a minute ago", "three minutes ago", hours past sixty: for the spoken intro of a waiting reply. */
-function timeAgo(ms: number): string {
-  const lang = speechLangOf(prefs?.voice ?? "");
+/** "a minute ago", "three minutes ago", hours past sixty: for the spoken intro of a waiting reply, in its language. */
+function timeAgo(ms: number, lang: SpeechLang): string {
   const t = (key: "time.minuteAgo" | "time.minutesAgo" | "time.hourAgo" | "time.hoursAgo", params?: Record<string, number>) => translate(lang === "zh" ? "zh-CN" : "en", key, params);
   const m = Math.round(ms / 60_000);
   if (m < 60) return m <= 1 ? t("time.minuteAgo") : t("time.minutesAgo", { n: m });

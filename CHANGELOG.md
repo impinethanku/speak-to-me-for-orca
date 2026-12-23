@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Menus and settings follow Orca's language: English or Simplified Chinese. The status bar, spoken notes and shortcut labels follow it too.
-- Chinese replies are read with Chinese insertions for code, tables, IDs and websites; Chinese link labels that only say "open" or "view" are skipped.
+- Menus and settings follow Orca's language: English or Simplified Chinese. After changing it, open the panel again. The status bar, shortcut labels and voice errors follow it too. So does the "Speak to Me on/off" note when the voice can read Chinese (a Chinese or multilingual online voice); any other voice says it in English.
+- Chinese replies are read with Chinese insertions for code, tables, IDs and websites, also when they name many files or identifiers; Chinese link labels that only say "open" or "view" are skipped. A waiting reply's "From …" and how long it waited are said in the reply's language.
 - SSML declares the voice's language, so Chinese voices are tagged `zh-CN`; Chinese sentences no longer get an extra English full stop.
 - Added `README.zh-CN.md`.
 

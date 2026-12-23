@@ -999,7 +999,7 @@ test("notes are read when the saved settings do not say either way", () =>
   }, { notes: undefined }));
 
 /** Two chats: P's answer hangs while R's answer waits `seconds`, then R gains a question if asked; what is read, in order. */
-async function waitingBehind(now: number, overrides: Record<string, unknown>, seconds: number, question: boolean) {
+async function waitingBehind(now: number, overrides: Record<string, unknown>, seconds: number, question: boolean, answer = "Answer in R.") {
   mock.timers.enable({ apis: ["setInterval", "Date"], now });
   const run = async (seconds: number) => {
     for (let i = 0; i < seconds; i++) {
@@ -1031,7 +1031,7 @@ async function waitingBehind(now: number, overrides: Record<string, unknown>, se
     replies.P = [{ ...reply(ids[0], "1"), answer: "Answer in P.", full: "Answer in P." }];
     revision++;
     await run(5);
-    replies.R = [{ ...reply(ids[1], "1"), answer: "Answer in R.", full: "Answer in R." }];
+    replies.R = [{ ...reply(ids[1], "1"), answer, full: answer }];
     revision++;
     await run(seconds);
     if (question) {
@@ -1076,6 +1076,13 @@ test("with saying the wait on, a reply that waited long says how long", async ()
   const answerR = spoken.find((t) => t.includes("Answer in R"));
   assert.ok(answerR, `R was read: ${JSON.stringify(spoken)}`);
   assert.match(answerR, /^From R60000000, \d+ minutes ago\. Answer in R\./);
+});
+
+test("a Chinese reply that waited long says who and how long in Chinese, with the usual English voice", async () => {
+  const spoken = await waitingBehind(61_000_000, { sayWaited: true }, 95, false, "我改好了。");
+  const answerR = spoken.find((t) => t.includes("我改好了"));
+  assert.ok(answerR, `R was read: ${JSON.stringify(spoken)}`);
+  assert.match(answerR, /^来自 R61000000，\d+ 分钟前。 ?我改好了。/);
 });
 
 test("with the tone by kind off, questions and notes keep the person's pitch and speed", () =>
@@ -1513,6 +1520,41 @@ test("the spoken on/off note goes to a server voice with the server's settings, 
       assert.equal(input.voice, "api:alloy");
       assert.deepEqual(input.server, server);
     }
+  } finally {
+    background.stop();
+  }
+});
+
+test("the spoken on/off note follows the panel's language when the voice can read it", async () => {
+  const notes: string[] = [];
+  background.start({
+    chats: async () => [],
+    revisions: async () => new Map(),
+    chatReplies: async () => [],
+    lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: "", fingerprint: "" }),
+    replies: async () => [],
+    speak: async (input) => {
+      notes.push((input as { text: string }).text);
+      throw new Error("no sound in tests");
+    },
+    synth: () => new Promise(() => {}),
+    log: () => {},
+  });
+  const heard = async (locale: string, voice: string) => {
+    background.panelPulse(false, { ...(prefs as object), locale, voice } as never);
+    notes.length = 0;
+    await background.toggleMuted();
+    await background.toggleMuted();
+    return notes.join(" ");
+  };
+  try {
+    assert.equal(await heard("zh-CN", "en-US-AvaMultilingualNeural"), "自动朗读已关闭。 自动朗读已开启。");
+    assert.equal(await heard("zh-CN", "zh-CN-XiaoxiaoNeural"), "自动朗读已关闭。 自动朗读已开启。");
+    // A voice that may not read Chinese says it in English rather than not at all.
+    assert.equal(await heard("zh-CN", "en-US-AriaNeural"), "Speak to Me off. Speak to Me on.");
+    assert.equal(await heard("zh-CN", "say:Alex"), "Speak to Me off. Speak to Me on.");
+    assert.equal(await heard("en", "zh-CN-XiaoxiaoNeural"), "Speak to Me off. Speak to Me on.");
   } finally {
     background.stop();
   }
