@@ -2,7 +2,7 @@
 //   node scripts/credits.mjs readme  --pr-json <file> --owner <owner> --repo <owner/name>
 //   node scripts/credits.mjs release --tag <tag> --prs <file> --body <file> --out <file> --owner <owner> --repo <owner/name>
 // `readme` adds one list line per merged pull request to the Credits section of
-// README.md and README.ko.md. `release` adds a "Contributors" list to release
+// every file in READMES. `release` adds a "Contributors" list to release
 // notes, with each pull request that list doesn't have yet, even one the notes
 // link to elsewhere. Both skip bots and the repository owner, and running either
 // again for the same pull request changes nothing.
@@ -16,9 +16,11 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
+// The only list of the READMEs that get credits; credits.yml commits README*.md.
 export const READMES = {
   'README.md': { heading: '## Credits', lead: 'Thanks also to everyone who sent a pull request:' },
   'README.ko.md': { heading: '## 만든 사람들', lead: '풀 리퀘스트를 보내 주신 분들께도 감사드립니다:' },
+  'README.zh-CN.md': { heading: '## 致谢', lead: '也感谢每一位提交 pull request 的人：' },
 }
 
 export const RELEASE_HEADING = '**Contributors**'
@@ -247,7 +249,7 @@ function runReadme(values, root) {
     return
   }
   const entry = { url: pullUrl(values.repo, pr.number), line: readmeLine(pr, values.repo) }
-  // Work out both files before writing either, so a missing heading leaves both untouched.
+  // Work out every file before writing any, so a missing heading leaves them all untouched.
   const changes = Object.entries(READMES).map(([file, place]) => {
     const path = join(root, file)
     const before = readFileSync(path, 'utf8')

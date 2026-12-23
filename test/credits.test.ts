@@ -21,6 +21,7 @@ const REPO = "impinethanku/speak-to-me-for-orca";
 const OWNER = "impinethanku";
 const EN = READMES["README.md"];
 const KO = READMES["README.ko.md"];
+const ZH = READMES["README.zh-CN.md"];
 const url = (n: number) => `https://github.com/${REPO}/pull/${n}`;
 const pr = (n: number, title: string, login = "espetro", labels: string[] = ["enhancement"]) => ({ number: n, title, login, labels });
 const entry = (p: ReturnType<typeof pr>) => ({ url: url(p.number), line: readmeLine(p, REPO) });
@@ -144,6 +145,23 @@ test("addPullRequest writes the Korean lead-in with the same title and leaves la
     `## 만든 사람들\n\nWhalesong을 바탕으로 만들었습니다.\n\n풀 리퀘스트를 보내 주신 분들께도 감사드립니다:\n\n${readmeLine(P14, REPO)}\n\n## 다음\n\n그대로.\n`,
   );
   assert.equal(addPullRequest(out, entry(P14), KO), out);
+});
+
+test("addPullRequest writes the Chinese lead-in with the same title and leaves later sections alone", () => {
+  const text = "## 致谢\n\n基于 Whalesong 构建。\n\n\n## 下一节\n\n保持不变。\n";
+  const out = addPullRequest(text, entry(P14), ZH);
+  assert.equal(
+    out,
+    `## 致谢\n\n基于 Whalesong 构建。\n\n也感谢每一位提交 pull request 的人：\n\n${readmeLine(P14, REPO)}\n\n## 下一节\n\n保持不变。\n`,
+  );
+  assert.equal(addPullRequest(out, entry(P14), ZH), out);
+});
+
+test("every README in the repository gets credits, and they all list the same pull requests", () => {
+  const root = join(import.meta.dirname, "..");
+  assert.deepEqual(readdirSync(root).filter((f) => /^README.*\.md$/.test(f)).sort(), Object.keys(READMES).sort());
+  const listed = (file: string) => readFileSync(join(root, file), "utf8").split(/\r?\n/).filter((l) => l.startsWith("- ") && l.includes(`](https://github.com/${REPO}/pull/`));
+  for (const file of Object.keys(READMES)) assert.deepEqual(listed(file), listed("README.md"), file);
 });
 
 test("addPullRequest keeps CRLF files CRLF and refuses a missing heading", () => {
@@ -338,15 +356,18 @@ test("the real READMEs list each pull request once, in merge order, through the 
   });
 });
 
-test("the command line leaves both READMEs alone when one heading is missing", () => {
-  sandbox((dir, run, put) => {
-    writeFileSync(join(dir, "README.ko.md"), "# 제목\n");
-    const before = readFileSync(join(dir, "README.md"), "utf8");
-    // A pull request README.md doesn't list, so a write to it would show.
-    assert.ok(!before.includes(`(${url(NEW)})`));
-    assert.throws(() => run("readme", "--pr-json", put("pr.json", api(NEW, "T", "espetro", [])), "--owner", OWNER, "--repo", REPO));
-    assert.equal(readFileSync(join(dir, "README.md"), "utf8"), before);
-  });
+test("the command line leaves every README alone when one heading is missing", () => {
+  for (const broken of Object.keys(READMES)) {
+    sandbox((dir, run, put) => {
+      writeFileSync(join(dir, broken), "# No credits here\n");
+      const read = () => Object.keys(READMES).map((f) => readFileSync(join(dir, f), "utf8"));
+      const before = read();
+      // A pull request no README lists, so a write to any would show.
+      for (const text of before) assert.ok(!text.includes(`(${url(NEW)})`));
+      assert.throws(() => run("readme", "--pr-json", put("pr.json", api(NEW, "T", "espetro", [])), "--owner", OWNER, "--repo", REPO), /heading not found/);
+      assert.deepEqual(read(), before, broken);
+    });
+  }
 });
 
 test("the readme command needs --owner and writes nothing without it", () => {
