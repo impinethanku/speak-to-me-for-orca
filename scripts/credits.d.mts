@@ -17,7 +17,7 @@ export interface Pr {
   mergedAt: string
   mergeSha: string
 }
-export const READMES: Record<'README.md' | 'README.ko.md', Place>
+export const READMES: Record<'README.md' | 'README.ko.md' | 'README.zh-CN.md', Place>
 export const RELEASE_HEADING: string
 export function skipReason(login: string, type: string | undefined, owner: string | undefined): string
 export function tagFor(labels: string[]): '' | 'Feat' | 'Fix' | 'Docs'

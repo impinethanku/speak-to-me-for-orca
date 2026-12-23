@@ -1,4 +1,4 @@
-// Draws the four badges shown at the bottom of README.md and README.ko.md.
+// Draws the four badges shown at the bottom of each README.
 // Run `node scripts/badges.mjs` (or let the badges workflow run it) after
 // version, license or engines.orca changes in orca-plugin.json.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'

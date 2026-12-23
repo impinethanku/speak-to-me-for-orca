@@ -112,8 +112,8 @@ jobs:
               if ! { git fetch origin main && git reset --hard origin/main; }; then continue; fi
             fi
             if ! node scripts/credits.mjs readme --pr-json "$pr_json" --owner "$GITHUB_REPOSITORY_OWNER" --repo "$GITHUB_REPOSITORY"; then continue; fi
-            if git diff --quiet -- README.md README.ko.md; then exit 0; fi
-            if git add README.md README.ko.md && git commit -m "README: credit #$PR_NUMBER" && git push origin HEAD:main; then exit 0; fi
+            if git diff --quiet -- 'README*.md'; then exit 0; fi
+            if git add 'README*.md' && git commit -m "README: credit #$PR_NUMBER" && git push origin HEAD:main; then exit 0; fi
           done
           echo "::error::could not push the credits after $tries tries"
           exit 1
