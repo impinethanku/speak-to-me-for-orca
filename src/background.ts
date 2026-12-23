@@ -13,7 +13,7 @@ import { createPlayer, playOnce, PlayerError, type AudioFormat, type Player } fr
 import type { Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
 import { speechLangOf, splitSentences } from "./text.ts";
-import { localeOf, translate, type Locale } from "./i18n.ts";
+import { errorIn, localeOf, translate, type Locale } from "./i18n.ts";
 import { isOfflineVoice, mayFallBack, type ServerConfig } from "./voices.ts";
 
 export type Prefs = {
@@ -782,8 +782,8 @@ async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
   /** Nothing was heard: try later if there are tries left, else say so in the status bar. */
   const unread = (error: Error) => {
     if (introducedNow) introduced.delete(reply.id);
-    if (error instanceof PlayerError && error.missing) return setProblem(error.message); // trying again would not install it
-    if (!options.again?.()) setProblem(error.message);
+    if (error instanceof PlayerError && error.missing) return setProblem(errorIn(currentLocale(), error)); // trying again would not install it
+    if (!options.again?.()) setProblem(errorIn(currentLocale(), error));
   };
   stopReading();
   readingFrom = source;
@@ -861,7 +861,7 @@ async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
       if (introducedNow) introduced.delete(reply.id);
       return read(reply, { ...options, voice: undefined });
     }
-    if (!signal.aborted) stream && !(error instanceof PlayerError && !error.heard) ? setProblem((error as Error).message) : unread(error as Error);
+    if (!signal.aborted) stream && !(error instanceof PlayerError && !error.heard) ? setProblem(errorIn(currentLocale(), error)) : unread(error as Error);
     // Let the player finish what it already has and close; left open, it would wait for more forever.
     await stream?.end().catch(() => {});
   } finally {

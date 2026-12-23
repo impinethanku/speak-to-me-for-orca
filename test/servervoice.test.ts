@@ -252,3 +252,22 @@ test("a saved voice that is gone gives way to one of its own language, else stay
   assert.equal(replacementVoice([...win, ...say], "en-US-JennyNeural"), undefined);
   assert.equal(replacementVoice([...edge, ...say], "win:Microsoft David Desktop", "", saved), "say:Samantha");
 });
+
+test("a server error reads in the panel's language, and as before in English and the log", async (t) => {
+  const { serverSynthesize } = await import("../src/servervoice.ts");
+  const { errorIn } = await import("../src/i18n.ts");
+  const { createServer } = await import("node:http");
+  const server = createServer((_req, res) => {
+    res.writeHead(500);
+    res.end("boom");
+  });
+  await new Promise<void>((r) => server.listen(0, r));
+  t.after(() => server.close());
+  const url = `http://localhost:${(server.address() as { port: number }).port}`;
+  const error = await serverSynthesize("hi", { voice: "api:alloy", rate: "+0%", server: { url, voice: "alloy" } } as never).catch((e: unknown) => e);
+  assert.equal((error as Error).message, "TTS server answered HTTP 500: boom");
+  assert.equal(errorIn("en", error), "TTS server answered HTTP 500: boom");
+  assert.equal(errorIn("zh-CN", error), "TTS 服务器返回 HTTP 500：boom");
+  // A program's or a server's own words are never translated.
+  assert.equal(errorIn("zh-CN", new Error("Not a prosody value: x")), "Not a prosody value: x");
+});

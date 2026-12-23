@@ -608,9 +608,10 @@ test("a reply the voice service failed on is tried again, and the status says wh
   }));
 
 // A stand-in for ffplay that ends at once: with an error, or as it does without a sound device, silent and without one.
-for (const [name, exe, code, problem] of [
-  ["a player that stops with an error is reported", "where.exe", 1, /stopped with an error/],
+for (const [name, exe, code, problem, locale = "en"] of [
+  ["a player that stops with an error is reported", "where.exe", 1, /^the player stopped with an error \(1\)$/],
   ["a player that ends without a sound is reported", "doskey.exe", 0, /no sound came out/],
+  ["a player error is reported in the panel's language", "where.exe", 1, /^播放器出错（1）$/, "zh-CN"],
 ] as const) test(name, { skip: !code && process.platform === "darwin" && "a Mac plays with afplay" }, async () => {
   const folder = mkdtempSync(join(tmpdir(), "speak-to-me-player-"));
   if (process.platform === "win32") copyFileSync(join(process.env.SystemRoot!, "System32", exe), join(folder, "ffplay.exe"));
@@ -618,7 +619,7 @@ for (const [name, exe, code, problem] of [
   const path = process.env.PATH;
   process.env.PATH = `${folder}${delimiter}${path}`;
   try {
-    await oneChat(code ? "P" : "Silent", code ? 14_000_000 : 24_000_000, async ({ run, answer, voice, spoken, state }) => {
+    await oneChat(locale !== "en" ? "PZ" : code ? "P" : "Silent", locale !== "en" ? 34_000_000 : code ? 14_000_000 : 24_000_000, async ({ run, answer, voice, spoken, state }) => {
       await run(2);
       voice("plays garbage");
       answer("1");
@@ -632,7 +633,7 @@ for (const [name, exe, code, problem] of [
       for (const seconds of [6, 21]) await run(seconds), await ended();
       assert.equal(spoken.length, 3);
       assert.match(state().problem, problem);
-    });
+    }, { locale });
   } finally {
     process.env.PATH = path;
   }

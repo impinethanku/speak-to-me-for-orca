@@ -46,7 +46,7 @@
             <p class="help" data-i18n="voice.serverHelp2">Works with any OpenAI-compatible server, such as audio.cpp, openedai-speech, LocalAI or OpenAI.</p>
             <div class="rows server-rows">
               <div class="row"><label for="api-url" data-i18n="voice.address">Address</label><input id="api-url" type="text" placeholder="http://localhost:8080" spellcheck="false" /></div>
-              <div class="row"><label for="api-key" data-i18n="voice.apiKey">API key</label><input id="api-key" type="password" placeholder="(optional)" spellcheck="false" /></div>
+              <div class="row"><label for="api-key" data-i18n="voice.apiKey">API key</label><input id="api-key" type="password" placeholder="(optional)" spellcheck="false" data-i18n-placeholder="voice.apiKeyOptional" /></div>
               <div class="row"><label for="api-model" data-i18n="voice.model">Model</label><input id="api-model" type="text" placeholder="tts-1" spellcheck="false" /></div>
               <div class="row"><label for="api-voice" data-i18n="voice.serverVoice">Voice</label><input id="api-voice" type="text" placeholder="alloy" spellcheck="false" /></div>
               <div class="row"><span></span><button id="api-test" class="button" type="button" data-i18n="voice.testServer">Test the server voice</button></div>
@@ -193,8 +193,8 @@
           <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
         </button>
         <div id="while-playing" class="while-playing" hidden>
-          <button id="prev" class="round" title="Previous sentence (←)" aria-label="Previous sentence" data-i18n-aria-label="player.prev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2v14H5zM19 5v14L8 12z" /></svg></button>
-          <button id="next" class="round" title="Next sentence (→)" aria-label="Next sentence" data-i18n-aria-label="player.next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5h2v14h-2zM5 5v14l11-7z" /></svg></button>
+          <button id="prev" class="round" title="Previous sentence (←)" aria-label="Previous sentence" data-i18n-title="player.prevTitle" data-i18n-aria-label="player.prev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2v14H5zM19 5v14L8 12z" /></svg></button>
+          <button id="next" class="round" title="Next sentence (→)" aria-label="Next sentence" data-i18n-title="player.nextTitle" data-i18n-aria-label="player.next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5h2v14h-2zM5 5v14l11-7z" /></svg></button>
           <button id="stop" class="round" title="Stop (Esc)" aria-label="Stop" data-i18n-title="player.stopTitle" data-i18n-aria-label="player.stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z" /></svg></button>
         </div>
         <label class="select voice-switch" title="Switch voice" data-i18n-title="voice.switchVoice"><select id="voice-switch" aria-label="Voice" data-i18n-aria-label="voice.title"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></label>

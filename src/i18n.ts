@@ -18,6 +18,24 @@ export const translate = (locale: Locale, key: MessageKey, params?: Params): str
   return text.replace(/\{(\w+)\}/g, (all, name: string) => (Object.hasOwn(params, name) ? String(params[name]) : all));
 };
 
+/**
+ * An error a person sees, in the status bar or the panel. Its message is the English text, as the log
+ * has it; `errorIn` gives it in the panel's language.
+ */
+export class ShownError extends Error {
+  key: MessageKey;
+  params?: Params;
+  constructor(key: MessageKey, params?: Params) {
+    super(translate("en", key, params));
+    this.key = key;
+    this.params = params;
+  }
+}
+
+/** An error's text in `locale`: a ShownError translated, any other (a program's or a server's own words) as it is. */
+export const errorIn = (locale: Locale, error: unknown): string =>
+  error instanceof ShownError ? translate(locale, error.key, error.params) : error instanceof Error ? error.message : String(error);
+
 /** A voice's gender as the panel shows it: Female and Male in the panel's language, any other value (none, Windows' Neutral) as it is. */
 export const genderName = (locale: Locale, gender: string): string =>
   gender === "Female" ? translate(locale, "voice.female") : gender === "Male" ? translate(locale, "voice.male") : gender;

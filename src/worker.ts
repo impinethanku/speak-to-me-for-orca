@@ -22,7 +22,7 @@ import * as bg from "./background.ts";
 import { botFolder, bots } from "./bots.ts";
 import { FILE as KEYS_FILE, setShortcut, shortcuts } from "./shortcuts.ts";
 import { label } from "./keys.ts";
-import { translate, type MessageKey, type Params } from "./i18n.ts";
+import { errorIn, ShownError, translate, type MessageKey, type Params } from "./i18n.ts";
 import { fit, TEXT_MAX, TIP_MAX } from "./fit.ts";
 import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
 import { offlineSynthesize, offlineVoices } from "./engines.ts";
@@ -255,8 +255,18 @@ const plain = (answer: unknown): unknown => JSON.parse(JSON.stringify(answer) ??
 
 const activate: Activate = (orca) => {
   guard();
-  /** Every panel request is registered here, so none can answer with something the bridge refuses. */
-  const handle = (name: string, handler: Parameters<typeof orca.panels.handle>[1]) => orca.panels.handle(name, async (input, context) => plain(await handler(input, context)));
+  /**
+   * Every panel request is registered here, so none can answer with something the bridge refuses.
+   * An error meant for the person goes to the panel in its language; any other goes as it is.
+   */
+  const handle = (name: string, handler: Parameters<typeof orca.panels.handle>[1]) =>
+    orca.panels.handle(name, async (input, context) => {
+      try {
+        return plain(await handler(input, context));
+      } catch (error) {
+        throw error instanceof ShownError ? new Error(errorIn(bg.currentLocale(), error)) : error;
+      }
+    });
   handle("speak", (input, { signal }) => speak(input, signal));
   handle("voices", () => voices());
   handle("conversations", async (input) => {
@@ -351,7 +361,7 @@ const activate: Activate = (orca) => {
     // With several sessions talking at once the depth says how much is still waiting, and the tooltip
     // names what is next, so nothing arrives out of nowhere.
     const depth = waitingCount > 0 ? ` +${waitingCount}` : "";
-    const nextUp = waiting.length ? ` Next: ${waiting.join("; ")}.` : "";
+    const nextUp = waiting.length ? `${locale === "zh-CN" ? "" : " "}${t("status.next", { list: waiting.join("; ") })}` : "";
     void orca.host
       .call("statusBar.update", named ? { id: "reading", visible: true, text: `${named}${depth}`, tone: "warning", tooltip: fit(`${t("status.reading", { name: named })}${nextUp}`, TIP_MAX) } : { id: "reading", visible: false })
       .catch(() => {});

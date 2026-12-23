@@ -9,6 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { secMsGec } from "./gec.ts";
 import { edgeLocale, normalizeLang } from "./lang.ts";
+import { ShownError, type MessageKey } from "./i18n.ts";
 
 const TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
 const BASE = "speech.platform.bing.com/consumer/speech/synthesize/readaloud";
@@ -102,7 +103,7 @@ async function open(): Promise<WebSocket> {
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       socket.close();
-      reject(new Error("Speech service did not answer"));
+      reject(new ShownError("errors.serviceNoAnswer"));
     }, CONNECT_TIMEOUT_MS);
     socket.onopen = () => {
       clearTimeout(timer);
@@ -111,7 +112,7 @@ async function open(): Promise<WebSocket> {
     };
     socket.onerror = () => {
       clearTimeout(timer);
-      reject(new Error("Could not reach the speech service"));
+      reject(new ShownError("errors.serviceUnreachable"));
     };
   });
   return socket;
@@ -132,15 +133,15 @@ function turn(socket: WebSocket, text: string, prosody: Prosody): Promise<Clip> 
   const boundaries: Boundary[] = [];
   return new Promise<Clip>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout>;
-    const fail = (message: string) => {
+    const fail = (key: MessageKey) => {
       clearTimeout(timer);
       socket.onmessage = socket.onerror = socket.onclose = null;
       socket.close();
-      reject(new Error(message));
+      reject(new ShownError(key));
     };
     const alive = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => fail("Speech service stopped answering"), TURN_TIMEOUT_MS);
+      timer = setTimeout(() => fail("errors.serviceStopped"), TURN_TIMEOUT_MS);
     };
     alive();
     socket.onmessage = ({ data }) => {
@@ -162,11 +163,11 @@ function turn(socket: WebSocket, text: string, prosody: Prosody): Promise<Clip> 
       } else if (headers.includes("Path:turn.end")) {
         clearTimeout(timer);
         park(socket);
-        if (!chunks.length) return reject(new Error("No audio received from the speech service"));
+        if (!chunks.length) return reject(new ShownError("errors.serviceNoAudio"));
         resolve({ audio: Buffer.concat(chunks), boundaries });
       }
     };
-    socket.onerror = socket.onclose = () => fail("Speech service closed the connection");
+    socket.onerror = socket.onclose = () => fail("errors.serviceClosed");
     socket.send(`X-RequestId:${id()}\r\nContent-Type:application/ssml+xml\r\nPath:ssml\r\n\r\n${ssml(text, prosody)}`);
   });
 }
@@ -194,7 +195,7 @@ export async function listVoices(): Promise<Voice[]> {
     headers: HEADERS,
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error(`Voice list failed: HTTP ${response.status}`);
+  if (!response.ok) throw new ShownError("errors.voiceListHttp", { status: response.status });
   const voices = (await response.json()) as Voice[];
   return voices.map(({ ShortName, Locale, Gender }) => ({ ShortName, Locale, Gender }));
 }

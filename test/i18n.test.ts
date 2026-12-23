@@ -52,6 +52,15 @@ test("the panel's English text before translation matches the English dictionary
   }
   assert.ok(checked > 70);
 });
+test("every title, label and hint in the panel has a translation, apart from addresses and names", () => {
+  const html = readFileSync(new URL("../panel/index.html", import.meta.url), "utf8");
+  const fixed = new Set(["http://localhost:8080", "tts-1", "alloy", "https://github.com/impinethanku/speak-to-me-for-orca"]);
+  for (const [tag] of html.matchAll(/<\w+\s[^>]*>/g)) {
+    for (const [, name, value] of tag.matchAll(/\s(title|aria-label|placeholder)="([^"]*)"/g)) {
+      if (!fixed.has(value)) assert.match(tag, new RegExp(`\\sdata-i18n-${name}="`), `${name} "${value}" has no translation`);
+    }
+  }
+});
 test("every shortcut group has a name in both languages, and the panel shows that name", () => {
   const groups = new Set([...free("win32"), ...free("darwin")].map(({ group }) => group));
   assert.equal(groups.size, 11);

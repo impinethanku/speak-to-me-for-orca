@@ -26,6 +26,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { bcp47 } from "./lang.ts";
+import { ShownError } from "./i18n.ts";
 import { isWindowsVoice, windowsSynthesize, windowsVoices } from "./winvoice.ts";
 import type { Clip, Prosody, Voice } from "./tts.ts";
 import type { OfflineEngine } from "./voices.ts";
@@ -62,7 +63,7 @@ function speakCapture(cmd: string, args: string[], text: string, signal?: AbortS
     let settled = false;
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      done(new Error(`${cmd} timed out`));
+      done(new ShownError("errors.engineTimedOut", { command: cmd }));
     }, TIMEOUT_MS);
     const onAbort = () => {
       child.kill("SIGTERM");
@@ -81,7 +82,7 @@ function speakCapture(cmd: string, args: string[], text: string, signal?: AbortS
     child.on("error", (error) => done(error));
     child.on("close", (code) => {
       if (code === 0) done(null, Buffer.concat(chunks));
-      else done(new Error(`${cmd} exited with ${code}${stderr.trim() ? `: ${stderr.trim()}` : ""}`));
+      else done(stderr.trim() ? new ShownError("errors.engineExitedSaying", { command: cmd, code: String(code), output: stderr.trim() }) : new ShownError("errors.engineExited", { command: cmd, code: String(code) }));
     });
     child.stdin.on("error", () => {});
     child.stdin.end(text, "utf8");
@@ -257,7 +258,7 @@ export function sherpaArgs(dir: string, text: string, rate: string, out: string)
 
 async function sherpaSynthesize(text: string, prosody: Prosody, signal?: AbortSignal): Promise<Buffer> {
   const model = sherpaModels().find((m) => SHERPA + m.name === prosody.voice);
-  if (!model) throw new Error(`No sherpa-onnx model for ${prosody.voice}`);
+  if (!model) throw new ShownError("errors.sherpaModelMissing", { voice: prosody.voice });
   const out = scratch("wav");
   try {
     await run("sherpa-onnx-offline-tts", sherpaArgs(model.dir, text, prosody.rate, out), { timeout: TIMEOUT_MS, signal, windowsHide: true });
@@ -328,7 +329,7 @@ export function espeakVoices(): Promise<Voice[]> {
 
 async function espeakSynthesize(text: string, prosody: Prosody, signal?: AbortSignal): Promise<Buffer> {
   const bin = await espeakBinary();
-  if (!bin) throw new Error("No espeak-ng or espeak binary found");
+  if (!bin) throw new ShownError("errors.espeakMissing");
   // --stdin reads the text, --stdout writes WAV to stdout: nothing touches the disk.
   return speakCapture(bin, ["--stdin", "--stdout", "-v", prosody.voice.slice(ESPEAK.length), "-s", String(wpm(prosody.rate))], text, signal);
 }
@@ -411,7 +412,7 @@ export function customVoices(): Promise<Voice[]> {
 
 async function customSynthesize(text: string, prosody: Prosody, signal?: AbortSignal): Promise<Buffer> {
   const template = customCmd();
-  if (!template) throw new Error("Set SPEAK_TO_ME_TTS_CMD (or TTS_CMD) to a command that writes WAV");
+  if (!template) throw new ShownError("errors.customCommandMissing");
   const name = prosody.voice.slice(CUSTOM.length);
   const out = scratch("wav");
   const fill = (arg: string) =>

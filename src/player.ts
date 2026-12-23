@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ShownError, type MessageKey, type Params } from "./i18n.ts";
 
 export type AudioFormat = "mp3" | "wav";
 
@@ -27,11 +28,11 @@ export interface Player {
 }
 
 /** `heard`: some of it may have been heard, so it is not said again by itself. `missing`: the player itself is not there. */
-export class PlayerError extends Error {
+export class PlayerError extends ShownError {
   heard: boolean;
   missing: boolean;
-  constructor(message: string, heard: boolean, missing = false) {
-    super(message);
+  constructor(key: MessageKey, heard: boolean, missing = false, params?: Params) {
+    super(key, params);
     this.heard = heard;
     this.missing = missing;
   }
@@ -54,8 +55,8 @@ function soundOf(child: ChildProcess, clocked: boolean): () => boolean {
 }
 /** Why a player that ended by itself failed, if it did. Without a sound device ffplay ends as if all went well, its clock never started. */
 function failure(child: ChildProcess, code: number | null, sounded: boolean, heardBefore: boolean, clocked: boolean): PlayerError | undefined {
-  if (code) return new PlayerError(`the player stopped with an error (${code})`, heardBefore || sounded);
-  if (clocked && !sounded) return new PlayerError("no sound came out, check the sound device", heardBefore);
+  if (code) return new PlayerError("errors.playerStopped", heardBefore || sounded, false, { code });
+  if (clocked && !sounded) return new PlayerError("errors.noSound", heardBefore);
 }
 
 const MAC = process.platform === "darwin";
@@ -104,7 +105,7 @@ function pipePlayer(format: AudioFormat, signal: AbortSignal): Player {
     child.on("error", () => {
       if (child.pid !== undefined) return; // it did start
       if (signal.aborted) return finished();
-      if (++exe >= FFPLAY.length) return failed(new PlayerError("ffplay was not found", false, true));
+      if (++exe >= FFPLAY.length) return failed(new PlayerError("errors.ffplayMissing", false, true));
       // "ffplay" not on PATH: try the full path once, with what was written so far.
       start();
       for (const b of pending) p.stdin?.write(b);
@@ -193,8 +194,8 @@ export async function playOnce(audio: Buffer, seconds: number | undefined, signa
       });
       if (ok) return;
     }
-    if (LINUX && format === "mp3") throw new PlayerError("ffplay was not found: install ffmpeg to hear the online voices", heardBefore, true);
-    throw new PlayerError(`${MAC ? "afplay" : "ffplay or a system audio player"} was not found`, heardBefore, true);
+    if (LINUX && format === "mp3") throw new PlayerError("errors.ffmpegMissing", heardBefore, true);
+    throw new PlayerError(MAC ? "errors.afplayMissing" : "errors.playerMissing", heardBefore, true);
   } finally {
     unlink(file).catch(() => {});
   }

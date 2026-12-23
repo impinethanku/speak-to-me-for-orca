@@ -221,7 +221,7 @@ function setState(next: typeof state) {
   document.body.classList.toggle("playing", sounding);
   const label = sounding ? t("player.pause") : t("player.play");
   ui.toggle.setAttribute("aria-label", label);
-  ui.toggle.title = `${label} (Space)`;
+  ui.toggle.title = sounding ? t("player.pauseTitle") : t("player.playTitle");
   $("while-playing").hidden = !active;
   ui.prev.disabled = !active || index <= 0;
   ui.next.disabled = !active || index >= sentences.length - 1;
@@ -521,9 +521,13 @@ const cards = new Map<string, HTMLElement>();
 const settled = new Set<string>();
 
 const spokenText = (reply: Reply) => speakable(reply.answer, settings.rules, true, speechLangOf(voiceFor(shownBot), reply.answer));
-/** A short preview drops the blank lines, so its few lines all hold text; t("replies.showAll") has the paragraphs. */
+/**
+ * A short preview drops the blank lines, so its few lines all hold text; t("replies.showAll") has the paragraphs.
+ * Its code-block note is in the panel's language. While a reply is read the card shows `spokenText` instead,
+ * which the word highlight is matched to, so this text never has to line up with the speech.
+ */
 const shownText = (reply: Reply, whole: boolean) => {
-  const text = stripMarkdown(reply.answer);
+  const text = stripMarkdown(reply.answer, locale === "zh-CN" ? "zh" : "en");
   return whole ? text : text.replace(/\n\s*\n/g, "\n");
 };
 
@@ -1383,7 +1387,7 @@ function withServerVoice(voices: Voice[]): Voice[] {
   const without = voices.filter((v) => !isApiVoice(v.ShortName));
   const name = settings.apiTts.voice.trim() || settings.apiTts.model.trim();
   if (!settings.apiTts.url.trim() || !name) return without;
-  return [...without, { ShortName: `api:${name}`, Locale: "", Gender: "", FriendlyName: `${name} (server)` }];
+  return [...without, { ShortName: `api:${name}`, Locale: "", Gender: "", FriendlyName: t("voice.serverName", { name }) }];
 }
 
 /** A stored setting can be anything: a non-string language is no filter at all. */
