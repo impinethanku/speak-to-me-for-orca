@@ -1631,6 +1631,50 @@ test("the spoken on/off note follows the panel's language when the voice can rea
   }
 });
 
+test("the spoken on/off note is said in Korean, Japanese, Spanish, French or German when the voice can read it", async () => {
+  const notes: string[] = [];
+  background.start({
+    chats: async () => [],
+    revisions: async () => new Map(),
+    chatReplies: async () => [],
+    lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: "", fingerprint: "" }),
+    replies: async () => [],
+    speak: async (input) => {
+      notes.push((input as { text: string }).text);
+      throw new Error("no sound in tests");
+    },
+    synth: () => new Promise(() => {}),
+    log: () => {},
+  });
+  const heard = async (locale: string, voice: string, lang?: string) => {
+    background.panelPulse(false, { ...(prefs as object), locale, voice, lang } as never);
+    notes.length = 0;
+    await background.toggleMuted();
+    await background.toggleMuted();
+    return notes.join(" ");
+  };
+  const english = "Speak to Me off. Speak to Me on.";
+  try {
+    assert.equal(await heard("ko", "ko-KR-SunHiNeural"), "Speak to Me 꺼짐. Speak to Me 켜짐.");
+    assert.equal(await heard("ko-KR", "en-US-AvaMultilingualNeural"), "Speak to Me 꺼짐. Speak to Me 켜짐.");
+    assert.equal(await heard("ja", "ja-JP-NanamiNeural"), "Speak to Me オフ。 Speak to Me オン。");
+    assert.equal(await heard("es-419", "es-MX-DaliaNeural"), "Speak to Me desactivado. Speak to Me activado.");
+    assert.equal(await heard("fr-CA", "fr-CA-SylvieNeural"), "Speak to Me désactivé. Speak to Me activé.");
+    assert.equal(await heard("de", "de-DE-KatjaNeural"), "Speak to Me aus. Speak to Me an.");
+    // A voice of another language, an English-only, offline or server voice says it in English.
+    assert.equal(await heard("ko", "ja-JP-NanamiNeural"), english);
+    assert.equal(await heard("ko", "en-US-AriaNeural"), english);
+    assert.equal(await heard("ja", "say:Kyoko"), english);
+    assert.equal(await heard("de", "api:alloy"), english);
+    // So does a voice told to read another language.
+    assert.equal(await heard("ko", "en-US-AvaMultilingualNeural", "ja-JP"), english);
+    assert.equal(await heard("ko", "en-US-AvaMultilingualNeural", "ko-KR"), "Speak to Me 꺼짐. Speak to Me 켜짐.");
+  } finally {
+    background.stop();
+  }
+});
+
 test("a spoken on or off note that the voice is slow to make does not hold up the next reply", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 41_000_000 });
   const run = async (seconds: number) => {

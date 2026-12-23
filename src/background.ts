@@ -332,15 +332,18 @@ export async function setMuted(next: boolean, announce = false) {
 }
 
 /**
- * The on/off note is said in the panel's language when the voice is known to read it: for Chinese, a
- * Chinese online voice or a multilingual one. Only an online voice's name says its languages; an offline
- * or server voice may read English only, so it says the note in English, which every voice reads. So
- * does a voice told to read another language (Language set to ko-KR): it would read the Chinese as that.
+ * The on/off note is said in the panel's language when the voice is known to read it: an online voice of
+ * that language (zh- for Chinese, ko- for Korean) or a multilingual one. Only an online voice's name says its
+ * languages; an offline or server voice may read English only, so it says the note in English, which every
+ * voice reads. So does a voice told to read another language (Language set to ko-KR on a Chinese panel): it
+ * would read the note as that.
  */
 function noteLocale(voice: string, lang?: string): Locale {
-  if (currentLocale() !== "zh-CN" || isOfflineVoice(voice) || isApiVoice(voice)) return "en";
-  if (!/^zh/i.test(normalizeLang(lang) ?? "zh")) return "en";
-  return /^zh-/i.test(voice) || /Multilingual/.test(voice) ? "zh-CN" : "en";
+  const locale = currentLocale();
+  if (locale === "en" || isOfflineVoice(voice) || isApiVoice(voice)) return "en";
+  const language = locale.slice(0, 2);
+  if ((normalizeLang(lang) ?? language).slice(0, 2).toLowerCase() !== language) return "en";
+  return voice.toLowerCase().startsWith(`${language}-`) || /Multilingual/.test(voice) ? locale : "en";
 }
 
 /** A spoken note whose speech takes longer than this is dropped: heard late, it would only confuse. */
@@ -703,7 +706,7 @@ async function tick() {
     const says = conversationId !== chat.id && !introduced.has(reply.id);
     const waits = prefs.sayWaited && waited >= 90_000;
     // Made again in the usual voice's language when the bot's own voice fails (see read).
-    const intro = (l: SpeechLang) => (!says ? "" : waits ? translate(l === "zh" ? "zh-CN" : "en", "speech.fromWaited", { bot: botName(chat), ago: timeAgo(waited, l) }) : translate(l === "zh" ? "zh-CN" : "en", "speech.from", { bot: botName(chat) }));
+    const intro = (l: SpeechLang) => (!says ? "" : waits ? translate(l, "speech.fromWaited", { bot: botName(chat), ago: timeAgo(waited, l) }) : translate(l, "speech.from", { bot: botName(chat) }));
     deps.log(`Speak to Me: reading ${note ? "a note from " : interrupt ? "a question from " : ""}${reply.id}`);
     void read(reply, { from: intro(lang), intro, only, lang, tone: interrupt ? "question" : note ? "note" : undefined, source: { sid, rev: revs.get(sid), asked }, voice: voiceOf(chat), label: chatLabel(chat), chat, again: () => readAgain(next), item: next });
   } catch (error) {
@@ -723,7 +726,7 @@ function shifted(value: string, delta: number, unit: string): string {
 
 /** "a minute ago", "three minutes ago", hours past sixty: for the spoken intro of a waiting reply, in its language. */
 function timeAgo(ms: number, lang: SpeechLang): string {
-  const t = (key: "time.minuteAgo" | "time.minutesAgo" | "time.hourAgo" | "time.hoursAgo", params?: Record<string, number>) => translate(lang === "zh" ? "zh-CN" : "en", key, params);
+  const t = (key: "time.minuteAgo" | "time.minutesAgo" | "time.hourAgo" | "time.hoursAgo", params?: Record<string, number>) => translate(lang, key, params);
   const m = Math.round(ms / 60_000);
   if (m < 60) return m <= 1 ? t("time.minuteAgo") : t("time.minutesAgo", { n: m });
   const h = Math.round(m / 60);

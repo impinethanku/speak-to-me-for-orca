@@ -527,7 +527,7 @@ const spokenText = (reply: Reply) => speakable(reply.answer, settings.rules, tru
  * which the word highlight is matched to, so this text never has to line up with the speech.
  */
 const shownText = (reply: Reply, whole: boolean) => {
-  const text = stripMarkdown(reply.answer, locale === "zh-CN" ? "zh" : "en");
+  const text = stripMarkdown(reply.answer, locale);
   return whole ? text : text.replace(/\n\s*\n/g, "\n");
 };
 

@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/853a3833-e805-4354-b223-b188cc09b556
 
 我希望在离开座位时也能通过耳机听到 Agent 在说什么。Speak to Me 会在新回复到达时朗读出来，最多支持 40 个最近活跃的 Orca 聊天，即使侧边栏关闭也会继续。
 
-韩语和中文回复会分别用韩语和中文朗读。菜单和设置跟随 Orca 的界面语言：英文或简体中文。
+韩语和中文回复会分别用韩语和中文朗读。菜单和设置跟随 Orca 的界面语言：英文、简体中文、韩语、日语、西班牙语、法语或德语。
 
 它可以在 Windows、Mac 和 Linux 上运行。Microsoft 的在线语音支持这三个平台，朗读的文本会发送到 Microsoft。每个平台也都有可离线使用的语音：Windows 自带的语音、macOS 内置的语音、Linux 上的 `espeak-ng`/`flite`、你自行安装的 `pocket-tts` 或 `sherpa-onnx` 模型，或者你用 `SPEAK_TO_ME_TTS_CMD` 指定的任何命令。
 
@@ -170,7 +170,7 @@ Orca 状态栏中的 **Speak to Me** 显示朗读状态。点击它可以打开�
 - **重置设置为默认值** 会恢复默认设置。收藏、Agent 语音、跳过的 Agent 和词、你的 **跳过包含以下词的行** 列表以及服务器设置会保留。你使用的语音会恢复为默认在线语音，因此用它朗读的文本会发送到 Microsoft。
 - 新快捷键在重启 Orca 后生效。若要立即使用，请打开 Orca 的“设置 → 快捷键”，在“在 Orca 中编辑文件”旁的菜单中选择“从磁盘重新加载”。
 
-面板跟随 Orca 的浅色或深色主题。面板语言跟随 Orca 的界面语言：英文或简体中文。
+面板跟随 Orca 的浅色或深色主题。面板语言跟随 Orca 的界面语言：英文、简体中文、韩语、日语、西班牙语、法语或德语。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/stm-themes-dark.png">

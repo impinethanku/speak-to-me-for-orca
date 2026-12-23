@@ -1,19 +1,33 @@
 /** The plugin's own UI strings. Orca's language packs translate Orca, not this panel. */
+import { de } from "./locales/de.ts";
 import { en, type MessageKey } from "./locales/en.ts";
+import { es } from "./locales/es.ts";
+import { fr } from "./locales/fr.ts";
+import { ja } from "./locales/ja.ts";
+import { ko } from "./locales/ko.ts";
 import { zhCN } from "./locales/zh-CN.ts";
 
 export type { MessageKey };
-export type Locale = "en" | "zh-CN";
 export type Params = Record<string, string | number>;
 
-/** `zh`, `zh-CN`, `zh-Hans-CN` and `zh-SG` are Simplified Chinese; Traditional Chinese falls back to English for now. */
+/** Each language the panel speaks, and its words. */
+const dictionaries = { en, "zh-CN": zhCN, ko, ja, es, fr, de } satisfies Record<string, Record<MessageKey, string>>;
+export type Locale = keyof typeof dictionaries;
+
+/**
+ * `zh`, `zh-CN`, `zh-Hans-CN` and `zh-SG` are Simplified Chinese; Traditional Chinese falls back to English for now.
+ * Any other tag goes by its language, whatever region follows it (`ko-KR`, `es-419`, `fr-CA`); a language with no
+ * dictionary is English.
+ */
 export const localeOf = (tag?: string | null): Locale => {
   const value = (tag ?? "").toLowerCase();
-  return /^zh(?:-(?:hans|cn|sg)(?:-.*)?)?$/.test(value) ? "zh-CN" : "en";
+  if (/^zh(?:-(?:hans|cn|sg)(?:-.*)?)?$/.test(value)) return "zh-CN";
+  const language = /^([a-z]+)(?:-|$)/.exec(value)?.[1] ?? "";
+  return language !== "zh" && Object.hasOwn(dictionaries, language) ? (language as Locale) : "en";
 };
 
 export const translate = (locale: Locale, key: MessageKey, params?: Params): string => {
-  const text = (locale === "zh-CN" ? zhCN : en)[key] ?? en[key];
+  const text = (dictionaries[locale] ?? en)[key] ?? en[key];
   if (!params) return text;
   return text.replace(/\{(\w+)\}/g, (all, name: string) => (Object.hasOwn(params, name) ? String(params[name]) : all));
 };
@@ -40,12 +54,19 @@ export const errorIn = (locale: Locale, error: unknown): string =>
 export const genderName = (locale: Locale, gender: string): string =>
   gender === "Female" ? translate(locale, "voice.female") : gender === "Male" ? translate(locale, "voice.male") : gender;
 
-/** The voice preview speaks the voice's own language: Chinese for a zh voice, English otherwise or when its locale is not known. */
+/**
+ * The voice preview speaks the voice's own language: Chinese for a zh voice, the sentence in `voice.sampleEn` otherwise.
+ * Each dictionary has that sentence in its own language, so `sampleFor` takes it from the voice's.
+ */
 export const sampleKeyFor = (voiceLocale?: string): MessageKey => (/^zh/i.test(voiceLocale ?? "") ? "voice.sampleZh" : "voice.sampleEn");
 
-/** The preview sentence, all in one language: a voice with no name to give says "your voice" in the sentence's language, not the panel's. */
+/**
+ * The preview sentence, all in one language, the voice's: Korean for a ko voice, English for a voice in a language
+ * with no dictionary or when its locale is not known. A voice with no name to give says "your voice" in the
+ * sentence's language, not the panel's.
+ */
 export const sampleFor = (voiceLocale: string | undefined, name?: string): string => {
   const key = sampleKeyFor(voiceLocale);
-  const locale: Locale = key === "voice.sampleZh" ? "zh-CN" : "en";
+  const locale: Locale = key === "voice.sampleZh" ? "zh-CN" : localeOf(voiceLocale);
   return translate(locale, key, { name: name ?? translate(locale, "voice.yourVoice") });
 };

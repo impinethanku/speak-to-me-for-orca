@@ -22,7 +22,7 @@ import * as bg from "./background.ts";
 import { botFolder, bots } from "./bots.ts";
 import { FILE as KEYS_FILE, setShortcut, shortcuts } from "./shortcuts.ts";
 import { label } from "./keys.ts";
-import { errorIn, ShownError, translate, type MessageKey, type Params } from "./i18n.ts";
+import { errorIn, ShownError, translate, type Locale, type MessageKey, type Params } from "./i18n.ts";
 import { fit, TEXT_MAX, TIP_MAX } from "./fit.ts";
 import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
 import { offlineSynthesize, offlineVoices } from "./engines.ts";
@@ -355,13 +355,13 @@ const activate: Activate = (orca) => {
     } catch {
       // the tooltips just leave the key out
     }
-    const hint = (command: "toggleAutoRead" | "skip") => (keys[command] ? (locale === "zh-CN" ? `（${label(keys[command], process.platform, locale)}）` : ` (${label(keys[command], process.platform, locale)})`) : "");
-    const end = locale === "zh-CN" ? "。" : ".";
+    const { left, right, end, gap } = tipMarks(locale);
+    const hint = (command: "toggleAutoRead" | "skip") => (keys[command] ? `${left}${label(keys[command], process.platform, locale)}${right}` : "");
     const named = fit(speaking, TEXT_MAX);
     // With several sessions talking at once the depth says how much is still waiting, and the tooltip
     // names what is next, so nothing arrives out of nowhere.
     const depth = waitingCount > 0 ? ` +${waitingCount}` : "";
-    const nextUp = waiting.length ? `${locale === "zh-CN" ? "" : " "}${t("status.next", { list: waiting.join("; ") })}` : "";
+    const nextUp = waiting.length ? `${gap}${t("status.next", { list: waiting.join("; ") })}` : "";
     void orca.host
       .call("statusBar.update", named ? { id: "reading", visible: true, text: `${named}${depth}`, tone: "warning", tooltip: fit(`${t("status.reading", { name: named })}${nextUp}`, TIP_MAX) } : { id: "reading", visible: false })
       .catch(() => {});
@@ -387,6 +387,13 @@ const activate: Activate = (orca) => {
       .catch(() => {});
   });
 };
+
+/**
+ * How the status bar's tooltips put a key in brackets, end a sentence and start the next: Chinese and Japanese
+ * take full-width brackets and "。", with no space between sentences; the other languages write them as English does.
+ */
+export const tipMarks = (locale: Locale) =>
+  locale === "zh-CN" || locale === "ja" ? { left: "（", right: "）", end: "。", gap: "" } : { left: " (", right: ")", end: ".", gap: " " };
 
 export default activate;
 export const deactivate = () => (unwatchFile(KEYS_FILE), stopAnywhere(), bg.stop(), close());

@@ -9,7 +9,7 @@ import { test } from "node:test";
 process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
 delete process.env.SPEAK_TO_ME_TTS_CMD;
 delete process.env.TTS_CMD;
-const { speak } = await import("../src/worker.ts");
+const { speak, tipMarks } = await import("../src/worker.ts");
 
 /** A TTS server that answers "slow" after `delay` ms and everything else at once. */
 async function tts(t: { after: (fn: () => void) => void }, delay: number) {
@@ -69,4 +69,15 @@ test("the background reader's speech ends with its signal", async (t) => {
   stopped.abort();
   await assert.rejects(synth("hello", input("hello", "api:alloy", url), stopped.signal), /cancelled/);
   assert.equal(asked, 0, "nothing was sent for a reading already stopped");
+});
+
+test("the status bar's tooltips take full-width brackets and stops in Chinese and Japanese, English ones in the other languages", () => {
+  const tip = (locale: Parameters<typeof tipMarks>[0]) => {
+    const { left, right, end, gap } = tipMarks(locale);
+    return `Stop${left}Ctrl+M${right}${end}${gap}Next`;
+  };
+  assert.equal(tip("en"), "Stop (Ctrl+M). Next");
+  assert.equal(tip("zh-CN"), "Stop（Ctrl+M）。Next");
+  assert.equal(tip("ja"), "Stop（Ctrl+M）。Next");
+  for (const locale of ["ko", "es", "fr", "de"] as const) assert.equal(tip(locale), "Stop (Ctrl+M). Next", locale);
 });

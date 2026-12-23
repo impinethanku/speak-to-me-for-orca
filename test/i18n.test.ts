@@ -4,11 +4,36 @@ import { test } from "node:test";
 import { genderName, localeOf, sampleFor, sampleKeyFor, translate } from "../src/i18n.ts";
 import { en } from "../src/locales/en.ts";
 import { zhCN } from "../src/locales/zh-CN.ts";
+import { ko } from "../src/locales/ko.ts";
+import { ja } from "../src/locales/ja.ts";
+import { es } from "../src/locales/es.ts";
+import { fr } from "../src/locales/fr.ts";
+import { de } from "../src/locales/de.ts";
 import { free, label } from "../src/keys.ts";
 
 test("Orca's Chinese UI language is recognised, Traditional Chinese is not", () => {
   for (const tag of ["zh", "zh-CN", "zh-Hans-CN", "zh-SG", "zh-cn"]) assert.equal(localeOf(tag), "zh-CN", tag);
-  for (const tag of ["en", "en-US", "ko", "zh-Hant", "zh-TW", "zh-HK", undefined, null]) assert.equal(localeOf(tag), "en", String(tag));
+  for (const tag of ["en", "en-US", "zh-Hant", "zh-TW", "zh-HK", "zh-Hant-TW", undefined, null]) assert.equal(localeOf(tag), "en", String(tag));
+});
+
+test("Korean, Japanese, Spanish, French and German are recognised with or without a region; other languages are English", () => {
+  const cases: [string, string][] = [
+    ["ko", "ko"], ["ko-KR", "ko"], ["KO-kr", "ko"],
+    ["ja", "ja"], ["ja-JP", "ja"],
+    ["es", "es"], ["es-ES", "es"], ["es-419", "es"], ["es-MX", "es"],
+    ["fr", "fr"], ["fr-FR", "fr"], ["fr-CA", "fr"],
+    ["de", "de"], ["de-DE", "de"], ["de-AT", "de"], ["de-CH", "de"],
+    ["pt-BR", "en"], ["it", "en"], ["ru-RU", "en"], ["", "en"], ["korean", "en"], ["kok", "en"], ["dek", "en"], ["x-ko", "en"],
+  ];
+  for (const [tag, locale] of cases) assert.equal(localeOf(tag), locale, tag);
+});
+
+test("each panel language's own text is used", () => {
+  assert.equal(translate("ko", "status.stop"), ko["status.stop"]);
+  assert.equal(translate("ja", "voice.previewing", { name: "Nanami" }), "Nanami を試聴中…");
+  assert.equal(translate("es", "speech.from", { bot: "K" }), es["speech.from"].replace("{bot}", "K"));
+  assert.equal(translate("fr", "errors.serverHttp", { status: 500, body: "oops" }), "Le serveur TTS a répondu HTTP 500 : oops");
+  assert.equal(translate("de", "errors.engineExited", { command: "say", code: 1 }), "say wurde mit Code 1 beendet");
 });
 
 test("messages interpolate and fall back to English", () => {
@@ -23,6 +48,32 @@ test("Chinese and English dictionaries cover the same keys", () => {
   for (const key of Object.keys(en) as (keyof typeof en)[]) {
     assert.ok(en[key].trim(), `English ${key} is empty`);
     assert.ok(zhCN[key].trim(), `Chinese ${key} is empty`);
+  }
+});
+
+test("every dictionary has the English keys, the same placeholders and no empty text", () => {
+  const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+  for (const [name, dictionary] of Object.entries({ "zh-CN": zhCN, ko, ja, es, fr, de })) {
+    assert.deepEqual(Object.keys(dictionary).sort(), Object.keys(en).sort(), name);
+    for (const key of Object.keys(en) as (keyof typeof en)[]) {
+      const text = (dictionary as Record<string, string>)[key];
+      assert.ok(text?.trim(), `${name} ${key} is empty`);
+      assert.deepEqual(placeholders(text), placeholders(en[key]), `${name} ${key}`);
+    }
+  }
+});
+
+test("the words English changed are changed in every language", () => {
+  for (const [name, dictionary] of Object.entries({ ko, ja, es, fr, de })) {
+    // English breaks the help into two lines.
+    assert.equal(dictionary["shortcuts.help"].split("\n").length, 2, name);
+  }
+  assert.equal(ko["quiet.addWords"], "단어나 구 추가…");
+  assert.equal(ko["shortcuts.group.altLetter"], "Alt와 글자 키 (한글 입력을 켰을 때는 안 됨)");
+  assert.equal(ko["shortcuts.group.controlLetter"], "Control과 글자 키 (한글 입력을 켰을 때는 안 됨)");
+  for (const dictionary of [ja, es, fr, de]) {
+    assert.doesNotMatch(dictionary["shortcuts.group.altLetter"], /IME/);
+    assert.doesNotMatch(dictionary["shortcuts.group.controlLetter"], /IME/);
   }
 });
 test("every static panel string has a translation", () => {
@@ -116,4 +167,16 @@ test("the voice preview is said in one language, also for a voice with no name t
   assert.equal(sampleFor("zh-CN"), "你好，我是 你的语音。这是我朗读回复时的声音。");
   assert.equal(sampleFor("zh-CN", "Xiaoxiao"), "你好，我是 Xiaoxiao。这是我朗读回复时的声音。");
   assert.equal(sampleFor("en-US", "Ava"), "Hi, I'm Ava. This is how I'll sound reading your replies.");
+});
+
+test("the voice preview is said in a Korean, Japanese, Spanish, French or German voice's own language", () => {
+  assert.equal(sampleFor("ko-KR", "SunHi"), "안녕하세요, 저는 SunHi입니다. 제가 답을 읽을 때 이렇게 들립니다.");
+  assert.equal(sampleFor("ja-JP", "Nanami"), "こんにちは、Nanami です。返信を読み上げるときはこんな声です。");
+  assert.equal(sampleFor("es-MX", "Dalia"), "Hola, soy Dalia. Así sonaré al leer tus respuestas.");
+  assert.equal(sampleFor("fr-CA", "Sylvie"), "Bonjour, je suis Sylvie. Voici ma voix quand je lis vos réponses.");
+  assert.equal(sampleFor("de-AT", "Ingrid"), "Hallo, ich bin Ingrid. So klinge ich, wenn ich deine Antworten vorlese.");
+  // With no name, "your voice" is in the sentence's language too.
+  assert.equal(sampleFor("es-ES"), "Hola, soy tu voz. Así sonaré al leer tus respuestas.");
+  // A voice in another language still says the English sentence.
+  assert.equal(sampleFor("pt-BR", "Francisca"), "Hi, I'm Francisca. This is how I'll sound reading your replies.");
 });
