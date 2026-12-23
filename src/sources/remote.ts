@@ -200,38 +200,55 @@ export function latestReplies(conversation: RemoteConversation, read: RemoteRead
  * An entry as it is remembered from one read to the next: whether the person wrote it, and a hash
  * of what it says. Tool states and pending marks change while a turn runs and are left out.
  */
-const markOf = (entry: RemoteEntry, text = entry.text ?? "") => `${isPrompt(entry) ? "u" : "-"}${hashOf(entry.kind, entry.role ?? "", entry.name ?? "", text)}`;
+const markOf = (entry: RemoteEntry) => `${isPrompt(entry) ? "u" : "-"}${hashOf(entry.kind, entry.role ?? "", entry.name ?? "", entry.text ?? "")}`;
 const askedIn = (marks: string[]) => marks.filter((mark) => mark[0] === "u").length;
+/** A hash of the start of a text, `short` bytes less than all of it. */
+const startOf = (text: Buffer, short = 0) => createHash("sha256").update(text.subarray(0, text.length - short)).digest("hex").slice(0, 16);
+/**
+ * By how many UTF-8 bytes the start Orca shows of a message can get shorter when it first shortens
+ * it: it makes room for "…" (3) and for the `shortened` mark (17), and cuts at a whole character (3).
+ */
+const CUT_SHORT = 23;
 
 /** What is remembered of a chat from one read to the next. No text is kept, only what lining up needs. */
 export type Followed = {
   /** `markOf` each entry of the last read. */
   marks: string[];
-  /** How long the text of its last entry was. */
+  /** When its last entry is a message of the agent's: how many bytes its text had, and `startOf` it cut 0 to `CUT_SHORT` bytes short. */
   size: number;
+  starts: string[];
   /** The number of the turn before its first message of the person's. */
   before: number;
   /** How many messages the person has been seen to write. */
   told: number;
   /** Question and answer -> the turn that first had them. Only grows: a reply's id is never given to another. */
   turnOf: Map<string, number>;
-  /** Its last finished turn. */
-  anchor?: { hash: string; turn: number };
 };
 
 /**
  * How many of the last read's entries have left the start of this one. A read holds only the
  * newest entries, and they carry no id, number or time, so two reads are lined up by what they
  * say: the least that fits, so that when in doubt nothing counts as new. All of them when nothing fits.
+ * This relies on Orca only adding at the end: an entry that is finished reads the same in every later read.
  */
 function slidOut(last: Followed, now: RemoteEntry[], marks: string[]): number {
   const n = last.marks.length;
   // The last entry may be the agent's message as it was a moment ago, still being written: it is known
-  // by its start. That holds when Orca shortens it too: it cuts an entry by itself, to its start and "…".
-  const grown = (entry: RemoteEntry) => entry.kind === "message" && entry.role === "assistant" && markOf(entry, entry.text?.slice(0, last.size)) === last.marks[n - 1];
+  // by its start. Orca shortens a long one to its start and "…", and that start can be `CUT_SHORT` bytes less
+  // than was shown before.
+  const grown = (entry: RemoteEntry) => {
+    if (entry.kind !== "message" || entry.role !== "assistant") return false;
+    const text = Buffer.from(entry.shortened ? (entry.text ?? "").replace(/…$/, "") : (entry.text ?? ""));
+    const short = Math.max(0, last.size - text.length);
+    return short <= (entry.shortened ? CUT_SHORT : 0) && startOf(text.subarray(0, last.size - short)) === last.starts[short];
+  };
   for (let k = Math.max(0, n - now.length); k < n; k++) if (last.marks.slice(k).every((mark, i) => mark === marks[i] || (k + i === n - 1 && grown(now[i])))) return k;
   return n;
 }
+
+/** How many of the person's messages in `marks` are not among `had`, the same words as often as they come. */
+const unseen = (marks: string[], had: string[]) =>
+  marks.filter((mark, i) => mark[0] === "u" && marks.slice(0, i + 1).filter((m) => m === mark).length > had.filter((m) => m === mark).length).length;
 
 /**
  * Places a read after the one before it in the same chat (`last`), and writes on it what
@@ -241,40 +258,27 @@ function slidOut(last: Followed, now: RemoteEntry[], marks: string[]): number {
 export function follow(conversation: RemoteConversation, read: RemoteRead, last?: Followed): Followed {
   const entries = read.entries ?? [];
   const marks = entries.map((entry) => markOf(entry));
-  const top = last ? last.before + askedIn(last.marks) : 0;
-  let apart = 0;
+  let told = askedIn(marks);
   read.before = 0;
   if (last) {
+    const top = last.before + askedIn(last.marks);
     const out = slidOut(last, entries, marks);
-    if (out < last.marks.length || !out) read.before = last.before + askedIn(last.marks.slice(0, out));
-    else {
-      // Nothing lined up. A cleared chat's read starts at the divider, and all of it is new; so it is when
-      // more was said than one read holds. But when half of the shorter read is known from the other, they
-      // overlap and an earlier entry reads differently: the reply that reads like the last finished one
-      // is that one, and is not read out a second time.
-      const cleared = entries[0]?.kind === "message" && entries[0].role === "system";
-      const overlap = marks.filter((mark) => last.marks.includes(mark)).length * 2 >= Math.min(marks.length, last.marks.length);
-      const known = cleared || !overlap ? undefined : turnsOf(conversation, read).findLast((t) => t.hash === last.anchor?.hash);
-      // Without one, a turn is left out, so that what the read starts with is not taken for the turn the last one ended on.
-      apart = known ? 0 : 1;
-      read.before = known ? last.anchor!.turn - known.turn : top + 1;
-    }
+    // Nothing lined up: the chat was cleared, or more was said than one read holds. All of the read is new, and
+    // a turn is left out, so that what the read starts with is not taken for the turn the last one ended on.
+    const apart = out > 0 && out === last.marks.length;
+    read.before = apart ? top + 1 : last.before + askedIn(last.marks.slice(0, out));
+    // The person wrote what comes after the last read's end; with nothing lined up, what that read did not have.
+    told = last.told + (apart ? unseen(marks, last.marks) : read.before + askedIn(marks) - top);
   }
   const turnOf = last?.turnOf ?? new Map<string, number>();
   const turns = turnsOf(conversation, read);
   // A turn still being written changes with every read: it is not remembered until it is over.
   for (const t of turns) if (t.finished && !turnOf.has(t.hash)) turnOf.set(t.hash, t.turn);
   read.again = turns.map((t) => (turnOf.get(t.hash) ?? t.turn) !== t.turn);
-  const anchor = turns.findLast((t) => t.finished);
-  return {
-    marks,
-    size: entries.at(-1)?.text?.length ?? 0,
-    before: read.before,
-    // Only a message of the person's that is in the read and was not counted before: not the turn left out.
-    told: last ? last.told + Math.max(0, read.before + askedIn(marks) - top - apart) : askedIn(marks),
-    turnOf,
-    anchor: anchor && { hash: anchor.hash, turn: anchor.turn },
-  };
+  const end = entries.at(-1);
+  const text = end?.kind === "message" && end.role === "assistant" ? Buffer.from(end.text ?? "") : undefined;
+  const starts = text ? Array.from({ length: Math.min(CUT_SHORT, text.length) + 1 }, (_, short) => startOf(text, short)) : [];
+  return { marks, size: text?.length ?? 0, starts, before: read.before, told, turnOf };
 }
 
 /** The listing is asked for again after this long. */

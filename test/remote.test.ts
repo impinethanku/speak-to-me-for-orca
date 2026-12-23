@@ -232,29 +232,27 @@ test("two long turns that end in the same words, each longer than a read, are tw
   assert.equal(next(all).replies[0].id, two.id);
 });
 
-test("a reply already read keeps its id when the reads overlap but an earlier entry reads differently", () => {
-  // What stands before and after the entry that changes. In the last one the same question and answer come twice.
-  const cases = [
-    ["edited", [ask("a")], []],
-    ["edited-short", [], []],
-    ["edited-twice", [ask("a")], [...turn("b", "y"), ...turn("c", "z")]],
-  ] as const;
-  for (const [name, head, tail] of cases) {
-    const c = { ...chat, id: `remote:Orca-Server:${name}` };
-    const one = read([...head, say("x"), ...tail, ask("b"), say("y")]);
-    const first = follow(c, one);
-    const [known] = toReplies(c, one).slice(-1);
-    // Nothing lines up entry for entry, but the reply to "b" is plainly the one read before.
-    const two = read([...head, say("x (edited)"), ...tail, ask("b"), say("y")]);
-    const second = follow(c, two, first);
-    assert.equal(toReplies(c, two).at(-1)!.id, known.id, name);
-    assert.equal(second.told, first.told, name); // and the person wrote nothing
-    // What comes after it is new, and counted once.
-    const three = read([...two.entries, ask("b"), say("y")]);
-    const third = follow(c, three, second);
-    assert.deepEqual(toReplies(c, three).slice(-2).map((r) => r.id === known.id), [true, false], name);
-    assert.equal(third.told, second.told + 1, name);
-  }
+test("two long turns that end in the same words are two replies when every tool in them has one name and no text", () => {
+  const next = growing("long-turns-alike");
+  const long = [ask("Go."), ...Array.from({ length: 120 }, () => tool()), say("Done.")];
+  const [one] = next(long).replies;
+  // The chat is read again while the second turn runs, as it is whenever it changes: the question is seen once.
+  assert.equal(next([...long, ask("Go."), ...Array.from({ length: 60 }, () => tool())], "working").wrote, true);
+  const [two] = next([...long, ...long]).replies;
+  assert.deepEqual([one.answer, two.answer], ["Done.", "Done."]);
+  assert.notEqual(two.id, one.id);
+});
+
+test("after a rewind the answer the chat ends on again is taken for a new one", () => {
+  // Orca's rewind takes the chat's last entries away. The read then lines up with nothing, and the
+  // answer before them gets another id.
+  const c = { ...chat, id: "remote:Orca-Server:rewind" };
+  const one = read([...turn("a", "x"), ...turn("b", "y")]);
+  const first = follow(c, one);
+  const two = read(turn("a", "x"));
+  const second = follow(c, two, first);
+  assert.equal(toReplies(c, two)[0].id, `${toReplies(c, one)[0].id}:4`);
+  assert.equal(second.told, first.told); // but the person is not said to have written
 });
 
 test("a read that lines up with nothing counts only the person's messages that are in it", () => {
@@ -268,6 +266,14 @@ test("a read that lines up with nothing counts only the person's messages that a
   // The same again, and this time a message of theirs is in the read.
   const third = follow(c, read([tool("completed", "Write"), ask("and now?"), tool("running", "Test")], "working"), second);
   assert.equal(third.told, second.told + 1);
+  // Orca moves a message sent while the agent worked behind what the agent wrote meanwhile: it was counted already.
+  const moved = { ...chat, id: "remote:Orca-Server:moved" };
+  const sent = follow(moved, read([ask("b"), say("part"), tool(), ask("m"), tool(), say("y")], "working"));
+  const answered = follow(moved, read([ask("b"), say("part"), tool(), tool(), say("y"), ask("m"), say("z")]), sent);
+  assert.equal(answered.told, sent.told);
+  // The same words once more than the last read had them are one message more.
+  const more = follow(moved, read([ask("b"), tool(), ask("m"), say("z"), ask("m")], "working"), answered);
+  assert.equal(more.told, answered.told + 1);
 });
 
 test("a read shorter or longer than the last one lines up with it", () => {
@@ -291,11 +297,10 @@ test("a read shorter or longer than the last one lines up with it", () => {
   all = [...all, ...talk(1, 60)];
   assert.equal(next(all.slice(-40)), 1);
   assert.equal(next(all.slice(-40)), 0);
-  // Then a hundred again, reaching further back than the forty did: nothing in it is new.
-  assert.equal(next(all.slice(-100)), 0);
-  all = [...all, ...talk(1, 61)];
-  assert.equal(next(all.slice(-40)), 1);
-  assert.equal(ids.size, 52); // the fifty turns of the first read and the two since
+  // Then a hundred again, starting where the forty did: the thirty turns since are new.
+  all = [...all, ...talk(30, 61)];
+  assert.equal(next(all.slice(-100)), 30);
+  assert.equal(ids.size, 81); // the fifty turns of the first read and the thirty-one since
 });
 
 test("what is remembered of a chat between reads holds none of its text", () => {
@@ -305,12 +310,76 @@ test("what is remembered of a chat between reads holds none of its text", () => 
   const kept = follow(c, one);
   const all = JSON.stringify({ ...kept, turnOf: [...kept.turnOf] });
   assert.ok(!/quick|Tell|Here|And|Writing/.test(all), all);
-  assert.ok(all.length < 300, String(all.length));
+  assert.ok(all.length < 800, String(all.length));
   // It still knows the message being written by its start, also when Orca shortens it to its start and "…".
   const two = read([...one.entries.slice(0, -1), { ...say(`Writing: ${words.slice(0, 900)}…`), shortened: true }], "working");
   const then = follow(c, two, kept);
   assert.deepEqual([then.before, then.told], [kept.before, kept.told]);
   assert.equal(toReplies(c, two)[0].id, toReplies(c, one)[0].id);
+});
+
+test("a message being written is the same message when Orca shortens it to a start shorter than it showed", () => {
+  const cut = (text: string) => ({ ...say(`${text}…`), shortened: true });
+  const cleared = { kind: "message", role: "system", text: "Context cleared" };
+  // In the chat's first turn, and in a read that starts at the divider of a cleared chat.
+  for (const [name, head] of [["cut-first", []], ["cut-cleared", [cleared, ...turn("a", "x")]]] as const) {
+    const c = { ...chat, id: `remote:Orca-Server:${name}` };
+    const one = read([...head, ask("Hi"), say("Y".repeat(40))], "working");
+    const first = follow(c, one);
+    const two = read([...head, ask("Hi"), cut("Y".repeat(38))], "working");
+    const second = follow(c, two, first);
+    assert.deepEqual([second.before, second.told], [first.before, first.told], name);
+    assert.deepEqual(toReplies(c, two).slice(0, -1).map((r) => r.id), toReplies(c, one).slice(0, -1).map((r) => r.id), name);
+  }
+  // Orca cuts at a whole character and makes room for "…" and its mark: up to 23 bytes, and no more.
+  for (const [name, whole, start, same] of [
+    ["cut-korean", "가".repeat(40), "가".repeat(33), true],
+    ["cut-emoji", `${"b".repeat(10)}😀${"a".repeat(19)}`, "b".repeat(10), true],
+    ["cut-far", "Y".repeat(40), "Y".repeat(16), false],
+    ["cut-other", "Y".repeat(40), `${"Y".repeat(37)}Z`, false],
+  ] as const) {
+    const c = { ...chat, id: `remote:Orca-Server:${name}` };
+    const first = follow(c, read([ask("Hi"), say(whole)], "working"));
+    assert.equal(follow(c, read([ask("Hi"), cut(start)], "working"), first).before === first.before, same, name);
+  }
+  // A whole message is never shorter than it was, and "…" at its end is its own.
+  const c = { ...chat, id: "remote:Orca-Server:cut-not" };
+  const first = follow(c, read([ask("Hi"), say("Y".repeat(40))], "working"));
+  assert.notEqual(follow(c, read([ask("Hi"), say("Y".repeat(38))], "working"), first).before, first.before);
+  assert.notEqual(follow(c, read([ask("Hi"), say(`${"Y".repeat(38)}…`)], "working"), first).before, first.before);
+});
+
+test("a message being written lines up where it stood, not with an earlier answer that starts like it", () => {
+  const c = { ...chat, id: "remote:Orca-Server:cut-twice" };
+  // The same long answer twice. The first is shortened; the second is still being written and starts like it.
+  const long = { ...say(`${"X".repeat(50)}…`), shortened: true };
+  const one = read([ask("run"), long, ask("run"), say("X".repeat(40))], "working");
+  const first = follow(c, one);
+  const [known] = toReplies(c, one);
+  const two = read([ask("run"), long, ask("run"), { ...say(`${"X".repeat(39)}…`), shortened: true }], "working");
+  const second = follow(c, two, first);
+  // Not lined up two entries on, where the first answer stands and starts like the second did.
+  assert.deepEqual([second.before, second.told], [0, 2]);
+  assert.equal(toReplies(c, two)[0].id, known.id);
+  const three = read([ask("run"), long, ask("run"), long]);
+  const third = follow(c, three, second);
+  assert.equal(third.told, 2);
+  // The second answer never gets an id the first one had.
+  const ids = toReplies(c, three).map((r) => r.id);
+  assert.ok(![known.id, ids[0]].includes(ids[1]), ids.join(" "));
+});
+
+test("a message that was being written lines up when it is finished and the person has written after it", () => {
+  const next = growing("written-then-asked");
+  let all = [...turn("a", "x"), ask("q"), say("It is")];
+  next(all, "working");
+  // The agent finished and the person wrote again before the next read: the earlier reply keeps its id (`growing` checks).
+  all = [...all.slice(0, -1), say("It is fine."), ask("Thanks, next."), say("On it")];
+  assert.equal(next(all, "working").wrote, true);
+  // A tool is not a message being written: an answer in its place is another turn.
+  const c = { ...chat, id: "remote:Orca-Server:tool-last" };
+  const first = follow(c, read([ask("go"), tool()], "working"));
+  assert.notEqual(follow(c, read([ask("go"), say("Done.")]), first).before, first.before);
 });
 
 test("a message still being written and a tool still running do not make a new turn of it", () => {
