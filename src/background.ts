@@ -612,8 +612,11 @@ async function tick() {
     for (const chat of chats) {
       const sid = chat.id.startsWith("remote:") ? chat.id : chat.id.slice("chat:".length);
       const rev = revs.get(sid) ?? "";
-      const first = !seen.has(chat.id);
-      if (!first && seen.get(chat.id) === rev && !pending.has(chat.id)) continue;
+      // A remote chat's epoch changes when its server is taken out of the settings and added again:
+      // it is then seen for the first time, and what it said meanwhile is not read out.
+      const known = chat.id.startsWith("remote:") ? `${chat.id}|${chat.epoch}` : chat.id;
+      const first = !seen.has(known);
+      if (!first && seen.get(known) === rev && !pending.has(chat.id)) continue;
       let list: Reply[] | undefined;
       try {
         list = await deps.chatReplies(sid, chat.epoch);
@@ -625,7 +628,7 @@ async function tick() {
       }
       if (!list) continue; // a remote chat not read yet: unseen until it is
       unreadable.delete(chat.id);
-      seen.set(chat.id, rev);
+      seen.set(known, rev);
       const newest = list.at(-1);
       // A stopped chat without a final answer is looked at again when its revision changes.
       if (newest && !isReady(newest) && !newest.idle) pending.add(chat.id);

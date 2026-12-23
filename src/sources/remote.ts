@@ -23,7 +23,14 @@ export type RemoteAgent = {
 };
 
 export type RemoteEntry = { kind: string; role?: string; text?: string; name?: string; state?: string };
-export type RemoteRead = { entries: RemoteEntry[]; state?: string };
+export type RemoteRead = {
+  entries: RemoteEntry[];
+  state?: string;
+  /** Set by `follow`: how many messages the person wrote in the chat before `entries`. */
+  before?: number;
+  /** Set by `follow`, one for each reply in `entries`: the chat gave the same answer to the same question before. */
+  again?: boolean[];
+};
 
 export type RemoteConversation = {
   id: string;
@@ -103,6 +110,7 @@ export function conversations(environment: string, agents: RemoteAgent[]): Remot
       updatedAt: a.updatedAt,
       askedAt: 0,
       // `updatedAt` is the revision; the epoch must stay stable or a queued reply is dropped as restarted.
+      // `remoteChats` adds which adding of the server it is from.
       epoch: "remote",
       environment,
       sessionId: a.orcaSessionId,
@@ -114,64 +122,64 @@ export function conversations(environment: string, agents: RemoteAgent[]): Remot
 const hashOf = (...parts: string[]) => createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 16);
 const isPrompt = (entry: RemoteEntry) => entry.kind === "message" && entry.role === "user";
 
-/**
- * How many times the same thing has come up in a chat, never fewer than before: a read holds only
- * the newest entries, and what slides out of it must not renumber what is left. Only repeats are kept.
- */
-const most = new Map<string, number>();
-function ever(key: string, now: number): number {
-  const count = Math.max(most.get(key) ?? 0, now);
-  if (count > 1) most.set(key, count);
-  return count;
-}
+type Turn = { prompt: string; steps: Step[]; answer: string; full: string; hash: string; turn: number; finished: boolean };
 
 /**
- * Turns the CLI's entries into replies. They come in conversation order, oldest first, and are
- * split at each user message, the way `sources/chat.ts` splits a journal.
- * Only the answer after the last tool call is read; the full text is kept for the panel.
+ * The CLI's entries as turns. They come in conversation order, oldest first, and are split at each
+ * user message, the way `sources/chat.ts` splits a journal. `turn` counts the person's messages
+ * in the chat, also those before the read.
  */
-export function toReplies(conversation: RemoteConversation, read: RemoteRead): Reply[] {
-  const state = read.state ?? conversation.state;
-  const ready = state === "done";
-  const entries = [...(read.entries ?? [])];
-  type Draft = { prompt: string; steps: Step[] };
+function turnsOf(conversation: RemoteConversation, read: RemoteRead): Turn[] {
+  const ready = (read.state ?? conversation.state) === "done";
+  type Draft = { prompt: string; steps: Step[]; turn: number };
   const drafts: Draft[] = [];
   let draft: Draft | undefined;
-  for (const entry of entries) {
-    if (entry.kind === "message" && entry.role === "user") {
-      draft = { prompt: entry.text ?? "", steps: [] };
+  let asked = read.before ?? 0;
+  for (const entry of read.entries ?? []) {
+    if (isPrompt(entry)) {
+      draft = { prompt: entry.text ?? "", steps: [], turn: ++asked };
       drafts.push(draft);
     } else if (entry.kind === "message" && entry.role === "assistant") {
-      if (!draft) drafts.push((draft = { prompt: "", steps: [] }));
+      if (!draft) drafts.push((draft = { prompt: "", steps: [], turn: asked }));
       if (entry.text?.trim()) draft.steps.push({ kind: "text", text: entry.text });
     } else if (entry.kind === "tool") {
-      if (!draft) drafts.push((draft = { prompt: "", steps: [] }));
+      if (!draft) drafts.push((draft = { prompt: "", steps: [], turn: asked }));
       draft.steps.push({ kind: "tool" });
     }
   }
-  const turns = drafts.filter((d) => d.steps.some((s) => s.kind === "text")).map((d) => ({ ...d, ...summarize(d.steps) }));
-  const hashes = turns.map((d) => hashOf(d.prompt, d.answer));
-  return turns
+  return drafts
+    .filter((d) => d.steps.some((s) => s.kind === "text"))
     .map((d, index, all) => {
-      const { answer, full } = d;
-      const hash = hashes[index];
-      // The same question answered the same way again is another reply: the ones after the first are numbered.
-      const same = hashes.filter((h) => h === hash).length;
-      const nth = ever(`${conversation.id}:${hash}`, same) - same + hashes.slice(0, index).filter((h) => h === hash).length;
-      const finished = index < all.length - 1 || (ready && d.steps.at(-1)?.kind === "text");
-      return {
-        id: `${conversation.id}:${hash}${nth ? `:${nth}` : ""}`,
+      const { answer, full } = summarize(d.steps);
+      return { ...d, answer, full, hash: hashOf(d.prompt, answer), finished: index < all.length - 1 || (ready && d.steps.at(-1)?.kind === "text") };
+    });
+}
+
+/**
+ * Turns the CLI's entries into replies.
+ * Only the answer after the last tool call is read; the full text is kept for the panel.
+ */
+export function toReplies(conversation: RemoteConversation, read: RemoteRead): Reply[] {
+  const ready = (read.state ?? conversation.state) === "done";
+  const turns = turnsOf(conversation, read);
+  // The same question answered the same way again is another reply: it is named by its turn too.
+  // A read nobody followed knows only itself.
+  const again = read.again ?? turns.map((t, index) => turns.findIndex((other) => other.hash === t.hash) !== index);
+  return turns.map(
+    (t, index) =>
+      ({
+        id: `${conversation.id}:${t.hash}${again[index] ? `:${t.turn}` : ""}`,
         conversationId: conversation.id,
         at: conversation.updatedAt,
-        prompt: oneLine(d.prompt),
+        prompt: oneLine(t.prompt),
         fromAgent: false,
-        answer,
-        full,
-        done: finished,
+        answer: t.answer,
+        full: t.full,
+        done: t.finished,
         idle: ready,
-        ready: finished,
-      } satisfies Reply;
-    });
+        ready: t.finished,
+      }) satisfies Reply,
+  );
 }
 
 /** Auto-read only wants the newest turn; older ones are history for the panel. */
@@ -183,16 +191,50 @@ export function latestReplies(conversation: RemoteConversation, read: RemoteRead
   return toReplies(conversation, read).slice(-1);
 }
 
+/** Tool states and pending marks change while a turn runs; the rest of an entry does not. */
+const sameEntry = (a: RemoteEntry, b: RemoteEntry) => a.kind === b.kind && a.role === b.role && a.name === b.name && a.text === b.text;
+/** The agent's message as it was a moment ago, still being written. */
+const grown = (a: RemoteEntry, b: RemoteEntry) => a.kind === "message" && a.role === "assistant" && sameEntry({ ...a, text: "" }, { ...b, text: "" }) && !!b.text?.startsWith(a.text ?? "");
+
 /**
- * Names the last message the person wrote, so a later read can tell that they wrote again, also
- * when they wrote the same words. Empty when the read shows no message of theirs.
+ * How many of the last read's entries have left the start of this one. A read holds only the
+ * newest entries, and they carry no id, number or time, so two reads are lined up by what they
+ * say: the least that fits, so that when in doubt nothing counts as new. All of them when nothing
+ * fits: the chat was cleared, or more was said than one read holds.
  */
-export function lastPrompt(conversation: RemoteConversation, read: RemoteRead): string {
-  const prompts = (read.entries ?? []).filter(isPrompt).map((entry) => entry.text ?? "");
-  const last = prompts.at(-1);
-  if (last === undefined) return "";
-  const hash = hashOf(last);
-  return `${hash}:${ever(`${conversation.id}:asked:${hash}`, prompts.filter((p) => p === last).length)}`;
+function slidOut(old: RemoteEntry[], now: RemoteEntry[]): number {
+  for (let k = Math.max(0, old.length - now.length); k < old.length; k++)
+    if (old.slice(k).every((entry, i) => sameEntry(entry, now[i]) || (k + i === old.length - 1 && grown(entry, now[i])))) return k;
+  return old.length;
+}
+
+/** What is remembered of a chat from one read to the next. */
+export type Followed = {
+  entries: RemoteEntry[];
+  /** How many messages the person wrote before `entries`, and how many with them. */
+  before: number;
+  told: number;
+  /** Question and answer -> the turn that first had them. Only grows: a reply's id is never given to another. */
+  turnOf: Map<string, number>;
+};
+
+/**
+ * Places a read after the one before it in the same chat (`last`), and writes on it what
+ * `toReplies` needs to keep every reply's id from read to read: entries sliding out of the read,
+ * the same words again and a cleared chat renumber nothing. `told` going up says the person wrote.
+ */
+export function follow(conversation: RemoteConversation, read: RemoteRead, last?: Followed): Followed {
+  const entries = read.entries ?? [];
+  const out = last ? slidOut(last.entries, entries) : 0;
+  // Nothing lined up: one turn is left out, so that what the read starts with is not taken for the turn the last one ended on.
+  const apart = last?.entries.length && out === last.entries.length ? 1 : 0;
+  read.before = last ? last.before + last.entries.slice(0, out).filter(isPrompt).length + apart : 0;
+  const turnOf = last?.turnOf ?? new Map<string, number>();
+  const turns = turnsOf(conversation, read);
+  // A turn still being written changes with every read: it is not remembered until it is over.
+  for (const t of turns) if (t.finished && !turnOf.has(t.hash)) turnOf.set(t.hash, t.turn);
+  read.again = turns.map((t) => (turnOf.get(t.hash) ?? t.turn) !== t.turn);
+  return { entries, before: read.before, told: read.before + entries.filter(isPrompt).length, turnOf };
 }
 
 /** The listing is asked for again after this long. */
@@ -215,7 +257,6 @@ type Kept = {
   error?: Error;
   failedAt: number;
   running?: Promise<RemoteRead>;
-  prompt: string;
   askedAt: number;
 };
 
@@ -231,11 +272,31 @@ export function remoteChats(environments: () => string[], exec: Exec = execCli) 
   let refreshing: Promise<void> | undefined;
   /** Goes up when the servers in the settings change: what a refresh started before brings is not taken. */
   let generation = 0;
-  /** Server -> the sessions of its first listing. Those were there before; a chat that appears later is new. */
-  const first = new Map<string, Set<string>>();
+  /**
+   * Server -> its first listing: the sessions it held and the newest change among them. Those were
+   * there before; a chat that appears later and has changed since is new. `era` tells one adding of
+   * the server to the settings from the next.
+   */
+  const first = new Map<string, { sessions: Set<string>; newest: number; era: number }>();
+  let eras = 0;
   const lastGood = new Map<string, { at: number; chats: RemoteConversation[] }>();
   const reads = new Map<string, Kept>();
+  /**
+   * Server -> chat -> what `follow` remembers of it. Kept while the server is in the settings, also
+   * for a chat that is not listed just now: forgotten, a reply already read could come back under
+   * another id and be read again.
+   */
+  const followed = new Map<string, Map<string, Followed>>();
   let reading = 0;
+  /** The chats whose read waits for one of the `READS_AT_ONCE` places, in the order they asked. */
+  let waiting: RemoteConversation[] = [];
+
+  /** What is kept for a chat goes when the chat is no longer listed; a read still running is left to end first. */
+  function forget() {
+    const ids = new Set(listed.conversations.map((c) => c.id));
+    for (const [id, kept] of reads) if (!ids.has(id) && !kept.running) reads.delete(id);
+    waiting = waiting.filter((c) => ids.has(c.id));
+  }
 
   function list() {
     const wanted = environments();
@@ -245,8 +306,9 @@ export function remoteChats(environments: () => string[], exec: Exec = execCli) 
       listedAt = 0;
       refreshing = undefined;
       // A removed server's chats go at once, and it starts over if it is added again.
-      for (const known of [first, lastGood]) for (const environment of [...known.keys()]) if (!wanted.includes(environment)) known.delete(environment);
+      for (const known of [first, lastGood, followed]) for (const environment of [...known.keys()]) if (!wanted.includes(environment)) known.delete(environment);
       listed = { conversations: listed.conversations.filter((c) => wanted.includes(c.environment)), problems: [] };
+      forget();
     }
     if (!refreshing && Date.now() - listedAt > LIST_TTL_MS) {
       const mine = generation;
@@ -263,13 +325,25 @@ export function remoteChats(environments: () => string[], exec: Exec = execCli) 
             return last && Date.now() - last.at < KEEP_MS ? last.chats : [];
           }
           const before = first.get(environment);
-          if (!before) first.set(environment, new Set(result.value.map((a) => a.orcaSessionId)));
-          const chats = conversations(environment, result.value).map((c) => (before && !before.has(c.sessionId) ? { ...c, fresh: true } : c));
+          const base = before ?? { sessions: new Set(result.value.map((a) => a.orcaSessionId)), newest: Math.max(0, ...result.value.map((a) => a.updatedAt)), era: ++eras };
+          if (!before) {
+            first.set(environment, base);
+            followed.set(environment, new Map());
+          }
+          // The epoch changes when the server is taken out of the settings and added again: the reader then
+          // sees its chats for the first time, and what they said meanwhile is not read out.
+          // A session missing from the first listing that shows up with nothing changed since is not new.
+          const chats = conversations(environment, result.value).map((c) => ({
+            ...c,
+            epoch: `remote:${base.era}`,
+            ...(before && !before.sessions.has(c.sessionId) && c.updatedAt > before.newest ? { fresh: true } : {}),
+          }));
           lastGood.set(environment, { at: Date.now(), chats });
           return chats;
         });
         listed = { conversations: chats, problems };
         listedAt = Date.now();
+        forget();
       })();
       refreshing = refresh;
       void refresh.catch(() => {}).finally(() => {
@@ -281,17 +355,31 @@ export function remoteChats(environments: () => string[], exec: Exec = execCli) 
 
   /** Reads the chat beside whoever asked. Undefined when it has to wait: enough reads run already, or its last one just failed. */
   function start(c: RemoteConversation): Promise<RemoteRead> | undefined {
-    const kept = reads.get(c.id) ?? { servedAt: 0, failedAt: 0, prompt: "", askedAt: 0 };
+    const kept = reads.get(c.id) ?? { servedAt: 0, failedAt: 0, askedAt: 0 };
     reads.set(c.id, kept);
     if (kept.running) return kept.running;
-    if (reading >= READS_AT_ONCE || (kept.error && Date.now() - kept.failedAt < RETRY_MS)) return undefined;
+    if (kept.error && Date.now() - kept.failedAt < RETRY_MS) return undefined;
+    const at = waiting.findIndex((w) => w.id === c.id);
+    if (reading >= READS_AT_ONCE) {
+      // It waits in line and is read when its turn comes, as it is listed by then. Without the line,
+      // the chats asked for first would take every free place again, and the rest would never be read.
+      waiting.splice(at < 0 ? waiting.length : at, 1, c);
+      return undefined;
+    }
+    if (at >= 0) waiting.splice(at, 1);
     reading++;
     const run = readRemote(c.environment, c.sessionId, exec)
       .then(
         (read) => {
-          const prompt = lastPrompt(c, read);
-          // The person wrote again. What the first read shows was written before anyone listened.
-          if (prompt && prompt !== kept.prompt) Object.assign(kept, { prompt, askedAt: kept.read ? Date.now() : 0 });
+          // Not for a server taken out of the settings meanwhile.
+          const chats = followed.get(c.environment);
+          if (chats) {
+            const last = chats.get(c.id);
+            const now = follow(c, read, last);
+            chats.set(c.id, now);
+            // The person wrote again. What the first read shows was written before anyone listened.
+            if (last && now.told > last.told) kept.askedAt = Date.now();
+          }
           return Object.assign(kept, { rev: c.updatedAt, read, servedAt: 0, error: undefined }).read!;
         },
         (error: Error) => {
@@ -301,6 +389,7 @@ export function remoteChats(environments: () => string[], exec: Exec = execCli) 
       .finally(() => {
         reading--;
         kept.running = undefined;
+        while (reading < READS_AT_ONCE && waiting.length) start(waiting.shift()!);
       });
     run.catch(() => {}); // told to whoever asks next
     kept.running = run;
@@ -330,8 +419,18 @@ export function remoteChats(environments: () => string[], exec: Exec = execCli) 
     return undefined;
   }
 
-  /** For the panel, which waits for its answer. */
-  const read = async (c: RemoteConversation): Promise<RemoteRead> => latest(c) ?? (await (start(c) ?? readRemote(c.environment, c.sessionId, exec)));
+  /**
+   * For the panel, which waits for its answer. When its read would have to wait it is made at once
+   * and not kept: it is placed after the last kept one, on a copy, so its replies get the ids the reader knows.
+   */
+  async function read(c: RemoteConversation): Promise<RemoteRead> {
+    const known = latest(c) ?? (await start(c));
+    if (known) return known;
+    const direct = await readRemote(c.environment, c.sessionId, exec);
+    const last = followed.get(c.environment)?.get(c.id);
+    follow(c, direct, last && { ...last, turnOf: new Map(last.turnOf) });
+    return direct;
+  }
 
   /**
    * When the person was last seen to write in the chat: 0 until they write after its first read,

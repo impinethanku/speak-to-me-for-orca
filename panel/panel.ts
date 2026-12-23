@@ -1486,6 +1486,9 @@ const OFFLINE = t("voice.offline");
 const SERVER = t("voice.yourServer");
 const GPTSOVITS = t("voice.gptSovits");
 
+/** The chosen voice when the list does not hold it. A GPT-SoVITS voice is shown by its name, as in the list, not by its id. */
+const chosenVoice = () => new Option(isGptSovitsVoice(settings.voice) ? t("voice.gptSovits") : settings.voice, settings.voice);
+
 /** The listed voices with the server and GPT voices for the current settings: the worker's copy can lag a pulse behind. */
 
 
@@ -1536,7 +1539,7 @@ function syncVoices() {
         return group;
       }),
   );
-  if (!voices.some((v) => v.ShortName === settings.voice)) ui.voice.append(new Option(settings.voice, settings.voice));
+  if (!voices.some((v) => v.ShortName === settings.voice)) ui.voice.append(chosenVoice());
   if ([...ui.voice.options].some((o) => o.value === settings.voice)) ui.voice.value = settings.voice;
 }
 
@@ -1567,7 +1570,7 @@ async function loadVoices() {
 
   } catch (error) {
     if (cached) return;
-    ui.voice.replaceChildren(new Option(settings.voice, settings.voice));
+    ui.voice.replaceChildren(chosenVoice());
     setStatus(t("voice.loadFailed", { error: errorText(error) }), true);
   }
 }
