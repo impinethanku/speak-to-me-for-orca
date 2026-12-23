@@ -167,7 +167,7 @@ export const en = {
   "shortcuts.skip": "Skip to the next",
   "shortcuts.latest": "Latest reply, or stop",
   "shortcuts.anywhere": "Also outside Orca",
-  "shortcuts.help": "A new key works after you restart Orca. To use it right away, open Orca's Settings → Shortcuts and choose \"Reload from disk\" in the menu beside \"Edit file in Orca\".",
+  "shortcuts.help": "A new key works after you restart Orca.\nTo use it right away, open Orca's Settings → Shortcuts and choose \"Reload from disk\" in the menu beside \"Edit file in Orca\".",
   "shortcuts.saved": "Shortcut saved.",
   "shortcuts.unknown": "Unknown shortcut.",
   "shortcuts.inUse": "{key} is already used.",

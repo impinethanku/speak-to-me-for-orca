@@ -46,7 +46,7 @@ test("the panel's English text before translation matches the English dictionary
     const key = attr(tag, "data-i18n") as keyof typeof en | undefined;
     if (!key) continue;
     const rest = html.slice(match.index + tag.length);
-    const text = rest.slice(0, rest.indexOf(`</${name}>`)).replace(/<br \/>/g, " ");
+    const text = rest.slice(0, rest.indexOf(`</${name}>`)).replace(/<br \/>/g, "\n");
     assert.equal(text, en[key], `text of ${key}`);
     checked++;
   }
