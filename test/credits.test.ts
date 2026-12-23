@@ -498,7 +498,13 @@ const bashGit = (path: string) => {
   }
 };
 
-const nodePath = () => `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`;
+/** A folder with a gh that answers every call with the pull request runner() wrote down for that run. */
+const RUN_GH = mkdtempSync(join(tmpdir(), "credits-gh-"));
+writeFileSync(join(RUN_GH, "gh"), '#!/usr/bin/env bash\ncat "$RUNNER_TEMP/event.json"\n');
+chmodSync(join(RUN_GH, "gh"), 0o755);
+after(() => rmSync(RUN_GH, { recursive: true, force: true }));
+
+const nodePath = () => `${RUN_GH}${delimiter}${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`;
 
 /** A bare "origin" with the real READMEs and script on main, in a fresh folder. */
 const origin = (dir: string) => {
@@ -529,7 +535,7 @@ const runner = (dir: string, bare: string, git: (cwd: string, ...a: string[]) =>
     script: join(temp, "run.sh"),
     env: {
       ...cleanEnv(),
-      GITHUB_EVENT_NAME: "pull_request_target",
+      GITHUB_EVENT_NAME: "push",
       GITHUB_EVENT_PATH: event,
       GITHUB_REPOSITORY: REPO,
       GITHUB_REPOSITORY_OWNER: OWNER,
