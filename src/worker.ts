@@ -183,11 +183,11 @@ export async function replies(input: unknown): Promise<Reply[]> {
   const { conversationId, limit = 30 } = (input ?? {}) as { conversationId?: string; limit?: number };
   if (typeof conversationId !== "string") throw invalid("conversationId is required");
   const c = await find(conversationId);
-  if (c.source === "chat") {
-    const chatConversation = c as chat.ChatConversation;
-    return chat.replies(chatConversation.id.slice("chat:".length), chatConversation.epoch, limit);
-  }
-  return terminal.replies(c as terminal.TranscriptConversation, limit);
+  const list = c.source === "chat"
+    ? await chat.replies((c as chat.ChatConversation).id.slice("chat:".length), (c as chat.ChatConversation).epoch, limit)
+    : await terminal.replies(c as terminal.TranscriptConversation, limit);
+  // Optional fields are left out rather than sent as undefined, which Orca's bridge refuses.
+  return JSON.parse(JSON.stringify(list)) as Reply[];
 }
 
 /** Changes whenever the conversation may have a new or longer reply. Costs one lookup or one stat. */
