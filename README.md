@@ -220,3 +220,4 @@ Thanks also to everyone who sent a pull request:
 - **Feat** [Read replies and questions, not play-by-play](https://github.com/impinethanku/speak-to-me-for-orca/pull/16) by [@espetro](https://github.com/espetro)
 - **Feat** [Add voices from an OpenAI-compatible TTS server](https://github.com/impinethanku/speak-to-me-for-orca/pull/17) by [@espetro](https://github.com/espetro)
 - **Feat** [Read several sessions with attention cues, and measure voices](https://github.com/impinethanku/speak-to-me-for-orca/pull/18) by [@espetro](https://github.com/espetro)
+- [Fix "replies answered with a non-JSON value" in Orca chats](https://github.com/impinethanku/speak-to-me-for-orca/pull/25) by [@zelohon](https://github.com/zelohon)
