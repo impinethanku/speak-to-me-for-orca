@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { localeOf, sampleKeyFor, translate } from "../src/i18n.ts";
 import { en } from "../src/locales/en.ts";
 import { zhCN } from "../src/locales/zh-CN.ts";
-import { free } from "../src/keys.ts";
+import { free, label } from "../src/keys.ts";
 
 test("Orca's Chinese UI language is recognised, Traditional Chinese is not", () => {
   for (const tag of ["zh", "zh-CN", "zh-Hans-CN", "zh-SG", "zh-cn"]) assert.equal(localeOf(tag), "zh-CN", tag);
@@ -41,6 +41,13 @@ test("every shortcut group has a name in both languages, and the panel shows tha
   }
   const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8");
   assert.match(panel, /element\.label = t\(`shortcuts\.group\.\$\{group\}`\)/);
+});
+
+test("a key pressed twice reads in the panel's language, and the shortcut lists pass it on", () => {
+  assert.equal(label("DoubleTap+Ctrl", "darwin", "zh-CN"), "Control 按两次");
+  assert.equal(label("DoubleTap+Ctrl", "darwin"), "Control twice");
+  const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8");
+  assert.match(panel, /new Option\(keyLabel\(key, platform, locale\), key\)/);
 });
 
 test("the voice preview speaks the voice's language, not the panel's", () => {

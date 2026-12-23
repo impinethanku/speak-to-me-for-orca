@@ -1112,7 +1112,7 @@ const pickers = [...document.querySelectorAll<HTMLSelectElement>("[data-shortcut
 
 /** Each list holds the keys Orca leaves free, without the ones the other two use. */
 function showShortcuts({ current, defaults, groups, platform }: Shortcuts) {
-  const option = (key: string) => new Option(keyLabel(key, platform), key);
+  const option = (key: string) => new Option(keyLabel(key, platform, locale), key);
   for (const picker of pickers) {
     const mine = picker.dataset.shortcut as Command;
     const others = Object.entries(current).flatMap(([command, key]) => (command === mine ? [] : [key]));
