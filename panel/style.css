@@ -150,11 +150,43 @@ summary,
 }
 
 .rows .row {
-  display: grid;
-  /* The names' column fits the longest name and stays that wide, so a wide panel does not pull a control away
-     from its name. In a narrow panel a longer name moves its control along instead of wrapping, and the others
-     keep room for "Add a word or phrase…". */
-  grid-template-columns: minmax(max-content, min(var(--names, 172px), 100% - 160px)) minmax(0, 1fr);
+  /* The name keeps at least the names' column and stays beside its control while both fit. In a narrow panel, or in a
+     language with long names, the control takes the next line instead of being cut or leaving the panel. */
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 2px 12px;
+  padding: 3px 0;
+}
+
+.rows .row > :first-child {
+  min-width: min(var(--names, 172px), 100% - 160px);
+  max-width: 100%;
+}
+
+.rows .row > .select {
+  flex: 1 1 auto;
+}
+
+/* As wide as what is chosen, so the row knows when it no longer fits beside the name. */
+.rows .row .select select {
+  field-sizing: content;
+  min-width: 100%;
+  width: auto;
+  max-width: 100%;
+}
+
+.rows .row > :is(.button, input:not(.switch)) {
+  flex: 1 1 140px;
+}
+
+/* Room for "Add a word or phrase…" in every language. */
+#skip-group .row > input {
+  flex-basis: 190px;
+}
+
+/* A switch stays beside its name, which wraps if it must. */
+.rows .row:has(> .switch) {
+  flex-wrap: nowrap;
 }
 
 /* What goes in these boxes can be long (an address, a key, a phrase), so they start right after the group's longest
@@ -170,8 +202,12 @@ summary,
 }
 
 /* A bot's name can be any length: it is cut instead. */
-#bot-voices .row {
-  grid-template-columns: minmax(0, min(172px, 100% - 160px)) minmax(0, 1fr);
+#bot-voices .row > :first-child {
+  max-width: min(172px, 100% - 160px);
+}
+
+#bot-voices .voice-pick {
+  flex: 1 1 auto;
 }
 
 /* A name lines up with the middle of its control, as the text in the boxes does. */
@@ -183,8 +219,15 @@ summary,
   max-width: var(--control, 240px);
 }
 
+/* In the narrowest panels a control on its own line reaches the right edge, like the lines around it. */
+@media (max-width: 300px) {
+  .rows .row > :is(.select, .button, input:not(.switch)) {
+    max-width: var(--control, 100%);
+  }
+}
+
 .rows .row > .switch {
-  justify-self: start;
+  flex: none;
 }
 
 .server-rows {
@@ -592,11 +635,14 @@ details[open] summary svg {
 }
 
 .fav-name {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 60%;
 }
 
 .fav-sub {
+  /* Takes what the name and "In use" leave. */
+  flex: 1 1 0;
   min-width: 0;
   color: var(--muted);
   font-size: 12px;
