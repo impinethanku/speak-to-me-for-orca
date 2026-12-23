@@ -42,3 +42,10 @@ export const genderName = (locale: Locale, gender: string): string =>
 
 /** The voice preview speaks the voice's own language: Chinese for a zh voice, English otherwise or when its locale is not known. */
 export const sampleKeyFor = (voiceLocale?: string): MessageKey => (/^zh/i.test(voiceLocale ?? "") ? "voice.sampleZh" : "voice.sampleEn");
+
+/** The preview sentence, all in one language: a voice with no name to give says "your voice" in the sentence's language, not the panel's. */
+export const sampleFor = (voiceLocale: string | undefined, name?: string): string => {
+  const key = sampleKeyFor(voiceLocale);
+  const locale: Locale = key === "voice.sampleZh" ? "zh-CN" : "en";
+  return translate(locale, key, { name: name ?? translate(locale, "voice.yourVoice") });
+};

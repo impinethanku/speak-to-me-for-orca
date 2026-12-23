@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { genderName, localeOf, sampleKeyFor, translate } from "../src/i18n.ts";
+import { genderName, localeOf, sampleFor, sampleKeyFor, translate } from "../src/i18n.ts";
 import { en } from "../src/locales/en.ts";
 import { zhCN } from "../src/locales/zh-CN.ts";
 import { free, label } from "../src/keys.ts";
@@ -108,4 +108,12 @@ test("the English shortcut groups and word boxes read as in 1.5.1", () => {
   assert.equal(translate("en", "shortcuts.group.altLetter"), "Alt and a letter (not with Korean typing on)");
   assert.equal(translate("en", "shortcuts.group.controlLetter"), "Control and a letter (not with Korean typing on)");
   assert.equal(translate("en", "quiet.addWords"), "Add a word or phrase…");
+});
+
+test("the voice preview is said in one language, also for a voice with no name to give", () => {
+  // A server voice or another voice not in the list: an English sentence says "your voice" in English.
+  assert.equal(sampleFor(undefined), "Hi, I'm your voice. This is how I'll sound reading your replies.");
+  assert.equal(sampleFor("zh-CN"), "你好，我是 你的语音。这是我朗读回复时的声音。");
+  assert.equal(sampleFor("zh-CN", "Xiaoxiao"), "你好，我是 Xiaoxiao。这是我朗读回复时的声音。");
+  assert.equal(sampleFor("en-US", "Ava"), "Hi, I'm Ava. This is how I'll sound reading your replies.");
 });

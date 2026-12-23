@@ -454,6 +454,54 @@ test("a bot's replies are read in its own voice, and nothing is said when only l
   }
 });
 
+test("when a bot's own voice fails, the usual voice reads with insertions in the language it judges", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 9_500_000 });
+  const run = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1_000);
+      for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const ids = ["M", "N"];
+  const homes: Record<string, string> = { M: join(homedir(), ".orca", "bots", "zhbot"), N: join(homedir(), ".orca", "bots", "jabot") };
+  const revisions = new Map(ids.map((id) => [id, "1"]));
+  const replies: Record<string, Reply[]> = { M: [], N: [] };
+  const spoken: string[] = [];
+  background.start({
+    chats: async () => ids.map((id) => ({ id: `chat:${id}`, epoch: "e", title: id, home: homes[id] })),
+    revisions: async () => new Map(revisions),
+    chatReplies: async (id) => replies[id],
+    lastAsked: async () => 1,
+    pulse: async () => ({ conversationId: "chat:other", fingerprint: "" }),
+    replies: async () => [],
+    speak: () => new Promise(() => {}),
+    synth: (text, { voice }) => {
+      spoken.push(`${voice}: ${text}`);
+      return voice === "en-US-AvaNeural" ? new Promise(() => {}) : Promise.reject(new Error("no such voice"));
+    },
+    log: () => {},
+  });
+  background.panelPulse(false, { ...(prefs as object), botVoices: { zhbot: "zh-CN-XiaoxiaoNeural", jabot: "ja-JP-NanamiNeural" } } as never);
+  const say = async (id: string, answer: string) => {
+    spoken.length = 0;
+    background.stopReading();
+    replies[id] = [{ ...reply(id, String(replies[id].length)), answer, full: answer }];
+    revisions.set(id, `${revisions.get(id)}+`);
+    await run(8);
+    return spoken.filter((s) => s.startsWith("en-US-AvaNeural: ")).join(" ");
+  };
+  try {
+    await run(2);
+    // A Chinese voice judged this English reply Chinese; the usual voice reads it as English.
+    assert.equal(await say("M", "Here is the fix:\n\n```\nx = 1\n```\n\nIt is done."), "en-US-AvaNeural: From M. Here is the fix: See the code snippet in the chat. It is done.");
+    // A Japanese voice always says English insertions; the usual voice reads this Chinese reply as Chinese.
+    assert.equal(await say("N", "这是修复：\n\n```\nx = 1\n```\n\n已经完成了。"), "en-US-AvaNeural: 来自 N。 这是修复： 请查看聊天中的代码片段。 已经完成了。");
+  } finally {
+    background.stop();
+    mock.timers.reset();
+  }
+});
+
 /** One chat whose reply, questions and voice service the test controls. */
 async function oneChat(id: string, now: number, work: (chat: {
   run: (seconds: number) => Promise<void>;

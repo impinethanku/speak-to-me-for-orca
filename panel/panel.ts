@@ -13,7 +13,7 @@ import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
-import { genderName, localeOf, sampleKeyFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
+import { genderName, localeOf, sampleFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
 import { ago as agoIn } from "../src/ago.ts";
 
 const locale = localeOf(orca.locale || navigator.language);
@@ -1170,10 +1170,10 @@ function hear(delay = 350, voice = settings.voice) {
   sampleTimer = setTimeout(async () => {
     const controller = (sampleRequest = new AbortController());
     const known = voiceList.find((v) => v.ShortName === voice);
-    const name = known ? nameOf(known).split(" ")[0] : t("voice.yourVoice");
-    setStatus(t("voice.previewing", { name }));
+    const name = known ? nameOf(known).split(" ")[0] : undefined;
+    setStatus(t("voice.previewing", { name: name ?? t("voice.yourVoice") }));
     try {
-      const clip = await make(t(sampleKeyFor(known?.Locale), { name }), { ...settings, voice }, controller.signal);
+      const clip = await make(sampleFor(known?.Locale, name), { ...settings, voice }, controller.signal);
       if (controller.signal.aborted || state === "playing" || state === "loading") return;
       const source = (sample = context.createBufferSource());
       source.buffer = clip.buffer;

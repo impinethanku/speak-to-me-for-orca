@@ -700,10 +700,12 @@ async function tick() {
     const only = note ?? interrupt ?? ((notesQueued.get(reply.id) ?? 0) > 0 && (prefs.notes ?? true) ? reply.answer : undefined);
     // One language for the intro and what follows it, judged on the text that is read.
     const lang = speechLangOf(voiceOf(chat) ?? prefs.voice, readText(reply, only));
-    const ago = prefs.sayWaited && waited >= 90_000 ? `, ${timeAgo(waited, lang)}` : "";
-    const from = conversationId === chat.id || introduced.has(reply.id) ? "" : ago ? translate(lang === "zh" ? "zh-CN" : "en", "speech.fromWaited", { bot: botName(chat), ago: ago.slice(2) }) : translate(lang === "zh" ? "zh-CN" : "en", "speech.from", { bot: botName(chat) });
+    const says = conversationId !== chat.id && !introduced.has(reply.id);
+    const waits = prefs.sayWaited && waited >= 90_000;
+    // Made again in the usual voice's language when the bot's own voice fails (see read).
+    const intro = (l: SpeechLang) => (!says ? "" : waits ? translate(l === "zh" ? "zh-CN" : "en", "speech.fromWaited", { bot: botName(chat), ago: timeAgo(waited, l) }) : translate(l === "zh" ? "zh-CN" : "en", "speech.from", { bot: botName(chat) }));
     deps.log(`Speak to Me: reading ${note ? "a note from " : interrupt ? "a question from " : ""}${reply.id}`);
-    void read(reply, { from, only, lang, tone: interrupt ? "question" : note ? "note" : undefined, source: { sid, rev: revs.get(sid), asked }, voice: voiceOf(chat), label: chatLabel(chat), chat, again: () => readAgain(next), item: next });
+    void read(reply, { from: intro(lang), intro, only, lang, tone: interrupt ? "question" : note ? "note" : undefined, source: { sid, rev: revs.get(sid), asked }, voice: voiceOf(chat), label: chatLabel(chat), chat, again: () => readAgain(next), item: next });
   } catch (error) {
     if (trying) retryAt.set(trying, Date.now() + RETRY_MS);
     chatsAt = 0; // the session may have been started over meanwhile
@@ -775,8 +777,8 @@ function pieces(text: string): string[] {
   return out;
 }
 
-/** `item`: the queued entry being read, for a play in the panel to take over; none for a reply read with the shortcut. `lang`: as judged for its intro. */
-type ReadOptions = { from?: string; only?: string; lang?: SpeechLang; tone?: "question" | "note"; source?: ReadingFrom; voice?: string; label?: string; chat?: Chat; again?: () => boolean; item?: Queued };
+/** `item`: the queued entry being read, for a play in the panel to take over; none for a reply read with the shortcut. `lang`: as judged for its intro. `intro`: makes `from` in another language. */
+type ReadOptions = { from?: string; intro?: (lang: SpeechLang) => string; only?: string; lang?: SpeechLang; tone?: "question" | "note"; source?: ReadingFrom; voice?: string; label?: string; chat?: Chat; again?: () => boolean; item?: Queued };
 
 /** What is read of a reply: `only` that part, else the answer, or everything with "full" on. */
 const readText = (reply: Reply, only?: string) => only ?? (prefs?.include === "full" ? reply.full : reply.answer);
@@ -872,7 +874,9 @@ async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
     // to Microsoft instead.
     if (!signal.aborted && !stream && voice !== prefs.voice && mayFallBack(voice, prefs.voice)) {
       if (introducedNow) introduced.delete(reply.id);
-      return read(reply, { ...options, voice: undefined });
+      // Another voice reads it, so its language is judged again, for the intro too.
+      const usual = speechLangOf(prefs.voice, raw);
+      return read(reply, { ...options, voice: undefined, lang: usual, from: options.intro?.(usual) ?? from });
     }
     if (!signal.aborted) stream && !(error instanceof PlayerError && !error.heard) ? setProblem(errorIn(currentLocale(), error)) : unread(error as Error);
     // Let the player finish what it already has and close; left open, it would wait for more forever.
