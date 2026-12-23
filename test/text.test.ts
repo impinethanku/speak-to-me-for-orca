@@ -135,3 +135,12 @@ test("the inserted language follows the reply before the voice", () => {
   assert.equal(speechLangOf("zh-CN-XiaoxiaoNeural", "Hello"), "zh");
   assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "Hello"), "en");
 });
+
+test("Japanese text is not detected as Chinese", () => {
+  assert.equal(speechLangOf("ja-JP-NanamiNeural", "日本語の説明です。"), "en");
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "日本語の説明です。"), "en");
+});
+
+test("code blocks do not choose the insertion language", () => {
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "示例代码如下：\n```js\nconst firstVariable = 1;\nconst secondVariable = 2;\n```"), "zh");
+});
