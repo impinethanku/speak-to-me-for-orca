@@ -93,6 +93,8 @@ export const en = {
   "voice.pitchUnsupported": "This voice doesn't support pitch",
   "voice.loadEdgeFailed": "Could not load the Edge voices. Windows voices work offline.",
   "voice.loadFailed": "Could not load voices: {error}",
+  "voice.onlineListFailed": "Could not load the online voices. The offline ones work without a connection.",
+  "voice.offlineListFailed": "Could not load the voices on this computer. They are asked for again next time.",
   "voice.addBot": "Add a bot…",
   "voice.noMoreBots": "No more bots",
   "voice.voiceUnavailable": "{voice} (not available)",

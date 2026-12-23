@@ -4,6 +4,7 @@
  */
 
 import { voiceName } from "./text.ts";
+import type { MessageKey } from "./i18n.ts";
 
 export const OFFLINE_ENGINES = ["win", "say", "pocket", "sherpa", "espeak", "flite", "custom"] as const;
 export type OfflineEngine = (typeof OFFLINE_ENGINES)[number];
@@ -107,9 +108,9 @@ export function freshVoices<T extends { ShortName: string; Offline?: boolean }>(
 }
 
 /** What the panel says when a list in `missing` above did not come. */
-export const VOICES_WARNING: Record<"edge" | "offline", string> = {
-  edge: "Could not load the online voices. The offline ones work without a connection.",
-  offline: "Could not load the voices on this computer. They are asked for again next time.",
+export const VOICES_WARNING: Record<"edge" | "offline", MessageKey> = {
+  edge: "voice.onlineListFailed",
+  offline: "voice.offlineListFailed",
 };
 
 /**

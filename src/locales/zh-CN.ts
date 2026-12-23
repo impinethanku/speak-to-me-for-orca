@@ -95,6 +95,8 @@ export const zhCN: Record<MessageKey, string> = {
   "voice.pitchUnsupported": "Windows 语音不支持音调",
   "voice.loadEdgeFailed": "无法加载 Edge 语音。Windows 语音可离线使用。",
   "voice.loadFailed": "无法加载语音：{error}",
+  "voice.onlineListFailed": "无法加载在线语音。离线语音无需联网即可使用。",
+  "voice.offlineListFailed": "无法加载这台电脑上的语音。下次会重新获取。",
   "voice.addBot": "添加 Agent…",
   "voice.noMoreBots": "没有更多 Agent",
   "voice.voiceUnavailable": "{voice}（不可用）",

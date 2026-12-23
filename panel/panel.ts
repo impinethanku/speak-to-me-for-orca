@@ -1446,7 +1446,7 @@ async function loadVoices() {
     failedVoices = answer.failed;
     save("voices2", { at: complete ? Date.now() : 0, voices, failed: answer.failed });
     showVoices(voices);
-    if (missing) setStatus(VOICES_WARNING[missing], true);
+    if (missing) setStatus(t(VOICES_WARNING[missing]), true);
   } catch (error) {
     if (cached) return;
     ui.voice.replaceChildren(new Option(settings.voice, settings.voice));

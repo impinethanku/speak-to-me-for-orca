@@ -138,6 +138,8 @@ test("a voice hidden by a failed list is not swapped; a voice really gone still 
 
 test("the voice list warning names the list that did not come, and only for the voice in use", async () => {
   const { freshVoices, VOICES_WARNING } = await import("../src/voices.ts");
+  const { translate } = await import("../src/i18n.ts");
+  const warning = (missing: "edge" | "offline") => translate("en", VOICES_WARNING[missing]);
   // A server voice: no word about the online or this computer's voices, whatever failed.
   assert.equal(freshVoices([alex], [], server.ShortName).warn, false);
   assert.equal(freshVoices([alex], [], server.ShortName, ["edge", "say"]).warn, false);
@@ -146,12 +148,16 @@ test("the voice list warning names the list that did not come, and only for the 
   const local = freshVoices([ava], [], david.ShortName, ["win"]);
   assert.equal(local.warn, true);
   assert.equal(local.missing, "offline");
-  assert.match(VOICES_WARNING.offline, /this computer/);
-  assert.doesNotMatch(VOICES_WARNING.offline, /online/i);
+  assert.match(warning("offline"), /this computer/);
+  assert.doesNotMatch(warning("offline"), /online/i);
   // The online list failed for an online voice: the online voices are named.
   const online = freshVoices([alex], [ava], ava.ShortName, ["edge"]);
   assert.equal(online.missing, "edge");
-  assert.match(VOICES_WARNING.edge, /online voices/);
+  assert.match(warning("edge"), /online voices/);
+  assert.notEqual(warning("edge"), warning("offline"));
+  // In Chinese too each list has its own words, not the English ones.
+  assert.notEqual(translate("zh-CN", VOICES_WARNING.edge), translate("zh-CN", VOICES_WARNING.offline));
+  for (const missing of ["edge", "offline"] as const) assert.notEqual(translate("zh-CN", VOICES_WARNING[missing]), warning(missing));
   // A list the voice in use does not come from: no word.
   assert.equal(freshVoices([ava, alex], [], ava.ShortName, ["win"]).warn, false);
   assert.equal(freshVoices([alex], [ava], alex.ShortName, ["edge"]).warn, false);
