@@ -17,3 +17,6 @@ export const translate = (locale: Locale, key: MessageKey, params?: Params): str
   if (!params) return text;
   return text.replace(/\{(\w+)\}/g, (all, name: string) => (Object.hasOwn(params, name) ? String(params[name]) : all));
 };
+
+/** The voice preview speaks the voice's own language: Chinese for a zh voice, English otherwise or when its locale is not known. */
+export const sampleKeyFor = (voiceLocale?: string): MessageKey => (/^zh/i.test(voiceLocale ?? "") ? "voice.sampleZh" : "voice.sampleEn");

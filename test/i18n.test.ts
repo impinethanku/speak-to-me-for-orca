@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { localeOf, translate } from "../src/i18n.ts";
+import { localeOf, sampleKeyFor, translate } from "../src/i18n.ts";
 import { en } from "../src/locales/en.ts";
 import { zhCN } from "../src/locales/zh-CN.ts";
 import { free } from "../src/keys.ts";
@@ -41,4 +41,20 @@ test("every shortcut group has a name in both languages, and the panel shows tha
   }
   const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8");
   assert.match(panel, /element\.label = t\(`shortcuts\.group\.\$\{group\}`\)/);
+});
+
+test("the voice preview speaks the voice's language, not the panel's", () => {
+  assert.equal(sampleKeyFor("zh-CN"), "voice.sampleZh");
+  assert.equal(sampleKeyFor("zh-TW"), "voice.sampleZh");
+  assert.equal(sampleKeyFor("en-US"), "voice.sampleEn");
+  assert.equal(sampleKeyFor(undefined), "voice.sampleEn");
+  assert.equal(translate("zh-CN", sampleKeyFor("en-US"), { name: "Ava" }), "Hi, I'm Ava. This is how I'll sound reading your replies.");
+  assert.equal(translate("en", sampleKeyFor("zh-CN"), { name: "Xiaoxiao" }), "你好，我是 Xiaoxiao。这是我朗读回复时的声音。");
+});
+
+test("the panel's new messages read as before in English", () => {
+  assert.equal(translate("en", "replies.upNext", { list: "A; B" }), "Up next: A; B");
+  assert.equal(translate("en", "voice.serverAsking"), "Asking the server…");
+  assert.equal(translate("en", "voice.serverAnswered", { seconds: "1.2" }), "The server answered in 1.2 s; it is playing now.");
+  assert.equal(translate("en", "voice.serverFailed", { error: "timeout" }), "The server voice failed: timeout");
 });

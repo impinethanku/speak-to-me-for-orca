@@ -13,7 +13,7 @@ import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
-import { localeOf, translate, type MessageKey, type Params } from "../src/i18n.ts";
+import { localeOf, sampleKeyFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
 
 const locale = localeOf(orca.locale || navigator.language);
 document.documentElement.lang = locale;
@@ -227,7 +227,7 @@ function setState(next: typeof state) {
   const progress = active && sentences.length ? ((index + (next === "playing" ? 1 : 0)) / sentences.length) * 100 : 0;
   ui.progress.style.width = `${progress}%`;
   if (next === "playing" || next === "paused") setStatus(fellBack ? t("player.fellBack") : "");
-  if (next === "loading") setStatus("Loading…");
+  if (next === "loading") setStatus(t("player.loading"));
   for (const card of cards.values()) {
     const mine = card.dataset.id === owner;
     card.classList.toggle("active", mine && active);
@@ -544,7 +544,7 @@ function renderGuess() {
   const shown = conversations.find((c) => c.id === shownConversation);
   const guessed = shown && (shownHow === "folder" || shownHow === "latest");
   $("guess").hidden = !guessed;
-  if (guessed) $("guess").textContent = `No chat on screen. Last used: ${shown.title}`;
+  if (guessed) $("guess").textContent = t("replies.noChatOnScreen", { title: shown.title });
 }
 
 const PLAY_ICON = `<svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>`;
@@ -554,12 +554,12 @@ function makeCard(reply: Reply): HTMLElement {
   card.className = "reply";
   card.dataset.id = reply.id;
   card.innerHTML = `
-    <button class="play round" aria-label=t("player.playReply")>${PLAY_ICON}</button>
+    <button class="play round" aria-label="${t("player.playReply")}">${PLAY_ICON}</button>
     <div class="body">
       <div class="meta"><span class="ask"></span><time></time></div>
       <div class="preview"></div>
       <div class="reader" hidden></div>
-      <div class="foot"><span class="writing" hidden>Still writing…</span><button class="more link" hidden>Show all</button></div>
+      <div class="foot"><span class="writing" hidden>${t("replies.stillWriting")}</span><button class="more link" hidden>${t("replies.showAll")}</button></div>
     </div>`;
   card.querySelector(".play")!.addEventListener("click", () => playReply(card.dataset.id!));
   card.querySelector(".more")!.addEventListener("click", () => {
@@ -573,7 +573,7 @@ function makeCard(reply: Reply): HTMLElement {
 
 function fillCard(card: HTMLElement, reply: Reply) {
   const ask = card.querySelector<HTMLElement>(".ask")!;
-  ask.textContent = reply.fromAgent ? t("replies.fromAgent") : reply.prompt ? `You: ${reply.prompt}` : t("replies.reply");
+  ask.textContent = reply.fromAgent ? t("replies.fromAgent") : reply.prompt ? t("replies.you", { prompt: reply.prompt }) : t("replies.reply");
   ask.title = reply.prompt;
   card.querySelector("time")!.textContent = ago(reply.at);
   const preview = card.querySelector<HTMLElement>(".preview")!;
@@ -722,7 +722,7 @@ async function pulse() {
     if (typeof muted === "boolean") $<HTMLInputElement>("autoRead").checked = !muted;
     const upnext = $("upnext");
     upnext.hidden = !waiting?.length;
-    upnext.textContent = waiting?.length ? `Up next: ${waiting.join("; ")}` : "";
+    upnext.textContent = waiting?.length ? t("replies.upNext", { list: waiting.join("; ") }) : "";
     shownBot = bot ?? undefined;
     if (switchShows !== playerBot()) renderVoiceSwitch();
     if (how !== shownHow) {
@@ -955,7 +955,7 @@ $<HTMLButtonElement>("api-test").addEventListener("click", async () => {
   const name = settings.apiTts.voice.trim() || settings.apiTts.model.trim();
   const status = $("api-status");
   if (!settings.apiTts.url.trim() || !name) return void (status.textContent = t("voice.serverNeeds"));
-  status.textContent = "Asking the server…";
+  status.textContent = t("voice.serverAsking");
   const started = Date.now();
   try {
     context.resume();
@@ -972,9 +972,9 @@ $<HTMLButtonElement>("api-test").addEventListener("click", async () => {
     source.buffer = buffer;
     source.connect(context.destination);
     source.start();
-    status.textContent = `The server answered in ${((Date.now() - started) / 1000).toFixed(1)} s; it is playing now.`;
+    status.textContent = t("voice.serverAnswered", { seconds: ((Date.now() - started) / 1000).toFixed(1) });
   } catch (error) {
-    status.textContent = `The server voice failed: ${errorText(error)}`;
+    status.textContent = t("voice.serverFailed", { error: errorText(error) });
   }
 });
 $("hear").addEventListener("click", () => hear(0));
@@ -1002,7 +1002,7 @@ function tags(box: HTMLElement, items: { value: string; text: string }[], remove
       const tag = document.createElement("button");
       tag.type = "button";
       tag.className = "tag";
-      tag.title = `Read ${text} aloud again`;
+      tag.title = t("voice.readAgain", { text });
       tag.setAttribute("aria-label", tag.title);
       const name = document.createElement("span");
       name.textContent = text;
@@ -1067,7 +1067,7 @@ function renderBotVoices() {
   for (const select of $("bot-voices").querySelectorAll("select")) {
     const voice = settings.botVoices[select.dataset.bot!];
     if (!voice) continue;
-    if (![...select.options].some((o) => o.value === voice)) select.prepend(new Option(`${voice} (not available)`, voice));
+    if (![...select.options].some((o) => o.value === voice)) select.prepend(new Option(t("voice.voiceUnavailable", { voice }), voice));
     select.value = voice;
   }
 }
@@ -1081,14 +1081,14 @@ function botVoiceRow(folder: string): HTMLElement {
   label.textContent = label.title = name;
   const select = row.querySelector("select")!;
   select.dataset.bot = folder;
-  select.setAttribute("aria-label", `Voice for ${name}`);
+  select.setAttribute("aria-label", t("voice.voiceFor", { name }));
   select.append(...[...ui.voice.children].map((group) => group.cloneNode(true)));
   select.addEventListener("change", () => {
     setSettings({ botVoices: { ...settings.botVoices, [folder]: select.value } });
     hear(350, select.value);
   });
   const remove = row.querySelector("button")!;
-  remove.title = `Read ${name} in the usual voice`;
+  remove.title = t("voice.readUsual", { name });
   remove.setAttribute("aria-label", remove.title);
   remove.addEventListener("click", () => {
     const { [folder]: _gone, ...botVoices } = settings.botVoices;
@@ -1175,9 +1175,9 @@ function hear(delay = 350, voice = settings.voice) {
     const controller = (sampleRequest = new AbortController());
     const known = voiceList.find((v) => v.ShortName === voice);
     const name = known ? nameOf(known).split(" ")[0] : t("voice.yourVoice");
-    setStatus(`Previewing ${name}…`);
+    setStatus(t("voice.previewing", { name }));
     try {
-      const clip = await make(`Hi, I'm ${name}. This is how I'll sound reading your replies.`, { ...settings, voice }, controller.signal);
+      const clip = await make(t(sampleKeyFor(known?.Locale), { name }), { ...settings, voice }, controller.signal);
       if (controller.signal.aborted || state === "playing" || state === "loading") return;
       const source = (sample = context.createBufferSource());
       source.buffer = clip.buffer;
@@ -1185,7 +1185,7 @@ function hear(delay = 350, voice = settings.voice) {
       source.onended = () => sample === source && state === "idle" && setStatus("");
       source.start(0, 0, clip.length);
     } catch (error) {
-      if (!controller.signal.aborted) setStatus(`Could not play the sample: ${errorText(error)}`, true);
+      if (!controller.signal.aborted) setStatus(t("voice.sampleFailed", { error: errorText(error) }), true);
     }
   }, delay);
 }
@@ -1197,7 +1197,7 @@ ui.reset.addEventListener("click", () => {
 const REPO = "https://github.com/impinethanku/speak-to-me-for-orca";
 ui.repo.hidden = !orca.shell;
 ui.repo.addEventListener("click", () => {
-  orca.shell?.openExternal(REPO).catch((error) => setStatus(`Could not open GitHub: ${errorText(error)}`, true));
+  orca.shell?.openExternal(REPO).catch((error) => setStatus(t("voice.githubFailed", { error: errorText(error) }), true));
 });
 $("tuning-reset").addEventListener("click", () => {
   setSettings({ ...NEUTRAL });
@@ -1211,7 +1211,7 @@ let voiceList: Voice[] = [];
 function toggleFavourite(voice: string) {
   const has = settings.favourites.includes(voice);
   if (!has && settings.favourites.length >= MAX_FAVOURITES) {
-    setStatus(`You can keep up to ${MAX_FAVOURITES} favourites. Remove one first.`, true);
+    setStatus(t("voice.maxFavourites", { max: MAX_FAVOURITES }), true);
     return;
   }
   setSettings({ favourites: has ? settings.favourites.filter((v) => v !== voice) : [...settings.favourites, voice] });
@@ -1249,7 +1249,7 @@ function renderFavourites() {
     remove.innerHTML = STAR;
     remove.setAttribute("aria-pressed", "true");
     remove.title = t("voice.removeFromFavourites");
-    remove.setAttribute("aria-label", `Remove ${name} from favourites`);
+    remove.setAttribute("aria-label", t("voice.removeNamed", { name }));
     remove.addEventListener("click", () => toggleFavourite(short));
     row.append(dragHandle(row, name), pick, remove);
     return row;
@@ -1275,7 +1275,7 @@ function dragHandle(tile: HTMLElement, label: string): HTMLElement {
   handle.type = "button";
   handle.className = "fav-handle";
   handle.title = t("voice.dragReorder");
-  handle.setAttribute("aria-label", `Move ${label}. Drag, or use the arrow keys.`);
+  handle.setAttribute("aria-label", t("voice.move", { label }));
   handle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>`;
 
   handle.addEventListener("pointerdown", (down) => {
@@ -1341,10 +1341,10 @@ function renderVoiceSwitch() {
   switchShows = playerBot();
   const inUse = voiceFor(switchShows);
   const own = switchShows !== undefined && switchShows in settings.botVoices;
-  select.parentElement!.title = own ? `Switch voice for ${botTitle(switchShows!)}` : t("voice.switchVoice");
+  select.parentElement!.title = own ? t("voice.switchVoiceFor", { bot: botTitle(switchShows!) }) : t("voice.switchVoice");
   const shorts = settings.favourites.includes(inUse) ? settings.favourites : [inUse, ...settings.favourites];
   const options = shorts.map((short) => new Option(label(short), short));
-  options.push(new Option(settings.favourites.length ? "Manage favourites…" : "Add favourite voices…", MANAGE));
+  options.push(new Option(settings.favourites.length ? t("voice.manageFavourites") : t("voice.addFavouriteVoices"), MANAGE));
   select.replaceChildren(...options);
   select.value = inUse;
 }
@@ -1410,7 +1410,7 @@ function syncVoices() {
   paintedLang = langSetting();
   // Filtering narrows what is offered; a saved voice that is still listed always stays and is never replaced.
   const voices = offeredVoices(withServerVoice(voiceList), paintedLang, settings.voice);
-  const groups = Map.groupBy(voices, (v) => (isApiVoice(v.ShortName) ? SERVER : isOffline(v) ? OFFLINE : `Online · ${localeName(v.Locale)}`));
+  const groups = Map.groupBy(voices, (v) => (isApiVoice(v.ShortName) ? SERVER : isOffline(v) ? OFFLINE : `${t("voice.online")} · ${localeName(v.Locale)}`));
   ui.voice.replaceChildren(
     ...[...groups]
       .sort(([a], [b]) => Number(b === OFFLINE) - Number(a === OFFLINE) || a.localeCompare(b))
