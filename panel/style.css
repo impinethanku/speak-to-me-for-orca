@@ -179,8 +179,12 @@ summary,
   flex: 1 1 140px;
 }
 
-/* Room for "Add a word or phrase…" in every language. */
+/* Room for "Add a word or phrase…", which is longest in English and Spanish. */
 #skip-group .row > input {
+  flex-basis: 150px;
+}
+
+#skip-group .row > input:is(:lang(en), :lang(es)) {
   flex-basis: 190px;
 }
 
@@ -545,6 +549,13 @@ details[open] summary svg {
   flex-wrap: wrap;
   gap: 4px;
   margin: 4px 0 8px min(108px, 100% - 148px);
+}
+
+/* Here the word boxes take their own line, so their words start at the left edge with them. */
+@media (max-width: 335px) {
+  #skip-group .row:has(> input) + .tags {
+    margin-left: 0;
+  }
 }
 
 .tag {
