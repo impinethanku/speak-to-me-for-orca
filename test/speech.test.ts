@@ -115,3 +115,8 @@ test("Chinese link labels that only say to press are left out", () => {
 test("a Chinese sentence followed only by a press link keeps the sentence", () => {
   assert.equal(speakable("完成了。 [打开](https://example.com/a)"), "完成了。");
 });
+
+test("meaningful Chinese link labels are kept", () => {
+  assert.match(speakable("[隐私政策详情](https://example.com/a)"), /隐私政策详情/);
+  assert.match(speakable("[禁止下载](https://example.com/a)"), /禁止下载/);
+});

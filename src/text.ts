@@ -39,8 +39,11 @@ export type Sentence = { text: string; from: number; to: number };
 
 /** Chinese text is read with Chinese insertions even when the voice is the multilingual default. */
 export const speechLangOf = (voice: string, text = ""): SpeechLang => {
-  const han = (text.match(/\p{Script=Han}/gu) ?? []).length;
-  const latin = (text.match(/\p{Script=Latin}/gu) ?? []).length;
+  // Code and link destinations are not prose: their letters must not choose the insertion language.
+  const prose = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ").replace(/\]\([^)]*\)/g, "]");
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(prose) || /^ja/i.test(voice)) return "en";
+  const han = (prose.match(/\p{Script=Han}/gu) ?? []).length;
+  const latin = (prose.match(/\p{Script=Latin}/gu) ?? []).length;
   return han > latin ? "zh" : /^zh/i.test(voice) ? "zh" : "en";
 };
 

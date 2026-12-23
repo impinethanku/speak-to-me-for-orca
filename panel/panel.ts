@@ -567,7 +567,7 @@ const cards = new Map<string, HTMLElement>();
 /** Replies already finished when first seen, or already read automatically: never auto-read. */
 const settled = new Set<string>();
 
-const spokenText = (reply: Reply) => speakable(reply.answer, settings.rules, true, speechLangOf(settings.voice, reply.answer));
+const spokenText = (reply: Reply) => speakable(reply.answer, settings.rules, true, speechLangOf(voiceFor(shownBot), reply.answer));
 /** A short preview drops the blank lines, so its few lines all hold text; t("replies.showAll") has the paragraphs. */
 const shownText = (reply: Reply, whole: boolean) => {
   const text = stripMarkdown(reply.answer);
@@ -1496,7 +1496,7 @@ const OFFLINE = t("voice.offline");
 /** The voice the configured TTS server offers. */
 const SERVER = t("voice.yourServer");
 const GPTSOVITS = t("voice.gptSovits");
-const gptConfigured = () => Boolean(settings.gptsovits.url.trim() && settings.gptsovits.refAudioPath.trim());
+const gptConfigured = () => Boolean(settings.gptsovits.url.trim() && settings.gptsovits.refAudioPath.trim() && settings.gptsovits.promptText.trim());
 
 /** The listed voices with the server and GPT voices for the current settings: the worker's copy can lag a pulse behind. */
 function withServerVoice(voices: Voice[]): Voice[] {
