@@ -40,16 +40,31 @@ export type Sentence = { text: string; from: number; to: number };
 /** Chinese text is read with Chinese insertions even when the voice is the multilingual default. */
 export const speechLangOf = (voice: string, text = ""): SpeechLang => {
   // Code and link destinations are not prose: their letters must not choose the insertion language.
-  const prose = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ").replace(/\]\([^)]*\)/g, "]");
+  // A destination ends at a "]" too, so a run of unclosed "](" is gone through once, not once for each.
+  const prose = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ").replace(/\]\([^)\]]*\)/g, "]");
   if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(prose) || /^ja/i.test(voice)) return "en";
+  // The words that hold a sentence together say its language, whatever names it quotes: "Renamed 设置 to
+  // 打开文件夹." is English, "改了 package.json 和 README.md。" is Chinese. A Korean word carries its own
+  // endings, so it counts against Chinese too.
+  const words = prose.match(/[^\s\p{Script=Han}，。、：；！？（）]+/gu) ?? [];
+  // A file name, path, number or identifier ("package.json", "v1.5.1") is no word here.
+  const latin = words.map((w) => LATIN_WORD.exec(w)?.[1].toLowerCase()).filter((w) => w !== undefined);
+  const chinese = (prose.match(ZH_GLUE) ?? []).length;
+  const other = latin.filter((w) => EN_GLUE.has(w)).length + words.filter((w) => /\p{Script=Hangul}/u.test(w)).length;
+  if (chinese !== other) return chinese > other ? "zh" : /^zh/i.test(voice) ? "zh" : "en";
+  // Neither, as in "版本 v1.5.1 发布": Han characters against plain Latin words.
   const han = (prose.match(/\p{Script=Han}/gu) ?? []).length;
-  // A Han character is about a word, so Latin is counted in words: a file name, path or identifier
-  // ("package.json", "src/i18n.ts") is one, as a Chinese reader would hear it.
-  const latin = (prose.match(/[\p{Script=Latin}\p{N}_.\/\\'’-]*\p{Script=Latin}[\p{Script=Latin}\p{N}_.\/\\'’-]*/gu) ?? []).length;
   // Hangul counts too, so a Korean answer with a few Han characters is not read as Chinese.
   const hangul = (prose.match(/\p{Script=Hangul}/gu) ?? []).length;
-  return han > latin + hangul ? "zh" : /^zh/i.test(voice) ? "zh" : "en";
+  return han > latin.length + hangul ? "zh" : /^zh/i.test(voice) ? "zh" : "en";
 };
+
+/** Chinese particles, pronouns and punctuation that a quoted name or label seldom has. */
+const ZH_GLUE = /[的了是在和把被吗呢吧这那我你也都就已，。、：；！？]/gu;
+/** A word of Latin letters, with the punctuation around it ("it:", "README."). No two classes overlap, so it takes time in proportion to its length. */
+const LATIN_WORD = /^[^\p{L}\p{N}'’-]*(\p{Script=Latin}[\p{Script=Latin}'’-]*)[^\p{L}\p{N}'’-]*$/u;
+/** English words that a quoted Chinese name never is. */
+const EN_GLUE = new Set(["the", "a", "an", "to", "of", "in", "on", "at", "by", "for", "with", "from", "and", "or", "but", "is", "are", "was", "were", "be", "been", "it", "its", "this", "that", "i", "you", "we", "they", "not", "now", "so", "as", "has", "have", "had", "will", "can", "do", "does", "did"]);
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
 

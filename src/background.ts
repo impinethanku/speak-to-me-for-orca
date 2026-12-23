@@ -14,6 +14,7 @@ import type { Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
 import { speechLangOf, splitSentences, type SpeechLang } from "./text.ts";
 import { errorIn, localeOf, translate, type Locale } from "./i18n.ts";
+import { normalizeLang } from "./lang.ts";
 import { isApiVoice, isOfflineVoice, mayFallBack, type ServerConfig } from "./voices.ts";
 
 export type Prefs = {
@@ -327,16 +328,18 @@ export async function setMuted(next: boolean, announce = false) {
   stopReading();
   showState();
   deps?.log(`Speak to Me: auto-read ${muted ? "off" : "on"}`);
-  if (announce) await say(translate(noteLocale(prefs?.voice ?? ""), muted ? "speech.autoReadOff" : "speech.autoReadOn"));
+  if (announce) await say(translate(noteLocale(prefs?.voice ?? "", prefs?.lang), muted ? "speech.autoReadOff" : "speech.autoReadOn"));
 }
 
 /**
  * The on/off note is said in the panel's language when the voice is known to read it: for Chinese, a
  * Chinese online voice or a multilingual one. Only an online voice's name says its languages; an offline
- * or server voice may read English only, so it says the note in English, which every voice reads.
+ * or server voice may read English only, so it says the note in English, which every voice reads. So
+ * does a voice told to read another language (Language set to ko-KR): it would read the Chinese as that.
  */
-function noteLocale(voice: string): Locale {
+function noteLocale(voice: string, lang?: string): Locale {
   if (currentLocale() !== "zh-CN" || isOfflineVoice(voice) || isApiVoice(voice)) return "en";
+  if (!/^zh/i.test(normalizeLang(lang) ?? "zh")) return "en";
   return /^zh-/i.test(voice) || /Multilingual/.test(voice) ? "zh-CN" : "en";
 }
 
@@ -693,14 +696,14 @@ async function tick() {
     // long it waited" on, how long they waited when it has been a while: with several sessions
     // running, "From charly, three minutes ago" is what ties the voice back to the agent.
     const waited = Date.now() - next.since;
-    // One language for the whole intro: the wait is said in the language its "From" is.
-    const lang = speechLangOf(voiceOf(chat) ?? prefs.voice, reply.answer);
+    // When its notes were already read, only the answer is left to read.
+    const only = note ?? interrupt ?? ((notesQueued.get(reply.id) ?? 0) > 0 && (prefs.notes ?? true) ? reply.answer : undefined);
+    // One language for the intro and what follows it, judged on the text that is read.
+    const lang = speechLangOf(voiceOf(chat) ?? prefs.voice, readText(reply, only));
     const ago = prefs.sayWaited && waited >= 90_000 ? `, ${timeAgo(waited, lang)}` : "";
     const from = conversationId === chat.id || introduced.has(reply.id) ? "" : ago ? translate(lang === "zh" ? "zh-CN" : "en", "speech.fromWaited", { bot: botName(chat), ago: ago.slice(2) }) : translate(lang === "zh" ? "zh-CN" : "en", "speech.from", { bot: botName(chat) });
     deps.log(`Speak to Me: reading ${note ? "a note from " : interrupt ? "a question from " : ""}${reply.id}`);
-    // When its notes were already read, only the answer is left to read.
-    const only = note ?? interrupt ?? ((notesQueued.get(reply.id) ?? 0) > 0 && (prefs.notes ?? true) ? reply.answer : undefined);
-    void read(reply, { from, only, tone: interrupt ? "question" : note ? "note" : undefined, source: { sid, rev: revs.get(sid), asked }, voice: voiceOf(chat), label: chatLabel(chat), chat, again: () => readAgain(next), item: next });
+    void read(reply, { from, only, lang, tone: interrupt ? "question" : note ? "note" : undefined, source: { sid, rev: revs.get(sid), asked }, voice: voiceOf(chat), label: chatLabel(chat), chat, again: () => readAgain(next), item: next });
   } catch (error) {
     if (trying) retryAt.set(trying, Date.now() + RETRY_MS);
     chatsAt = 0; // the session may have been started over meanwhile
@@ -772,15 +775,18 @@ function pieces(text: string): string[] {
   return out;
 }
 
-/** `item`: the queued entry being read, for a play in the panel to take over; none for a reply read with the shortcut. */
-type ReadOptions = { from?: string; only?: string; tone?: "question" | "note"; source?: ReadingFrom; voice?: string; label?: string; chat?: Chat; again?: () => boolean; item?: Queued };
+/** `item`: the queued entry being read, for a play in the panel to take over; none for a reply read with the shortcut. `lang`: as judged for its intro. */
+type ReadOptions = { from?: string; only?: string; lang?: SpeechLang; tone?: "question" | "note"; source?: ReadingFrom; voice?: string; label?: string; chat?: Chat; again?: () => boolean; item?: Queued };
+
+/** What is read of a reply: `only` that part, else the answer, or everything with "full" on. */
+const readText = (reply: Reply, only?: string) => only ?? (prefs?.include === "full" ? reply.full : reply.answer);
 
 async function read(reply: Reply, options: ReadOptions = {}): Promise<void> {
   if (!deps || !prefs) return;
   const { from = "", only, source } = options;
   const voice = options.voice ?? prefs.voice;
-  const raw = only ?? (prefs.include === "full" ? reply.full : reply.answer);
-  const body = speakable(raw, prefs.rules, true, speechLangOf(voice, raw));
+  const raw = readText(reply, only);
+  const body = speakable(raw, prefs.rules, true, options.lang ?? speechLangOf(voice, raw));
   // Only links, or only lines that are left out: "From Iris." alone would say nothing.
   if (!/[\p{L}\p{N}]/u.test(body)) return;
   const introducedNow = !introduced.has(reply.id);

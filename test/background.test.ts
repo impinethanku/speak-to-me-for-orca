@@ -999,7 +999,7 @@ test("notes are read when the saved settings do not say either way", () =>
   }, { notes: undefined }));
 
 /** Two chats: P's answer hangs while R's answer waits `seconds`, then R gains a question if asked; what is read, in order. */
-async function waitingBehind(now: number, overrides: Record<string, unknown>, seconds: number, question: boolean, answer = "Answer in R.") {
+async function waitingBehind(now: number, overrides: Record<string, unknown>, seconds: number, question: boolean, answer = "Answer in R.", more: Partial<Reply> = {}) {
   mock.timers.enable({ apis: ["setInterval", "Date"], now });
   const run = async (seconds: number) => {
     for (let i = 0; i < seconds; i++) {
@@ -1031,7 +1031,7 @@ async function waitingBehind(now: number, overrides: Record<string, unknown>, se
     replies.P = [{ ...reply(ids[0], "1"), answer: "Answer in P.", full: "Answer in P." }];
     revision++;
     await run(5);
-    replies.R = [{ ...reply(ids[1], "1"), answer, full: answer }];
+    replies.R = [{ ...reply(ids[1], "1"), answer, full: answer, ...more } as Reply];
     revision++;
     await run(seconds);
     if (question) {
@@ -1083,6 +1083,18 @@ test("a Chinese reply that waited long says who and how long in Chinese, with th
   const answerR = spoken.find((t) => t.includes("我改好了"));
   assert.ok(answerR, `R was read: ${JSON.stringify(spoken)}`);
   assert.match(answerR, /^来自 R61000000，\d+ 分钟前。 ?我改好了。/);
+});
+
+test("a waiting reply's intro is in the language of what is read of it, not of its answer", async () => {
+  const pending = { ready: false, done: false, idle: false } as Partial<Reply>;
+  // An English answer under way, with a note in Chinese, and the other way round.
+  let spoken = await waitingBehind(61_500_000, {}, 95, false, "Working on it.", { ...pending, notes: ["正在检查日志。"] });
+  assert.ok(spoken.some((t) => /^来自 R61500000。 ?正在检查日志。/.test(t)), JSON.stringify(spoken));
+  spoken = await waitingBehind(61_600_000, {}, 95, false, "我还在改。", { ...pending, notes: ["Checking the logs now."] });
+  assert.ok(spoken.some((t) => /^From R61600000\. Checking the logs now\./.test(t)), JSON.stringify(spoken));
+  // With "full" on, the full text is what is read.
+  spoken = await waitingBehind(61_700_000, { include: "full" }, 95, false, "Done.", { full: "我改好了。" });
+  assert.ok(spoken.some((t) => /^来自 R61700000。 ?我改好了。/.test(t)), JSON.stringify(spoken));
 });
 
 test("with the tone by kind off, questions and notes keep the person's pitch and speed", () =>
@@ -1555,6 +1567,17 @@ test("the spoken on/off note follows the panel's language when the voice can rea
     assert.equal(await heard("zh-CN", "en-US-AriaNeural"), "Speak to Me off. Speak to Me on.");
     assert.equal(await heard("zh-CN", "say:Alex"), "Speak to Me off. Speak to Me on.");
     assert.equal(await heard("en", "zh-CN-XiaoxiaoNeural"), "Speak to Me off. Speak to Me on.");
+    // A Language set for the voice is what it reads the note in: Chinese only when that is Chinese.
+    const withLang = async (lang: string) => {
+      background.panelPulse(false, { ...(prefs as object), locale: "zh-CN", voice: "en-US-AvaMultilingualNeural", lang } as never);
+      notes.length = 0;
+      await background.toggleMuted();
+      await background.toggleMuted();
+      return notes.join(" ");
+    };
+    assert.equal(await withLang("ko-KR"), "Speak to Me off. Speak to Me on.");
+    assert.equal(await withLang("zh-CN"), "自动朗读已关闭。 自动朗读已开启。");
+    assert.equal(await withLang("auto"), "自动朗读已关闭。 自动朗读已开启。");
   } finally {
     background.stop();
   }

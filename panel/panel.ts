@@ -1387,7 +1387,7 @@ function withServerVoice(voices: Voice[]): Voice[] {
   const without = voices.filter((v) => !isApiVoice(v.ShortName));
   const name = settings.apiTts.voice.trim() || settings.apiTts.model.trim();
   if (!settings.apiTts.url.trim() || !name) return without;
-  return [...without, { ShortName: `api:${name}`, Locale: "", Gender: "", FriendlyName: t("voice.serverName", { name }) }];
+  return [...without, { ShortName: `api:${name}`, Locale: "", Gender: "", FriendlyName: `${name} (server)` }];
 }
 
 /** A stored setting can be anything: a non-string language is no filter at all. */

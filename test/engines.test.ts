@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bcp47 } from "../src/lang.ts";
 import { engineOf, isOfflineVoice, localName, OFFLINE_ENGINES } from "../src/voices.ts";
-import { parseEspeakVoices, parseSayVoices } from "../src/engines.ts";
+import { offlineSynthesize, parseEspeakVoices, parseSayVoices } from "../src/engines.ts";
+import { errorIn, translate } from "../src/i18n.ts";
 
 test("voice ids know their engine", () => {
   assert.equal(isOfflineVoice("say:Alex"), true);
@@ -91,4 +92,17 @@ test("sherpa lists a Piper model with only espeak-ng-data, passes only what the 
   assert.ok(!vitsArgs.some((a) => a.startsWith("--vits-data-dir=")));
   for (const text of ["--help", "-v loud", "--output-filename=/tmp/x.wav"]) assert.ok(!sherpaArgs(vits, text, "+0%", "out.wav").at(-1)!.startsWith("-"), text);
   assert.equal(sherpaArgs(vits, "Hello.", "+0%", "out.wav").at(-1), "Hello.");
+});
+
+test("an offline engine's failure is shown in the panel's language, with the engine's own words as they are", async () => {
+  const before = process.env.SPEAK_TO_ME_TTS_CMD;
+  // The test's own Node stands in for an engine that fails.
+  process.env.SPEAK_TO_ME_TTS_CMD = `"${process.execPath}" -e "process.stderr.write('broken');process.exit(3)"`;
+  try {
+    const error = await offlineSynthesize("Hello.", { voice: "custom:default", rate: "+0%", pitch: "+0Hz", volume: "+0%" }).catch((e: unknown) => e);
+    assert.equal(errorIn("zh-CN", error), translate("zh-CN", "errors.engineExitedSaying", { command: process.execPath, code: "3", output: "broken" }));
+  } finally {
+    if (before === undefined) delete process.env.SPEAK_TO_ME_TTS_CMD;
+    else process.env.SPEAK_TO_ME_TTS_CMD = before;
+  }
 });

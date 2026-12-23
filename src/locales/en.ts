@@ -68,7 +68,6 @@ export const en = {
   "voice.serverFailed": "The server voice failed: {error}",
   "voice.serverReady": "This is your server voice.",
   "voice.yourServer": "Your TTS server",
-  "voice.serverName": "{name} (server)",
   "shortcuts.savedRestart": "Saved. Restart Orca to use it.",
   "voice.title": "Voice",
   "voice.loading": "Loading voices…",

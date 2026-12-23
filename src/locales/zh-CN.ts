@@ -70,7 +70,6 @@ export const zhCN: Record<MessageKey, string> = {
   "voice.serverFailed": "服务器语音失败：{error}",
   "voice.serverReady": "这是你的服务器语音。",
   "voice.yourServer": "你的 TTS 服务器",
-  "voice.serverName": "{name}（服务器）",
   "shortcuts.savedRestart": "已保存。重启 Orca 后生效。",
   "voice.title": "语音",
   "voice.loading": "正在加载语音…",

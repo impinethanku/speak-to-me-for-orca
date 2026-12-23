@@ -16,6 +16,7 @@ delete process.env.TTS_CMD;
 const { DatabaseSync } = (await import("node:sqlite" as string)) as typeof import("node:sqlite");
 const { net } = await import("../src/tts.ts");
 const { default: activate, deactivate } = await import("../src/worker.ts");
+const { translate } = await import("../src/i18n.ts");
 
 type Handler = (input: unknown, context: { signal: AbortSignal }) => unknown;
 
@@ -124,4 +125,15 @@ test("every other panel request is answered with plain JSON", async (t) => {
   };
   assert.deepEqual([...handlers.keys()].sort(), Object.keys(inputs).sort(), "a new handler needs an input here");
   for (const [name, input] of Object.entries(inputs)) await t.test(name, async () => void (await request(name, input)));
+});
+
+test("an error meant for the person reaches the panel in its language", async () => {
+  await request("setMuted", { muted: true }); // nothing is read aloud meanwhile
+  const prefs = { autoRead: true, wanted: "current", include: "answer", notes: true, rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%", locale: "zh-CN" };
+  await request("pulse", { conversationId: "chat:plain", prefs });
+  // A custom offline voice with no command set: the engine's own error, through the panel's request.
+  const speak = handlers.get("speak")!({ text: "hello", voice: "custom:default", rate: "+0%", pitch: "+0Hz", volume: "+0%" }, { signal: new AbortController().signal });
+  await assert.rejects(Promise.resolve(speak), { message: translate("zh-CN", "errors.customCommandMissing") });
+  // Any other error goes as it is.
+  await assert.rejects(Promise.resolve(handlers.get("replies")!({}, { signal: new AbortController().signal })), { message: "conversationId is required" });
 });
