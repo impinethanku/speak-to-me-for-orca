@@ -53,7 +53,7 @@ const LINK = /(!?)\[([^\]]*)\]\((<[^>\n]*>|(?:[^()\s]|\([^()]*\))+)\)/g;
 const NAME_ONLY = /^(?:\S+\.\w{1,6}|\S*#\d+|https?:\S+|\S*[\\/]\S*)$/;
 /** "Open it", "PC에서 보기", "打开", "查看详情": words that only say to press. */
 const PRESS =
-  /^(?:(?:open|view|see|show|preview|download|click)(?: (?:it|this|here|now|(?:the )?(?:file|page|link|preview|folder|image|pdf|site)))?|link|here|\u6253\u5f00|\u67e5\u770b|\u70b9\u51fb\u67e5\u770b|\u6253\u5f00\u67e5\u770b|\u8bbf\u95ee|\u4e0b\u8f7d|\u9884\u89c8|\u663e\u793a|\u94fe\u63a5|\u8fd9\u91cc|\u66f4\u591a|\u4e86\u89e3\u66f4\u591a|\u8be6\u60c5|\u67e5\u770b\u8be6\u60c5|\ubcf4\uae30|\uc5f4\uae30|\ub9c1\ud06c|\uc5ec\uae30|\ubc14\ub85c \uac00\uae30|\ub2e4\uc6b4\ub85c\ub4dc|PC\uc5d0\uc11c \ubcf4\uae30)$/i;
+  /^(?:(?:open|view|see|show|preview|download|click)(?: (?:it|this|here|now|(?:the )?(?:file|page|link|preview|folder|image|pdf|site)))?|link|here|打开|查看|点击查看|打开查看|访问|下载|预览|显示|链接|这里|更多|了解更多|详情|查看详情|.{0,20}(?:보기|열기|링크|여기|바로 ?가기|다운로드))$/i;
 /** A page served from this computer or the home network: "[phone](http://192.168.0.2:8000)". */
 const LOCAL = /^<?https?:\/\/(?:localhost|127(?:\.\d+){3}|10(?:\.\d+){3}|192\.168(?:\.\d+){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d+){2}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])(?:\.\d+){2}|\[::1\])(?=[:/?#>]|$)/i;
 /** A link whose words are worth hearing even alone in a line, like "Note: [Refund policy](…)", is not one of these. */

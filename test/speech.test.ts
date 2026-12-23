@@ -120,3 +120,7 @@ test("meaningful Chinese link labels are kept", () => {
   assert.match(speakable("[隐私政策详情](https://example.com/a)"), /隐私政策详情/);
   assert.match(speakable("[禁止下载](https://example.com/a)"), /禁止下载/);
 });
+
+test("Korean link labels that end in a word to press are left out, as on main", () => {
+  for (const words of ["파일 열기", "바로가기", "마켓 카드 보기", "바로 가기", "PC에서 보기"]) assert.equal(speakable(`[${words}](https://example.com/a)`), "", words);
+});
