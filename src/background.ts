@@ -829,7 +829,7 @@ async function readGptSovits(parts: string[], prosody: { voice: string; rate: st
     if (!signal.aborted) setProblem("");
   } catch (error) {
     if (signal.aborted) return;
-    if (heardSome) setProblem((error as Error).message);
+    if (heardSome) setProblem(errorIn(currentLocale(), error));
     else unread(error as Error);
     // Let the player finish what it already has and close; left open, it would wait for more forever.
     await stream?.end().catch(() => {});

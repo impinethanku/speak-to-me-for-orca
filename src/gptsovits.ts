@@ -34,8 +34,9 @@ export const GPTSOVITS_DEFAULTS: GptSovitsConfig = { url: "http://127.0.0.1:9880
 const LANGS = new Set<GptSovitsLang>(["auto", "auto_yue", "en", "zh", "ja", "yue", "ko", "all_zh", "all_ja", "all_yue", "all_ko"]);
 
 export class GptSovitsError extends Error {
-  readonly code: "connection" | "response" | "audio" | "timeout";
-  constructor(code: "connection" | "response" | "audio" | "timeout", message: string) {
+  /** `config`: refused here, before anything was sent. */
+  readonly code: "config" | "connection" | "response" | "audio" | "timeout";
+  constructor(code: GptSovitsError["code"], message: string) {
     super(message);
     this.code = code;
   }
@@ -62,6 +63,12 @@ export function gptSovitsProblem(config: GptSovitsConfig | undefined): string | 
 /** The voice as the list shows it, only when its settings can be sent: the panel and the worker list by the same rule the request checks. */
 export const gptSovitsListed = (config: GptSovitsConfig | undefined) => (gptSovitsProblem(config) ? [] : [{ ShortName: GPTSOVITS_VOICE, Locale: "zh", Gender: "" }]);
 
+/** The language of the voice's preview: the text language, or the reference recording's when that is automatic. Undefined when both are. */
+export function gptSovitsSampleLocale({ textLang, promptLang }: GptSovitsConfig): string | undefined {
+  const lang = [textLang, promptLang].find((l) => l !== "auto")?.replace(/^(?:all|auto)_/, "");
+  return lang === "yue" ? "zh-HK" : lang;
+}
+
 const speedOf = (rate: string) => Math.max(0.5, Math.min(2, 1 + (Number.parseFloat(rate) || 0) / 100));
 
 const audioBytes = (bytes: Uint8Array, media: GptSovitsMediaType): boolean => {
@@ -84,7 +91,7 @@ const errorText = async (response: Response, bytes: Uint8Array): Promise<string>
 /** One clip from GPT-SoVITS. The service has no word timings, so the caller returns no boundaries. */
 export async function gptSovitsSynthesize(text: string, config: GptSovitsConfig, prosody: Prosody, signal?: AbortSignal): Promise<Buffer> {
   const problem = gptSovitsProblem(config);
-  if (problem) throw new GptSovitsError("response", problem);
+  if (problem) throw new GptSovitsError("config", problem);
   const body = {
     text,
     text_lang: config.textLang,

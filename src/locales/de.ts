@@ -74,7 +74,7 @@ export const de: Record<MessageKey, string> = {
   "voice.title": "Stimme",
   "voice.loading": "Stimmen werden geladen…",
   "voice.hear": "Diese Stimme anhören",
-  "voice.favourites": "Lieblingsstimmen",
+  "voice.favourites": "Favoriten",
   "voice.speed": "Geschwindigkeit",
   "voice.speedPresets": "Geschwindigkeitsstufen",
   "voice.pitchVolume": "Tonhöhe und Lautstärke",
@@ -214,7 +214,7 @@ export const de: Record<MessageKey, string> = {
 
   "errors.workerUnavailable": "Der Worker des Plugins konnte nicht starten. Ist das Plugin aktiviert?",
   "errors.timeout": "Die Antwort hat zu lange gedauert.",
-  "errors.gptNotConfigured": "Gib zuerst die URL des GPT-SoVITS-Servers und den Pfad zur Referenzaufnahme an.",
+  "errors.gptNotConfigured": "Gib zuerst die URL des GPT-SoVITS-Servers, den Pfad zur Referenzaufnahme und ihren Text an.",
   "errors.gptConnection": "Der GPT-SoVITS-Server ist nicht erreichbar: {error}",
   "errors.gptResponse": "GPT-SoVITS hat einen Fehler gemeldet: {error}",
   "errors.gptAudio": "Die Audiodaten von GPT-SoVITS konnten nicht dekodiert werden.",

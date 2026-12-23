@@ -213,7 +213,7 @@ export const en = {
 
   "errors.workerUnavailable": "The plugin's worker could not start. Is the plugin enabled?",
   "errors.timeout": "That took too long to answer.",
-  "errors.gptNotConfigured": "Fill in the GPT-SoVITS server URL and reference audio path first.",
+  "errors.gptNotConfigured": "Fill in the GPT-SoVITS server URL, reference audio path and prompt text first.",
   "errors.gptConnection": "Could not reach the GPT-SoVITS server: {error}",
   "errors.gptResponse": "GPT-SoVITS returned an error: {error}",
   "errors.gptAudio": "GPT-SoVITS returned audio that could not be decoded.",

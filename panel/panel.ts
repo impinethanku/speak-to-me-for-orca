@@ -15,7 +15,7 @@ import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src
 import { resetSettings } from "./reset.ts";
 import { genderName, localeOf, sampleFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
 import { ago as agoIn } from "../src/ago.ts";
-import { GPTSOVITS_DEFAULTS, gptSovitsListed, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
+import { GPTSOVITS_DEFAULTS, gptSovitsListed, gptSovitsSampleLocale, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
 
 
 const locale = localeOf(orca.locale || navigator.language);
@@ -1274,7 +1274,7 @@ function hear(delay = 350, voice = settings.voice) {
     setStatus(t("voice.previewing", { name: name ?? t("voice.yourVoice") }));
 
     try {
-      const clip = await make(sampleFor(known?.Locale, name), { ...settings, voice }, controller.signal);
+      const clip = await make(sampleFor(isGptSovitsVoice(voice) ? gptSovitsSampleLocale(settings.gptsovits) : known?.Locale, name), { ...settings, voice }, controller.signal);
       if (controller.signal.aborted || state === "playing" || state === "loading") return;
       const source = (sample = context.createBufferSource());
       source.buffer = clip.buffer;

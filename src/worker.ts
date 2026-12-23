@@ -87,7 +87,7 @@ export async function speak(input: unknown, signal?: AbortSignal) {
         return { audio, boundaries: [], format: config.mediaType };
       } catch (error) {
         if (error instanceof GptSovitsError) {
-          const key = error.code === "timeout" ? "errors.gptTimeout" : error.code === "audio" ? "errors.gptAudio" : error.code === "connection" ? "errors.gptConnection" : "errors.gptResponse";
+          const key = error.code === "config" ? "errors.gptNotConfigured" : error.code === "timeout" ? "errors.gptTimeout" : error.code === "audio" ? "errors.gptAudio" : error.code === "connection" ? "errors.gptConnection" : "errors.gptResponse";
           throw new Error(translate(bg.currentLocale(), key, { error: error.message }));
         }
         throw error;

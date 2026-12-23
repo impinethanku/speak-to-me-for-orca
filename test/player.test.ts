@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { filePlayer, fixturePlayer, type Player } from "../src/player.ts";
+import { ko } from "../src/locales/ko.ts";
+import { filePlayer, fixturePlayer, PlayerError, type Player } from "../src/player.ts";
 
 // The module keeps its settings in the temp folder; point it at an empty one before loading it.
 const temp = (process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-test-")));
@@ -128,7 +129,7 @@ const gptPrefs = {
 const long = Array.from({ length: 6 }, (_, i) => `Sentence number ${i} is here to make several pieces.`).join(" ");
 
 /** Reads one reply with a GPT-SoVITS voice. No GPT-SoVITS server and no player run: `speak` and the player are stand-ins. */
-async function readWithGpt(answer: string, speak: (text: string, signal?: AbortSignal) => Promise<string>) {
+async function readWithGpt(answer: string, speak: (text: string, signal?: AbortSignal) => Promise<string>, locale = "en") {
   const reply = { id: `chat:A:${answer.length}`, conversationId: "chat:A", at: 0, prompt: "Hi", fromAgent: false, answer, full: answer, done: true, idle: true, ready: true };
   const player = { formats: [] as string[], written: [] as string[], ended: 0, stopped: 0 };
   const problems: string[] = [];
@@ -144,7 +145,7 @@ async function readWithGpt(answer: string, speak: (text: string, signal?: AbortS
       return { write: (chunk) => void player.written.push(String(chunk)), end: async () => void player.ended++, stop: () => void player.stopped++ };
     },
   });
-  background.panelPulse(false, gptPrefs);
+  background.panelPulse(false, { ...(gptPrefs as object), locale } as never);
   await background.readLatest();
   const settle = async (until: () => boolean) => {
     for (let i = 0; i < 200 && !until(); i++) await new Promise((resolve) => setImmediate(resolve));
@@ -177,6 +178,20 @@ test("when GPT-SoVITS fails after the first piece, the player is still closed", 
     assert.deepEqual(player, { formats: ["ogg"], written: ["OggS"], ended: 1, stopped: 0 });
     assert.equal(problems.at(-1), "the server went away");
     assert.equal(background.readingNow(), false);
+  } finally {
+    background.stop();
+  }
+});
+
+test("a player that fails partway through a GPT-SoVITS reading says so in the panel's language", async () => {
+  try {
+    let made = 0;
+    const { problems, settle } = await readWithGpt(long, async () => {
+      if (made++) throw new PlayerError("errors.noSound");
+      return "OggS";
+    }, "ko");
+    await settle(() => !background.readingNow());
+    assert.equal(problems.at(-1), ko["errors.noSound"]);
   } finally {
     background.stop();
   }

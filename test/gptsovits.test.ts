@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GPTSOVITS_DEFAULTS, GPTSOVITS_VOICE, GptSovitsError, gptSovitsListed, gptSovitsProblem, gptSovitsSynthesize, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
+import { GPTSOVITS_DEFAULTS, GPTSOVITS_VOICE, GptSovitsError, gptSovitsListed, gptSovitsProblem, gptSovitsSampleLocale, gptSovitsSynthesize, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
 
 const config: GptSovitsConfig = {
   url: "http://127.0.0.1:9880/",
@@ -67,6 +67,19 @@ test("the voice is listed only with settings a request accepts", () => {
   // Fresh settings are not listed until the reference voice is filled in; then they are.
   assert.deepEqual(gptSovitsListed(GPTSOVITS_DEFAULTS), []);
   assert.equal(gptSovitsListed({ ...GPTSOVITS_DEFAULTS, refAudioPath: "ref.wav", promptText: "Ref." }).length, 1);
+});
+
+test("settings that cannot be sent are told apart from an error the server gave", async () => {
+  await assert.rejects(gptSovitsSynthesize("Hello", { ...config, refAudioPath: "" }, prosody), (error: unknown) => error instanceof GptSovitsError && error.code === "config");
+});
+
+test("the preview is in the text language, or the reference audio's when that is automatic", () => {
+  const locale = (textLang: GptSovitsConfig["textLang"], promptLang: GptSovitsConfig["promptLang"]) => gptSovitsSampleLocale({ ...config, textLang, promptLang });
+  assert.equal(locale("ko", "zh"), "ko");
+  assert.equal(locale("all_ja", "zh"), "ja");
+  assert.equal(locale("auto", "en"), "en");
+  assert.equal(locale("auto_yue", "en"), "zh-HK");
+  assert.equal(locale("auto", "auto"), undefined);
 });
 
 test("replies are sent in any language unless the person chose one", async () => {

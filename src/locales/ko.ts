@@ -214,10 +214,10 @@ export const ko: Record<MessageKey, string> = {
 
   "errors.workerUnavailable": "플러그인의 작업 프로세스를 시작하지 못했습니다. 플러그인이 켜져 있나요?",
   "errors.timeout": "응답이 너무 오래 걸렸습니다.",
-  "errors.gptNotConfigured": "먼저 GPT-SoVITS 서버 주소와 참조 음성 경로를 넣으세요.",
+  "errors.gptNotConfigured": "먼저 GPT-SoVITS 서버 주소, 참조 음성 경로, 참조 음성의 글을 넣으세요.",
   "errors.gptConnection": "GPT-SoVITS 서버에 연결하지 못했습니다: {error}",
   "errors.gptResponse": "GPT-SoVITS가 오류를 돌려줬습니다: {error}",
-  "errors.gptAudio": "GPT-SoVITS가 보낸 소리를 재생할 수 없습니다.",
+  "errors.gptAudio": "GPT-SoVITS가 보낸 소리를 읽을 수 없는 형식입니다.",
   "errors.gptTimeout": "GPT-SoVITS의 응답이 너무 오래 걸렸습니다.",
   "errors.conversationGone": "그 대화는 더 이상 목록에 없습니다.",
   "errors.remoteUnreadable": "원격 Orca 환경 {environment}을(를) 읽지 못했습니다: {message}",

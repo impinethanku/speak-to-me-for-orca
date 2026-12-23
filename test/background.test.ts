@@ -1172,6 +1172,23 @@ test("a Chinese reply that waited long says who and how long in Chinese, with th
   assert.match(answerR, /^来自 R61000000，\d+ 分钟前。 ?我改好了。/);
 });
 
+test("who a reply is from is said in the voice's own language", async () => {
+  const intros: [string, RegExp][] = [
+    ["ko-KR-SunHiNeural", /^R\d+ 답입니다\. /],
+    ["ja-JP-NanamiNeural", /^R\d+ から。/],
+    ["es-ES-ElviraNeural", /^De R\d+\. /],
+    ["fr-FR-DeniseNeural", /^Envoyé par R\d+\. /],
+    ["de-DE-KatjaNeural", /^Von R\d+\. /],
+  ];
+  let now = 64_000_000;
+  for (const [voice, intro] of intros) {
+    const spoken = await waitingBehind((now += 100_000), { voice }, 3, false);
+    const answerR = spoken.find((t) => t.includes("Answer in R"));
+    assert.ok(answerR, `${voice}: R was read: ${JSON.stringify(spoken)}`);
+    assert.match(answerR, intro, voice);
+  }
+});
+
 test("who a waiting reply is from, and how long it waited, is said in the voice's own language", async () => {
   const intros: [string, RegExp][] = [
     ["ko-KR-SunHiNeural", /^R\d+, \d+분 전 답입니다\. /],
