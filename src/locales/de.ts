@@ -161,7 +161,7 @@ export const de: Record<MessageKey, string> = {
   "quiet.wordsGroup": "Wörter, deren Antworten nicht vorgelesen werden",
   "quiet.linesWith": "Zeilen überspringen mit",
   "quiet.linesGroup": "Wörter, deren Zeilen ausgelassen werden",
-  "quiet.addWords": "Wort oder Wortgruppe hinzufügen…",
+  "quiet.addWords": "Wort oder Phrase…",
   "quiet.help": "Drücke Enter, um ein Wort hinzuzufügen. Antworten dieser Bots oder mit diesen Wörtern werden nicht vorgelesen, außer du spielst sie ab. „Zeilen überspringen mit“ lässt nur diese Zeile aus.",
 
   "shortcuts.title": "Tastenkürzel",

@@ -161,7 +161,7 @@ export const fr: Record<MessageKey, string> = {
   "quiet.wordsGroup": "Mots dont les réponses ne sont pas lues à voix haute",
   "quiet.linesWith": "Ignorer les lignes avec",
   "quiet.linesGroup": "Mots dont les lignes sont omises",
-  "quiet.addWords": "Ajouter un mot ou une expression…",
+  "quiet.addWords": "Mot ou expression…",
   "quiet.help": "Appuyez sur Enter pour ajouter un mot. Les réponses de ces bots, ou contenant ces mots, ne sont pas lues sauf si vous les lancez. « Ignorer les lignes avec » omet seulement cette ligne.",
 
   "shortcuts.title": "Raccourcis",
