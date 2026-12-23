@@ -28,6 +28,7 @@ import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
 import { offlineSynthesize, offlineVoices } from "./engines.ts";
 import { isApiVoice, isOfflineVoice, OFFLINE_ENGINES } from "./voices.ts";
 import { serverSynthesize, serverVoice } from "./servervoice.ts";
+import { GptSovitsError, gptSovitsListed, gptSovitsSynthesize, isGptSovitsVoice, type GptSovitsConfig } from "./gptsovits.ts";
 
 // ---------- speech ----------
 
@@ -39,7 +40,7 @@ const MAX_TEXT = 2000;
 /** No retry starts after this long, so a request settles before the panel's 60 s timeout. */
 const RETRY_BUDGET_MS = 20_000;
 
-type SpeakInput = Prosody & { text: string; lang?: string };
+type SpeakInput = Prosody & { text: string; lang?: string; gptsovits?: GptSovitsConfig };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -56,6 +57,13 @@ const serial = <T>(job: () => Promise<T>): Promise<T> => {
   queue = next.catch(() => {});
   return next;
 };
+/** GPT-SoVITS is slow and has its own server lock; it must not hold up Edge requests. */
+let gptQueue: Promise<unknown> = Promise.resolve();
+const gptSerial = <T>(job: () => Promise<T>): Promise<T> => {
+  const next = gptQueue.then(job, job);
+  gptQueue = next.catch(() => {});
+  return next;
+};
 
 function invalid(message: string): Error {
   return Object.assign(new Error(message), { code: "invalid_params" });
@@ -64,11 +72,27 @@ function invalid(message: string): Error {
 let lastPrefs: bg.Prefs | undefined;
 
 export async function speak(input: unknown, signal?: AbortSignal) {
-  const { text, voice, rate, pitch, volume, lang, server } = (input ?? {}) as Partial<SpeakInput>;
+  const { text, voice, rate, pitch, volume, lang, server, gptsovits } = (input ?? {}) as Partial<SpeakInput>;
   if (typeof text !== "string" || !text.trim() || text.length > MAX_TEXT) throw invalid("text must be 1-2000 characters");
   if (![voice, rate, pitch, volume].every((v) => typeof v === "string")) throw invalid("voice, rate, pitch and volume are strings");
   if (lang !== undefined && typeof lang !== "string") throw invalid("lang is a string");
   const prosody = { voice, rate, pitch, volume, lang, server } as Prosody;
+  if (isGptSovitsVoice(prosody.voice)) {
+    const config = gptsovits ?? bg.currentPrefs()?.gptsovits;
+    if (!config) throw invalid(translate(bg.currentLocale(), "errors.gptNotConfigured"));
+    return gptSerial(async () => {
+      try {
+        const audio = (await gptSovitsSynthesize(text, config, prosody, signal)).toString("base64");
+        return { audio, boundaries: [], format: config.mediaType };
+      } catch (error) {
+        if (error instanceof GptSovitsError) {
+          const key = error.code === "timeout" ? "errors.gptTimeout" : error.code === "audio" ? "errors.gptAudio" : error.code === "connection" ? "errors.gptConnection" : "errors.gptResponse";
+          throw new Error(translate(bg.currentLocale(), key, { error: error.message }));
+        }
+        throw error;
+      }
+    });
+  }
   if (isApiVoice(prosody.voice)) {
     // Not in the line: each server request runs as soon as it comes, with its own timeout.
     const clip = await serverSynthesize(text, prosody, signal);
@@ -80,6 +104,7 @@ export async function speak(input: unknown, signal?: AbortSignal) {
       const clip = await offlineSynthesize(text, prosody, signal);
       return { audio: Buffer.from(clip.audio).toString("base64"), boundaries: clip.boundaries, format: clip.format };
     });
+
   }
   return serial(async () => {
     const started = Date.now();
@@ -118,8 +143,9 @@ export async function voices(): Promise<{ voices: Voice[]; failed: string[] }> {
   const installed = offline.status === "fulfilled" ? offline.value.voices : [];
   const failed = [...(edge.status === "rejected" ? ["edge"] : []), ...(offline.status === "fulfilled" ? offline.value.failed : OFFLINE_ENGINES)];
   const server = serverVoice(lastPrefs?.apiTts);
-  if (edge.status === "fulfilled") return { voices: [...edge.value, ...installed, ...server], failed };
-  if (installed.length || server.length) return { voices: [...installed, ...server], failed };
+  const gpt = gptSovitsListed(lastPrefs?.gptsovits);
+  if (edge.status === "fulfilled") return { voices: [...edge.value, ...installed, ...gpt, ...server], failed };
+  if (installed.length || server.length || gpt.length) return { voices: [...installed, ...gpt, ...server], failed };
   throw edge.reason;
 }
 
@@ -255,6 +281,7 @@ const plain = (answer: unknown): unknown => JSON.parse(JSON.stringify(answer) ??
 
 const activate: Activate = (orca) => {
   guard();
+
   /**
    * Every panel request is registered here, so none can answer with something the bridge refuses.
    * An error meant for the person goes to the panel in its language; any other goes as it is.
@@ -270,6 +297,7 @@ const activate: Activate = (orca) => {
   handle("speak", (input, { signal }) => speak(input, signal));
   handle("voices", () => voices());
   handle("conversations", async (input) => {
+
     const { force = false } = (input ?? {}) as { force?: boolean };
     return { ...(await list(force)), engine: await engine() };
   });

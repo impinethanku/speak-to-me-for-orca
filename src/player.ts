@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ShownError, type MessageKey, type Params } from "./i18n.ts";
 
-export type AudioFormat = "mp3" | "wav";
+export type AudioFormat = "mp3" | "wav" | "ogg" | "aac";
 
 export interface Player {
   write(chunk: Buffer): void;
@@ -67,7 +67,7 @@ const FFPLAY = ["ffplay", "C:\\ffmpeg\\bin\\ffplay.exe"];
  * of them is known to decode MP3 (aplay plays it as noise), so MP3 is left to ffplay alone.
  */
 const LINUX_PLAYERS = ["paplay", "aplay", "pw-play"];
-const FFMPEG_FORMAT: Record<AudioFormat, string> = { mp3: "mp3", wav: "wav" };
+const FFMPEG_FORMAT: Record<AudioFormat, string> = { mp3: "mp3", wav: "wav", ogg: "ogg", aac: "aac" };
 
 function ffplayArgs(format: AudioFormat, input: string, seconds?: number): string[] {
   return ["-nodisp", "-autoexit", "-loglevel", "quiet", "-stats", "-probesize", "32", "-analyzeduration", "0", ...(input === "pipe:0" ? ["-f", FFMPEG_FORMAT[format]] : []), ...(seconds ? ["-t", seconds.toFixed(2)] : []), input];
@@ -194,8 +194,10 @@ export async function playOnce(audio: Buffer, seconds: number | undefined, signa
       });
       if (ok) return;
     }
-    if (LINUX && format === "mp3") throw new PlayerError("errors.ffmpegMissing", heardBefore, true);
+
+    if (LINUX && format !== "wav") throw new PlayerError("errors.ffmpegMissing", heardBefore, true);
     throw new PlayerError(MAC ? "errors.afplayMissing" : "errors.playerMissing", heardBefore, true);
+
   } finally {
     unlink(file).catch(() => {});
   }
