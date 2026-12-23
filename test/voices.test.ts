@@ -248,3 +248,9 @@ test("with the voice box empty, a voice saved under the model used before is not
   // Changing the model twice keeps both old names; setting the same model again adds nothing.
   assert.deepEqual(withModel(withModel(config, "tts-1"), "tts-1").oldModels, ["kokoro", "kokoro-v2"]);
 });
+
+test("a GPT voice does not replace a missing Edge voice", async () => {
+  const { replacementVoice } = await import("../src/voices.ts");
+  const gpt = { ShortName: "gptsovits:default", Locale: "zh", Gender: "" };
+  assert.equal(replacementVoice([gpt], "zh-CN-XiaoxiaoNeural", "", [], []), undefined);
+});
