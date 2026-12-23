@@ -1,4 +1,4 @@
-﻿# Changelog
+# Changelog
 
 ## Unreleased
 
@@ -7,7 +7,7 @@
 - GPT-SoVITS has no word timings, so word highlighting, pitch and volume are not available.
 - Read chats on paired Orca environments too: name them under Settings → Remote Orca servers, and their replies are read like local ones through the Orca CLI.
 - Menus and settings follow Orca's language: English or Simplified Chinese. After changing it, open the panel again. The status bar, shortcut labels and voice errors follow it too. So does the "Speak to Me on/off" note when the voice can read Chinese (a Chinese or multilingual online voice) and Language is not set to another language; any other voice says it in English.
-- Chinese replies are read with Chinese insertions for code, tables, IDs and websites, also when they name many files or identifiers. English sentences that quote a few Chinese names keep English ones, though a very short English reply or one that quotes whole Chinese sentences may still get Chinese ones; Chinese link labels that only say "open" or "view" are skipped. A waiting reply's "From 鈥? and how long it waited are said in the language of what is read of it (its answer, note, question or full text), judged again for the usual voice when a bot's own voice fails.
+- Chinese replies are read with Chinese insertions for code, tables, IDs and websites, also when they name many files or identifiers. English sentences that quote a few Chinese names keep English ones, though a very short English reply or one that quotes whole Chinese sentences may still get Chinese ones; Chinese link labels that only say "open" or "view" are skipped. A waiting reply's "From …" and how long it waited are said in the language of what is read of it (its answer, note, question or full text), judged again for the usual voice when a bot's own voice fails.
 
 
 - SSML declares the voice's language, so Chinese voices are tagged `zh-CN`; Chinese sentences no longer get an extra English full stop.
@@ -44,11 +44,11 @@
 
 ## 1.4.0
 
-- While a reply is read, the status bar shows a red 鈻?that stops it and goes on to the next one, and the bot and chat it comes from. Click the name to open that chat. The panel's Reading section sets how many letters of each to show.
+- While a reply is read, the status bar shows a red ■ that stops it and goes on to the next one, and the bot and chat it comes from. Click the name to open that chat. The panel's Reading section sets how many letters of each to show.
 
   ![The stop button, the bot and chat being read, and Speak to Me in the status bar](https://raw.githubusercontent.com/impinethanku/speak-to-me-for-orca/0dfe6f2/docs/stm-status-light.png)
 
-- **Speak to Me** in the status bar keeps the same text, with a 鈻? 鉂氣潥, 鈸?or 鈿?icon for its state.
+- **Speak to Me** in the status bar keeps the same text, with a ▶, ❚❚, ⓘ or ⚠ icon for its state.
 - On Windows, the shortcuts also work while another app is in front (**Also outside Orca**, on by default). The key still reaches that app.
 - README: the status bar items while a reply is read, and the new settings.
 

@@ -28,6 +28,9 @@ export type GptSovitsConfig = {
   mediaType: GptSovitsMediaType;
 };
 
+/** The settings before the person changes any. The text language is `auto`: replies come in any language. */
+export const GPTSOVITS_DEFAULTS: GptSovitsConfig = { url: "http://127.0.0.1:9880", refAudioPath: "", promptText: "", promptLang: "zh", textLang: "auto", mediaType: "ogg" };
+
 const LANGS = new Set<GptSovitsLang>(["auto", "auto_yue", "en", "zh", "ja", "yue", "ko", "all_zh", "all_ja", "all_yue", "all_ko"]);
 
 export class GptSovitsError extends Error {
@@ -55,6 +58,9 @@ export function gptSovitsProblem(config: GptSovitsConfig | undefined): string | 
   if (!["ogg", "wav", "aac"].includes(config.mediaType)) return `unsupported media type: ${config.mediaType}`;
   return undefined;
 }
+
+/** The voice as the list shows it, only when its settings can be sent: the panel and the worker list by the same rule the request checks. */
+export const gptSovitsListed = (config: GptSovitsConfig | undefined) => (gptSovitsProblem(config) ? [] : [{ ShortName: GPTSOVITS_VOICE, Locale: "zh", Gender: "" }]);
 
 const speedOf = (rate: string) => Math.max(0.5, Math.min(2, 1 + (Number.parseFloat(rate) || 0) / 100));
 
@@ -104,7 +110,7 @@ export async function gptSovitsSynthesize(text: string, config: GptSovitsConfig,
   let response!: Response;
   let bytes!: Uint8Array;
   try {
-    response = await fetch(`${config.url.replace(/\/+$/, "")}/tts`, {
+    response = await fetch(`${config.url.trim().replace(/\/+$/, "")}/tts`, {
       method: "POST",
       headers: { "Content-Type": "application/json; charset=utf-8" },
       body: JSON.stringify(body),
