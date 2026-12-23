@@ -2,6 +2,8 @@
 
 [English](README.md) · [한국어](README.ko.md)
 
+> 本文档可能未及时更新，最新内容以[英文版](README.md)为准。
+
 <p align="center"><a href="https://github.com/impinethanku/speak-to-me-for-orca/releases"><img src="docs/badges/release.svg" alt="release" height="28"></a> <a href="LICENSE"><img src="docs/badges/license.svg" alt="license" height="28"></a> <a href="https://orca.dev/download"><img src="docs/badges/orca.svg" alt="Orca version" height="28"></a> <a href="#安装"><img src="docs/badges/platforms.svg" alt="platforms" height="28"></a></p>
 
 **简介：** Speak to Me 会朗读最多 40 个最近活跃的 Orca 聊天中的新回复，即使侧边栏关闭也能继续。支持 Windows、Mac 和 Linux，并且可以为每个 Agent 单独设置语音。
