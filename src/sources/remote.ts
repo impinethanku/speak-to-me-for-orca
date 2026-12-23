@@ -202,13 +202,24 @@ export function latestReplies(conversation: RemoteConversation, read: RemoteRead
  */
 const markOf = (entry: RemoteEntry) => `${isPrompt(entry) ? "u" : "-"}${hashOf(entry.kind, entry.role ?? "", entry.name ?? "", entry.text ?? "")}`;
 const askedIn = (marks: string[]) => marks.filter((mark) => mark[0] === "u").length;
-/** A hash of the start of a text, `short` bytes less than all of it. */
-const startOf = (text: Buffer, short = 0) => createHash("sha256").update(text.subarray(0, text.length - short)).digest("hex").slice(0, 16);
+/** A hash of the start of a text. */
+const startOf = (text: Buffer) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 /**
  * By how many UTF-8 bytes the start Orca shows of a message can get shorter when it first shortens
  * it: it makes room for "…" (3) and for the `shortened` mark (17), and cuts at a whole character (3).
  */
 const CUT_SHORT = 23;
+/** `startOf` a text cut 0 to `CUT_SHORT` bytes short. What they share is hashed once, and each goes on from there. */
+function startsOf(text: Buffer): string[] {
+  const most = Math.min(CUT_SHORT, text.length);
+  const hash = createHash("sha256").update(text.subarray(0, text.length - most));
+  const starts: string[] = [];
+  for (let short = most; short >= 0; short--) {
+    starts[short] = hash.copy().digest("hex").slice(0, 16);
+    if (short) hash.update(text.subarray(text.length - short, text.length - short + 1));
+  }
+  return starts;
+}
 
 /** What is remembered of a chat from one read to the next. No text is kept, only what lining up needs. */
 export type Followed = {
@@ -221,7 +232,7 @@ export type Followed = {
   before: number;
   /** How many messages the person has been seen to write. */
   told: number;
-  /** Question and answer -> the turn that first had them. Only grows: a reply's id is never given to another. */
+  /** Question and answer -> the turn that first had them. Only grows. A read lined up in the wrong place still gives a reply's id to another. */
   turnOf: Map<string, number>;
 };
 
@@ -263,7 +274,8 @@ export function follow(conversation: RemoteConversation, read: RemoteRead, last?
   if (last) {
     const top = last.before + askedIn(last.marks);
     const out = slidOut(last, entries, marks);
-    // Nothing lined up: the chat was cleared, or more was said than one read holds. All of the read is new, and
+    // Nothing lined up: the chat was cleared or rewound, a message of the person's was moved or taken away, or more
+    // was said than one read holds. All of the read is new, and
     // a turn is left out, so that what the read starts with is not taken for the turn the last one ended on.
     const apart = out > 0 && out === last.marks.length;
     read.before = apart ? top + 1 : last.before + askedIn(last.marks.slice(0, out));
@@ -277,8 +289,7 @@ export function follow(conversation: RemoteConversation, read: RemoteRead, last?
   read.again = turns.map((t) => (turnOf.get(t.hash) ?? t.turn) !== t.turn);
   const end = entries.at(-1);
   const text = end?.kind === "message" && end.role === "assistant" ? Buffer.from(end.text ?? "") : undefined;
-  const starts = text ? Array.from({ length: Math.min(CUT_SHORT, text.length) + 1 }, (_, short) => startOf(text, short)) : [];
-  return { marks, size: text?.length ?? 0, starts, before: read.before, told, turnOf };
+  return { marks, size: text?.length ?? 0, starts: text ? startsOf(text) : [], before: read.before, told, turnOf };
 }
 
 /** The listing is asked for again after this long. */

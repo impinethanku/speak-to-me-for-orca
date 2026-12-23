@@ -337,6 +337,12 @@ test("a message being written is the same message when Orca shortens it to a sta
     ["cut-emoji", `${"b".repeat(10)}😀${"a".repeat(19)}`, "b".repeat(10), true],
     ["cut-far", "Y".repeat(40), "Y".repeat(16), false],
     ["cut-other", "Y".repeat(40), `${"Y".repeat(37)}Z`, false],
+    // The start ends in a character JSON writes with more bytes than the text has: the text's own bytes count.
+    ["cut-newline", `${"Y".repeat(20)}\n${"Y".repeat(23)}`, `${"Y".repeat(20)}\n`, true],
+    ["cut-newline-far", `${"Y".repeat(20)}\n${"Y".repeat(24)}`, `${"Y".repeat(20)}\n`, false],
+    ["cut-quote", `${"Y".repeat(30)}"${"Y".repeat(9)}`, `${"Y".repeat(30)}"`, true],
+    ["cut-control", `${"Y".repeat(30)}\u0001\t${"Y".repeat(8)}`, `${"Y".repeat(30)}\u0001`, true],
+    ["cut-control-other", `${"Y".repeat(30)}\u0001${"Y".repeat(9)}`, `${"Y".repeat(30)}\u0002`, false],
   ] as const) {
     const c = { ...chat, id: `remote:Orca-Server:${name}` };
     const first = follow(c, read([ask("Hi"), say(whole)], "working"));
@@ -347,6 +353,39 @@ test("a message being written is the same message when Orca shortens it to a sta
   const first = follow(c, read([ask("Hi"), say("Y".repeat(40))], "working"));
   assert.notEqual(follow(c, read([ask("Hi"), say("Y".repeat(38))], "working"), first).before, first.before);
   assert.notEqual(follow(c, read([ask("Hi"), say(`${"Y".repeat(38)}…`)], "working"), first).before, first.before);
+});
+
+test("a read that ends on a message of the agent's with nothing in it yet lines up when the words come", () => {
+  const c = { ...chat, id: "remote:Orca-Server:empty-last" };
+  const first = follow(c, read([ask("go"), say("")], "working"));
+  assert.deepEqual([first.size, first.starts.length], [0, 1]);
+  const same = follow(c, read([ask("go"), say("Hello.")], "working"), first);
+  assert.deepEqual([same.before, same.told], [first.before, first.told]);
+  // Also when its question has left the read and the person has written after it.
+  const on = read([say("other"), ask("next"), say("ok")]);
+  const then = follow(c, on, first);
+  assert.deepEqual([then.before, then.told], [1, first.told + 1]);
+  assert.deepEqual(toReplies(c, on).map((r) => r.answer), ["other", "ok"]);
+  // What is in its place has to be a message of the agent's.
+  assert.notEqual(follow(c, read([ask("go"), tool()], "working"), first).before, first.before);
+});
+
+test("a read whose last message Orca had already shortened lines up with the next", () => {
+  const c = { ...chat, id: "remote:Orca-Server:cut-last" };
+  const cut = { ...say(`${"Y".repeat(40)}…`), shortened: true };
+  const one = read([ask("Hi"), cut], "working");
+  const first = follow(c, one);
+  assert.equal(first.size, 43); // "…" is counted with it
+  // The same again when the turn is over, and then with more after it.
+  const two = read([ask("Hi"), cut]);
+  const second = follow(c, two, first);
+  assert.deepEqual([second.before, second.told], [first.before, first.told]);
+  const three = read([ask("Hi"), cut, ...turn("And?", "Yes.")]);
+  const third = follow(c, three, second);
+  assert.deepEqual([third.before, third.told], [second.before, second.told + 1]);
+  assert.equal(toReplies(c, three)[0].id, toReplies(c, two)[0].id);
+  // Another start in its place is another message.
+  assert.notEqual(follow(c, read([ask("Hi"), { ...say(`${"Y".repeat(39)}Z…`), shortened: true }], "working"), first).before, first.before);
 });
 
 test("a message being written lines up where it stood, not with an earlier answer that starts like it", () => {
