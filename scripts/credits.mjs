@@ -3,8 +3,9 @@
 //   node scripts/credits.mjs release --tag <tag> --prs <file> --body <file> --out <file> --owner <owner> --repo <owner/name>
 // `readme` adds one list line per merged pull request to the Credits section of
 // README.md and README.ko.md. `release` adds a "Contributors" list to release
-// notes. Both skip bots and the repository owner, and running either again for
-// the same pull request changes nothing.
+// notes, with each pull request that list doesn't have yet, even one the notes
+// link to elsewhere. Both skip bots and the repository owner, and running either
+// again for the same pull request changes nothing.
 //
 // Pull request titles are text written by strangers. They only ever reach this
 // script as data (a JSON file, never a shell word), and every title is cleaned
@@ -166,20 +167,22 @@ export function addPullRequest(text, { url, line }, { heading, lead }) {
 /**
  * Returns release notes with the given pull requests listed under
  * **Contributors**, at the very end. The existing text is never changed; a
- * pull request already listed is skipped; with nothing to add the body is
- * returned as it came.
+ * pull request already in that list is skipped, while a link to it elsewhere
+ * in the notes, as on a line of what changed, does not count; with nothing to
+ * add the body is returned as it came.
  */
 export function addToRelease(body, items) {
   const eol = eolOf(body)
   const lines = body.split(/\r?\n/)
   const inFence = fenced(lines, 0)
-  const fresh = items.filter(({ url }) => !lines.some((l, i) => !inFence[i] && l.includes(`(${url})`)))
-  if (fresh.length === 0) return body
-
   let head = -1
   lines.forEach((l, i) => {
     if (!inFence[i] && l.trim() === RELEASE_HEADING) head = i
   })
+  const listed = (url) => head >= 0 && lines.some((l, i) => i > head && !inFence[i] && l.includes(`(${url})`))
+  const fresh = items.filter(({ url }) => !listed(url))
+  if (fresh.length === 0) return body
+
   if (head >= 0) {
     for (const { line } of fresh) appendToList(lines, head, lines.length, line)
     return lines.join(eol)

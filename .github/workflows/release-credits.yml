@@ -1,6 +1,7 @@
 name: release credits
 # Adds a "Contributors" list to the bottom of a release's notes: the pull
-# requests from outside contributors merged since the previous release. The
+# requests from outside contributors merged since the previous release, also
+# those the notes already link to elsewhere, as on a line of what changed. The
 # rest of the notes is left as written.
 # A release made by another workflow with GITHUB_TOKEN does not start this one,
 # so it runs when a person publishes a release, or by hand for a tag:

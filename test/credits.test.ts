@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -237,6 +237,17 @@ test("addToRelease ignores a Contributors heading inside a code fence", () => {
   assert.equal(addToRelease(body, [item]), `${body}\n**Contributors**\n${item.line}`);
 });
 
+test("addToRelease lists a pull request that the notes link to on another line", () => {
+  const items = [14, 15].map((n) => ({ url: url(n), line: releaseLine(n === 14 ? P14 : P15, REPO) }));
+  const body = `## 1.5.0\n\n- Offline voices ([#14](${url(14)}))\n`;
+  const out = addToRelease(body, items);
+  assert.equal(out, `${body}\n**Contributors**\n${items[0].line}\n${items[1].line}`);
+  assert.equal(addToRelease(out, items), out);
+  // Every pull request linked from the notes: the list still comes.
+  const linked = `${body}- Stop the player ([#15](${url(15)}))\n`;
+  assert.equal(addToRelease(linked, items), `${linked}\n**Contributors**\n${items[0].line}\n${items[1].line}`);
+});
+
 test("readPr reads an event payload and an API object the same way", () => {
   const api = { number: 14, title: "T", user: { login: "espetro", type: "User" }, labels: [{ name: "bug" }], merged_at: "2026-12-01T00:00:00Z", base: { ref: "main" }, merge_commit_sha: "abc" };
   const a = readPr(api);
@@ -248,6 +259,21 @@ test("readPr reads an event payload and an API object the same way", () => {
 
 // --- the command line, on copies of the real files ---
 
+// The tests' git only ever touches their own temporary repositories. A git hook that runs `npm test` (pre-commit,
+// pre-push) sets GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE to the real repository, and a global config can add hooks
+// (core.hooksPath) and templates (init.templateDir). So every git and every run here gets the environment without
+// git's own variables, and a global config that is empty.
+const EMPTY_CONFIG = join(mkdtempSync(join(tmpdir(), "credits-gitconfig-")), "gitconfig");
+writeFileSync(EMPTY_CONFIG, "");
+after(() => rmSync(dirname(EMPTY_CONFIG), { recursive: true, force: true }));
+const cleanEnv = () => {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) if (value !== undefined && !/^GIT_/i.test(key)) env[key] = value;
+  return { ...env, GIT_CONFIG_GLOBAL: EMPTY_CONFIG };
+};
+/** git in one of the tests' own folders. */
+const gitIn = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8", env: cleanEnv(), stdio: ["ignore", "pipe", "pipe"] }).trim();
+
 const sandbox = (fn: (dir: string, run: (...args: string[]) => string, put: (name: string, data: unknown) => string) => void) => {
   const dir = mkdtempSync(join(tmpdir(), "credits-"));
   try {
@@ -255,7 +281,7 @@ const sandbox = (fn: (dir: string, run: (...args: string[]) => string, put: (nam
     cpSync(join(import.meta.dirname, "../scripts/credits.mjs"), join(dir, "scripts/credits.mjs"));
     for (const file of Object.keys(READMES)) cpSync(join(import.meta.dirname, "..", file), join(dir, file));
     const run = (...args: string[]) =>
-      execFileSync(process.execPath, [join(dir, "scripts/credits.mjs"), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      execFileSync(process.execPath, [join(dir, "scripts/credits.mjs"), ...args], { encoding: "utf8", env: cleanEnv(), stdio: ["ignore", "pipe", "pipe"] });
     const put = (name: string, data: unknown) => {
       const path = join(dir, name);
       writeFileSync(path, typeof data === "string" ? data : JSON.stringify(data));
@@ -377,7 +403,7 @@ test("hostile titles through the command line add one clean line to each README"
 
 test("release notes list outside pull requests merged since the previous tag, once", () => {
   sandbox((dir, run, put) => {
-    const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    const git = (...a: string[]) => gitIn(dir, ...a);
     git("init", "-q", "-b", "main");
     git("config", "user.email", "t@example.com");
     git("config", "user.name", "t");
@@ -430,12 +456,12 @@ test("release notes list outside pull requests merged since the previous tag, on
 
 // --- the credits workflow's own shell code, against local git repositories ---
 
-/** The `run:` block of the "Commit changed credits" step, as it is in credits.yml. */
-const workflowRun = () => {
-  const lines = readFileSync(join(import.meta.dirname, "../.github/workflows/credits.yml"), "utf8").split(/\r?\n/);
-  const step = lines.findIndex((l) => l.includes("name: Commit changed credits"));
+/** The `run:` block of a step, as it is in the workflow file: by default "Commit changed credits" in credits.yml. */
+const workflowRun = (file = "credits.yml", name = "Commit changed credits") => {
+  const lines = readFileSync(join(import.meta.dirname, "../.github/workflows", file), "utf8").split(/\r?\n/);
+  const step = lines.findIndex((l) => l.includes(`name: ${name}`));
   const at = lines.findIndex((l, i) => i > step && /^\s*run: \|\s*$/.test(l));
-  assert.ok(step >= 0 && at > step, "run block not found in credits.yml");
+  assert.ok(step >= 0 && at > step, `run block not found in ${file}`);
   const indent = lines[at].search(/\S/);
   const body: string[] = [];
   for (const l of lines.slice(at + 1)) {
@@ -449,7 +475,7 @@ const workflowRun = () => {
 /** Where git is for bash, or '' when there is no bash that can run git and node. */
 const bashGit = (path: string) => {
   try {
-    const out = execFileSync("bash", ["-c", "node --version >/dev/null && command -v git"], { encoding: "utf8", env: { ...process.env, PATH: path }, stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync("bash", ["-c", "node --version >/dev/null && command -v git"], { encoding: "utf8", env: { ...cleanEnv(), PATH: path }, stdio: ["ignore", "pipe", "ignore"] });
     return out.trim();
   } catch {
     return "";
@@ -465,7 +491,7 @@ const origin = (dir: string) => {
   mkdirSync(join(work, "scripts"), { recursive: true });
   cpSync(join(import.meta.dirname, "../scripts/credits.mjs"), join(work, "scripts/credits.mjs"));
   for (const file of Object.keys(READMES)) cpSync(join(import.meta.dirname, "..", file), join(work, file));
-  const git = (cwd: string, ...a: string[]) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const git = gitIn;
   git(work, "init", "-q", "-b", "main");
   git(work, "add", ".");
   git(work, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "start");
@@ -486,7 +512,7 @@ const runner = (dir: string, bare: string, git: (cwd: string, ...a: string[]) =>
     clone,
     script: join(temp, "run.sh"),
     env: {
-      ...process.env,
+      ...cleanEnv(),
       GITHUB_EVENT_NAME: "pull_request_target",
       GITHUB_EVENT_PATH: event,
       GITHUB_REPOSITORY: REPO,
@@ -515,10 +541,22 @@ const start = (r: { clone: string; script: string }, env: Record<string, string>
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (out += d));
   const done = new Promise<{ code: number | null; out: string }>((resolve) => child.on("close", (code) => resolve({ code, out })));
-  return { child, done };
+  return { child, done, output: () => out };
 };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Removes a test's folder. On Windows a process that is still closing can hold a file in it for a moment; a folder
+ * that can't be removed is only noted, so it never hides why the test failed, or that a run's processes did not end.
+ */
+const removeDir = (t: { diagnostic: (message: string) => void }, dir: string) => {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    t.diagnostic(`could not remove ${dir}: ${(error as Error).message}`);
+  }
+};
 
 /** Ends a run and every process under it: killing bash alone leaves its git and the processes git started. */
 const stopTree = (child: ReturnType<typeof spawn>) => {
@@ -528,6 +566,32 @@ const stopTree = (child: ReturnType<typeof spawn>) => {
     else process.kill(-child.pid, "SIGKILL");
   } catch {
     // It ended on its own in the meantime.
+  }
+};
+
+/**
+ * Runs a workflow script and waits for it, at most `ms`. A run that takes longer, as when git hangs, is ended with
+ * every process under it, and the test fails with what the run printed so far. `started` gets the run's process.
+ */
+const runBounded = async (
+  r: { clone: string; script: string },
+  env: Record<string, string>,
+  ms: number,
+  started: (child: ReturnType<typeof spawn>) => void = () => {},
+) => {
+  const run = start(r, env);
+  started(run.child);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, ms, null)));
+  try {
+    const result = await Promise.race([run.done, late]);
+    if (result) return result;
+    stopTree(run.child);
+    const ended = await Promise.race([run.done.then(() => true), pause(10_000).then(() => false)]);
+    assert.fail(`the run did not end within ${ms / 1000} s${ended ? "" : ", nor once it was stopped"}:\n${run.output()}`);
+  } finally {
+    clearTimeout(timer);
+    stopTree(run.child);
   }
 };
 
@@ -662,8 +726,7 @@ test("six credits runs that start from the same main all get into the READMEs", 
     const late = new Promise<boolean>((resolve) => (timer = setTimeout(resolve, 10_000, false)));
     const closed = await Promise.race([Promise.all(runs.map((r) => r.done)).then(() => true), late]);
     clearTimeout(timer);
-    // On Windows a process that is still closing can hold a file for a moment.
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeDir(t, dir);
     if (passed) assert.ok(closed, "a run's processes did not end");
   }
 });
@@ -680,11 +743,356 @@ test("the credits run fails with an error when every push is refused", async (t)
     writeFileSync(join(bare, "hooks/pre-receive"), "#!/bin/sh\necho refused >&2\nexit 1\n");
     chmodSync(join(bare, "hooks/pre-receive"), 0o755);
     const r = runner(dir, bare, git, NEW);
-    const { code, out } = await start(r, { ...r.env, PATH: path }).done;
+    const { code, out } = await runBounded(r, { ...r.env, PATH: path }, 60_000);
     assert.equal(code, 1, out);
     assert.match(out, /::error::could not push the credits after \d+ tries/);
     for (const file of Object.keys(READMES)) assert.ok(!git(dir, "--git-dir", bare, "show", `main:${file}`).includes(`(${url(NEW)})`));
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeDir(t, dir);
+  }
+});
+
+/** A git for runs to find first on PATH: it fails some calls (as set in the run's environment) and passes the rest on. */
+const flakyGit = (bin: string) => {
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(bin, "git"),
+    [
+      "#!/usr/bin/env bash",
+      // FLAKY_<COMMAND> is how many of its calls fail ("all" for every one); CREDITS_FLAKY keeps the counts.
+      'name=$(printf "%s" "$1" | tr a-z A-Z)',
+      'var="FLAKY_$name"; fails=${!var:-0}',
+      'count="$CREDITS_FLAKY/$1"; n=$(( $(cat "$count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$count"',
+      'if [ "$fails" = all ] || [ "$n" -le "$fails" ]; then echo "flaky git: $1 failed (call $n)" >&2; exit 1; fi',
+      'exec "$REAL_GIT" "$@"',
+      "",
+    ].join("\n"),
+  );
+  chmodSync(join(bin, "git"), 0o755);
+};
+
+test("a credits run gets in although a push and the fetch after it fail once", async (t) => {
+  const path = nodePath();
+  const realGit = bashGit(path);
+  if (!realGit) {
+    t.skip("no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-wf-"));
+  try {
+    const { bare, git } = origin(dir);
+    flakyGit(join(dir, "bin"));
+    mkdirSync(join(dir, "flaky"));
+    const r = runner(dir, bare, git, NEW);
+    const env = { ...r.env, PATH: `${join(dir, "bin")}${delimiter}${path}`, REAL_GIT: realGit, CREDITS_FLAKY: join(dir, "flaky") };
+    // GitHub turns the push away, then is down for a moment when the run fetches the new main.
+    const { code, out } = await runBounded(r, { ...env, FLAKY_PUSH: "1", FLAKY_FETCH: "1" }, 60_000);
+    assert.equal(code, 0, out);
+    assert.match(out, /flaky git: fetch failed/);
+    for (const file of Object.keys(READMES)) assert.equal(git(dir, "--git-dir", bare, "show", `main:${file}`).split(`(${url(NEW)})`).length, 2, file);
+  } finally {
+    removeDir(t, dir);
+  }
+});
+
+test("a credits run whose fetch keeps failing stops after its tries with an error", async (t) => {
+  const path = nodePath();
+  const realGit = bashGit(path);
+  if (!realGit) {
+    t.skip("no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-wf-"));
+  try {
+    const { bare, git } = origin(dir);
+    flakyGit(join(dir, "bin"));
+    mkdirSync(join(dir, "flaky"));
+    const r = runner(dir, bare, git, NEW);
+    const env = { ...r.env, PATH: `${join(dir, "bin")}${delimiter}${path}`, REAL_GIT: realGit, CREDITS_FLAKY: join(dir, "flaky") };
+    const { code, out } = await runBounded(r, { ...env, FLAKY_PUSH: "all", FLAKY_FETCH: "all" }, 60_000);
+    assert.equal(code, 1, out);
+    assert.match(out, /::error::could not push the credits after 10 tries/);
+    assert.equal(readFileSync(join(dir, "flaky", "fetch"), "utf8").trim(), "9"); // Once after each try but the last.
+    for (const file of Object.keys(READMES)) assert.ok(!git(dir, "--git-dir", bare, "show", `main:${file}`).includes(`(${url(NEW)})`));
+  } finally {
+    removeDir(t, dir);
+  }
+});
+
+test("a credits run whose git hangs ends the test with the reason and leaves no process", async (t) => {
+  const path = nodePath();
+  const realGit = bashGit(path);
+  if (!realGit) {
+    t.skip("no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-wf-"));
+  try {
+    const { bare, git } = origin(dir);
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    // A push to a remote that never answers: the process that waits writes its id and then waits for good.
+    writeFileSync(
+      join(bin, "git"),
+      ['#!/usr/bin/env bash', 'if [ "$1" = push ]; then echo $$ > "$HANG_PID"; exec node -e "setInterval(() => {}, 1000)"; fi', 'exec "$REAL_GIT" "$@"', ""].join("\n"),
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    const r = runner(dir, bare, git, NEW);
+    const env = { ...r.env, PATH: `${bin}${delimiter}${path}`, REAL_GIT: realGit, HANG_PID: join(dir, "hang.pid") };
+    let child: ReturnType<typeof spawn> | undefined;
+    await assert.rejects(runBounded(r, env, 3000, (c) => (child = c)), /the run did not end within 3 s:\n/);
+    assert.ok(child && (child.exitCode !== null || child.signalCode !== null), "bash is still running");
+    // Bash's process ids are its own on Windows; there taskkill /t has ended the tree.
+    if (process.platform !== "win32") {
+      const hung = Number(readFileSync(join(dir, "hang.pid"), "utf8"));
+      const alive = (pid: number) => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      for (let i = 0; i < 50 && alive(hung); i++) await pause(100);
+      assert.ok(!alive(hung), "the waiting push is still running");
+    }
+  } finally {
+    removeDir(t, dir);
+  }
+});
+
+test("a test folder that cannot be removed is noted, not thrown over the test's own result", () => {
+  const notes: string[] = [];
+  // A name with a NUL in it, which rmSync always refuses.
+  removeDir({ diagnostic: (message: string) => notes.push(message) }, join(tmpdir(), "credits-\0-gone"));
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /^could not remove /);
+});
+
+test("the tests' git and runs never reach the repository a hook runs them in, or a global config", async (t) => {
+  const path = nodePath();
+  if (!bashGit(path)) {
+    t.skip("no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-env-"));
+  const names = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG_GLOBAL"];
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  const restore = () => {
+    for (const name of names) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+  };
+  try {
+    // A throwaway repository stands in for the real one that a pre-commit hook runs `npm test` in.
+    const real = join(dir, "real");
+    mkdirSync(real);
+    gitIn(real, "init", "-q", "-b", "main");
+    writeFileSync(join(real, "file.txt"), "real\n");
+    gitIn(real, "add", ".");
+    gitIn(real, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "real");
+    const head = gitIn(real, "rev-parse", "HEAD");
+    const index = readFileSync(join(real, ".git", "index"));
+    // A global config whose hooks would leave a mark.
+    const hooks = join(dir, "hooks");
+    const mark = join(dir, "hook-ran");
+    mkdirSync(hooks);
+    for (const name of ["pre-commit", "post-commit", "pre-push", "post-checkout"]) {
+      writeFileSync(join(hooks, name), `#!/bin/sh\n: > "${mark.replaceAll("\\", "/")}"\n`);
+      chmodSync(join(hooks, name), 0o755);
+    }
+    const global = join(dir, "global.gitconfig");
+    writeFileSync(global, `[core]\n\thooksPath = ${hooks.replaceAll("\\", "/")}\n`);
+    Object.assign(process.env, { GIT_DIR: join(real, ".git"), GIT_WORK_TREE: real, GIT_INDEX_FILE: join(real, ".git", "index"), GIT_CONFIG_GLOBAL: global });
+
+    // What the other tests do: an origin, a credits run that pushes, and release notes read from a repository's tags.
+    const work = join(dir, "work");
+    mkdirSync(work);
+    const { bare, git } = origin(work);
+    const r = runner(work, bare, git, NEW);
+    const { code, out } = await runBounded(r, { ...r.env, PATH: path }, 60_000);
+    assert.equal(code, 0, out);
+    assert.ok(git(work, "--git-dir", bare, "show", "main:README.md").includes(`(${url(NEW)})`));
+    sandbox((sandboxDir, run, put) => {
+      gitIn(sandboxDir, "init", "-q", "-b", "main");
+      gitIn(sandboxDir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first");
+      gitIn(sandboxDir, "tag", "v1.0.0");
+      put("prs.json", [[]]);
+      const body = put("body.md", "Notes\n");
+      assert.match(run("release", "--tag", "v1.0.0", "--prs", join(sandboxDir, "prs.json"), "--body", body, "--out", join(sandboxDir, "out.md"), "--owner", OWNER, "--repo", REPO), /unchanged/);
+    });
+    restore();
+    // The stand-in for the real repository is as it was.
+    assert.equal(gitIn(real, "rev-parse", "HEAD"), head);
+    assert.equal(gitIn(real, "log", "--format=%s"), "real");
+    assert.deepEqual(readFileSync(join(real, ".git", "index")), index);
+    assert.equal(gitIn(real, "status", "--porcelain"), "");
+    assert.ok(!existsSync(mark), "a hook from the global config ran");
+  } finally {
+    restore();
+    removeDir(t, dir);
+  }
+});
+
+// --- the workflows' gh and jq steps, against a stand-in for gh ---
+
+/**
+ * Puts a stand-in for GitHub's gh in `bin`. It answers from files in `state`: pr.json for a pull request,
+ * prs.json for the list of pull requests, view.<n>.json for the n-th `release view` (the last one again after
+ * that), and it keeps a release edit's notes in edited.md. Every call is written to calls, one per line.
+ * Where no jq is installed, as in Git Bash on Windows, a stand-in for the only forms the workflow uses, `jq -j .body`
+ * and `jq -r .body`, goes there too, and the test says so: anything else fails.
+ */
+const fakeGh = (t: { diagnostic: (message: string) => void }, bin: string, state: string, path: string) => {
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(state, { recursive: true });
+  writeFileSync(
+    join(bin, "gh"),
+    [
+      "#!/usr/bin/env bash",
+      'printf "%s\\n" "$*" >> "$FAKE_GH/calls"',
+      'if [ "$1" = api ]; then',
+      '  case "$*" in *"/pulls?"*) cat "$FAKE_GH/prs.json" ;; *) cat "$FAKE_GH/pr.json" ;; esac',
+      'elif [ "$1 $2" = "release view" ]; then',
+      '  n=$(( $(cat "$FAKE_GH/views" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$FAKE_GH/views"',
+      '  while [ "$n" -gt 1 ] && [ ! -e "$FAKE_GH/view.$n.json" ]; do n=$((n - 1)); done',
+      '  cat "$FAKE_GH/view.$n.json"',
+      'elif [ "$1 $2 $4" = "release edit --notes-file" ]; then',
+      '  cp "$5" "$FAKE_GH/edited.md"',
+      "else",
+      '  echo "fake gh: unexpected call: $*" >&2; exit 1',
+      "fi",
+      "",
+    ].join("\n"),
+  );
+  chmodSync(join(bin, "gh"), 0o755);
+  let jq = "";
+  try {
+    jq = execFileSync("bash", ["-c", "command -v jq"], { encoding: "utf8", env: { ...cleanEnv(), PATH: path }, stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    jq = "";
+  }
+  if (!jq) {
+    t.diagnostic("no jq here: a stand-in for `jq -j .body` and `jq -r .body` is used");
+    writeFileSync(
+      join(state, "jq.mjs"),
+      [
+        'import { readFileSync } from "node:fs";',
+        "const [flag, filter, ...rest] = process.argv.slice(2);",
+        'if (!["-j", "-r"].includes(flag) || filter !== ".body" || rest.length) {',
+        '  console.error(`jq stand-in: only -j .body and -r .body, not ${process.argv.slice(2).join(" ")}`);',
+        "  process.exit(2);",
+        "}",
+        'const body = JSON.parse(readFileSync(0, "utf8")).body;',
+        'process.stdout.write(flag === "-r" ? `${body}\\n` : body);',
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(join(bin, "jq"), '#!/usr/bin/env bash\nexec node "$FAKE_GH/jq.mjs" "$@"\n');
+    chmodSync(join(bin, "jq"), 0o755);
+  }
+  return { calls: () => (existsSync(join(state, "calls")) ? readFileSync(join(state, "calls"), "utf8").trim().split("\n") : []) };
+};
+
+test("a credits run started by hand reads the pull request through gh", async (t) => {
+  const path = nodePath();
+  if (!bashGit(path)) {
+    t.skip("no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-wf-"));
+  try {
+    const { bare, git } = origin(dir);
+    const r = runner(dir, bare, git, NEW);
+    const gh = fakeGh(t, join(dir, "bin"), join(dir, "gh"), path);
+    writeFileSync(join(dir, "gh", "pr.json"), JSON.stringify(api(NEW, "By hand", "espetro", ["documentation"])));
+    const env = { ...r.env, GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_EVENT_PATH: join(dir, "missing.json"), PATH: `${join(dir, "bin")}${delimiter}${path}`, FAKE_GH: join(dir, "gh") };
+    const { code, out } = await runBounded(r, env, 60_000);
+    assert.equal(code, 0, out);
+    assert.deepEqual(gh.calls(), [`api repos/${REPO}/pulls/${NEW}`]);
+    const text = git(dir, "--git-dir", bare, "show", "main:README.md");
+    assert.ok(text.includes(readmeLine(pr(NEW, "By hand", "espetro", ["documentation"]), REPO)), text.slice(-600));
+  } finally {
+    removeDir(t, dir);
+  }
+});
+
+test("the release credits workflow edits the notes only when they need it and held still", async (t) => {
+  const path = nodePath();
+  if (!bashGit(path)) {
+    t.skip("no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-rel-"));
+  try {
+    // A checkout with its tags, like actions/checkout with fetch-depth 0, and the script on it.
+    const work = join(dir, "work");
+    mkdirSync(join(work, "scripts"), { recursive: true });
+    cpSync(join(import.meta.dirname, "../scripts/credits.mjs"), join(work, "scripts/credits.mjs"));
+    const git = (...a: string[]) => gitIn(work, ...a);
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    git("config", "commit.gpgsign", "false");
+    const commit = (msg: string) => {
+      git("commit", "-q", "--allow-empty", "-m", msg);
+      return git("rev-parse", "HEAD");
+    };
+    commit("first");
+    git("tag", "v1.0.0");
+    const sha14 = commit("Offline voices (#14)");
+    const sha15 = commit("Stop the player (#15)");
+    git("tag", "-a", "v1.1.0", "-m", "release");
+    const prs = [[api(14, P14.title, "espetro", ["enhancement"], { merge_commit_sha: sha14 }), api(15, P15.title, "zed", ["bug"], { merge_commit_sha: sha15 })]];
+    const list = `**Contributors**\n${releaseLine(P14, REPO)}\n${releaseLine(P15, REPO)}`;
+    const script = join(dir, "release.sh");
+    writeFileSync(script, workflowRun("release-credits.yml", "List contributors in the release notes"));
+
+    const go = async (tag: string, views: string[]) => {
+      const state = join(dir, `gh-${Math.random().toString(36).slice(2)}`);
+      const temp = join(dir, `temp-${Math.random().toString(36).slice(2)}`);
+      mkdirSync(temp);
+      const gh = fakeGh(t, join(dir, "bin"), state, path);
+      writeFileSync(join(state, "prs.json"), JSON.stringify(prs));
+      views.forEach((body, i) => writeFileSync(join(state, `view.${i + 1}.json`), JSON.stringify({ body })));
+      const env = { ...cleanEnv(), PATH: `${join(dir, "bin")}${delimiter}${path}`, FAKE_GH: state, TAG: tag, RUNNER_TEMP: temp, GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_OWNER: OWNER };
+      const result = await runBounded({ clone: work, script }, env, 60_000);
+      const edited = join(state, "edited.md");
+      return { ...result, calls: gh.calls(), edited: existsSync(edited) ? readFileSync(edited, "utf8") : null };
+    };
+
+    // The notes link to #14 on a line of what changed; they end in a newline, which jq -j keeps as it is.
+    const notes = `## 1.1.0\n\n- Offline voices ([#14](${url(14)}))\n`;
+    const once = await go("v1.1.0", [notes]);
+    assert.equal(once.code, 0, once.out);
+    assert.equal(once.edited, `${notes}\n${list}`);
+    assert.deepEqual(once.calls.map((c) => c.split(" ").slice(0, 2).join(" ")), ["api --paginate", "release view", "release view", "release edit"]);
+
+    // Already listed: nothing is saved.
+    const done = await go("v1.1.0", [`${notes}\n${list}`]);
+    assert.equal(done.code, 0, done.out);
+    assert.equal(done.edited, null);
+    assert.deepEqual(done.calls.slice(1), ["release view v1.1.0 --json body"]);
+
+    // Edited by hand between the read and the save: read again, and the list goes under the new text.
+    const changed = `${notes}\nThanks for testing!\n`;
+    const again = await go("v1.1.0", [notes, changed, changed, changed]);
+    assert.equal(again.code, 0, again.out);
+    assert.equal(again.edited, `${changed}\n${list}`);
+
+    // Still changing at every read: no save, and an error.
+    const busy = await go("v1.1.0", [notes, changed, notes, changed, notes, changed]);
+    assert.equal(busy.code, 1, busy.out);
+    assert.equal(busy.edited, null);
+    assert.match(busy.out, /::error::the release notes kept changing/);
+
+    // A tag that is not a tag name never reaches gh.
+    const bad = await go("-x;y", [notes]);
+    assert.equal(bad.code, 1, bad.out);
+    assert.match(bad.out, /::error::not a tag name/);
+    assert.deepEqual(bad.calls, []);
+  } finally {
+    removeDir(t, dir);
   }
 });
