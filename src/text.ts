@@ -44,7 +44,9 @@ export const speechLangOf = (voice: string, text = ""): SpeechLang => {
   if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(prose) || /^ja/i.test(voice)) return "en";
   const han = (prose.match(/\p{Script=Han}/gu) ?? []).length;
   const latin = (prose.match(/\p{Script=Latin}/gu) ?? []).length;
-  return han > latin ? "zh" : /^zh/i.test(voice) ? "zh" : "en";
+  // Hangul counts too, so a Korean answer with a few Han characters is not read as Chinese.
+  const hangul = (prose.match(/\p{Script=Hangul}/gu) ?? []).length;
+  return han > latin + hangul ? "zh" : /^zh/i.test(voice) ? "zh" : "en";
 };
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });

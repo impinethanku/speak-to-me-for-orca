@@ -144,3 +144,11 @@ test("Japanese text is not detected as Chinese", () => {
 test("code blocks do not choose the insertion language", () => {
   assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "示例代码如下：\n```js\nconst firstVariable = 1;\nconst secondVariable = 2;\n```"), "zh");
 });
+
+test("a Korean reply with Han characters is not read as Chinese", () => {
+  for (const voice of ["ko-KR-SunHiNeural", "en-US-AvaMultilingualNeural"]) {
+    assert.equal(speechLangOf(voice, "이 문서는 大韓民國憲法 해설입니다."), "en", voice);
+    assert.equal(speechLangOf(voice, "한국어 답변입니다."), "en", voice);
+    assert.equal(speechLangOf(voice, "设置里的 한국어 选项已经打开。"), "zh", voice);
+  }
+});
