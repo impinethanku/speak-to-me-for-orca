@@ -472,10 +472,26 @@ const workflowRun = (file = "credits.yml", name = "Commit changed credits") => {
   return body.map((l) => l.slice(cut)).join("\n") + "\n";
 };
 
+/**
+ * The bash every test here starts. On Windows the bash found on PATH can be Git's bin\bash.exe, which starts
+ * usr\bin\bash.exe with Git's own folders put first on PATH, ahead of the folders a test put first, such as its fake
+ * git. usr\bin\bash.exe keeps PATH as it is given, so that one is used, whichever bash PATH finds.
+ */
+const BASH = (() => {
+  if (process.platform !== "win32") return "bash";
+  try {
+    const bin = execFileSync("bash", ["-c", "cd /usr/bin && pwd -W"], { encoding: "utf8", env: cleanEnv(), stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (existsSync(join(bin, "bash.exe"))) return join(bin, "bash.exe");
+  } catch {
+    // No Git Bash here: the tests that need one say so.
+  }
+  return "bash";
+})();
+
 /** Where git is for bash, or '' when there is no bash that can run git and node. */
 const bashGit = (path: string) => {
   try {
-    const out = execFileSync("bash", ["-c", "node --version >/dev/null && command -v git"], { encoding: "utf8", env: { ...cleanEnv(), PATH: path }, stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync(BASH, ["-c", "node --version >/dev/null && command -v git"], { encoding: "utf8", env: { ...cleanEnv(), PATH: path }, stdio: ["ignore", "pipe", "ignore"] });
     return out.trim();
   } catch {
     return "";
@@ -530,9 +546,11 @@ const runner = (dir: string, bare: string, git: (cwd: string, ...a: string[]) =>
 /**
  * On Windows, the git that every git call of a run goes through first. taskkill /t follows Windows parents, and
  * Git Bash's chain from the run's bash breaks once a process between them has ended, so the run's processes are
- * written down here and stopTree ends them one by one. This git does not exec the next git on PATH but waits for it,
- * so it is still the process that was written down. While it waits, `$CREDITS_WINPIDS/<its Git Bash id>` holds its
- * Windows process id and the Git Bash id of the git it started; it removes the file once that git has ended.
+ * written down here and stopTree ends them one by one. This git does not exec the next git, whose full path is in
+ * $CREDITS_NEXT_GIT, but waits for it, so it is still the process that was written down. With that path it never
+ * looks for the next git on PATH, so it never finds itself again, or a git that a bash put ahead of it. While it
+ * waits, `$CREDITS_WINPIDS/<its Git Bash id>` holds its Windows process id and the Git Bash id of the git it started;
+ * it removes the file once that git has ended.
  * Off Windows there is no /proc/<id>/winpid, and its own id stands in for it.
  */
 const WINPID_GIT = [
@@ -540,9 +558,8 @@ const WINPID_GIT = [
   'entry="$CREDITS_WINPIDS/$$"',
   '{ read -r winpid < "/proc/$$/winpid"; } 2>/dev/null || winpid=$$',
   'echo "$winpid" > "$entry"',
-  'here=$(cd "${0%/*}" && pwd); rest=":$PATH:"; rest=${rest//":$here:"/:}; rest=${rest#:}; PATH=${rest%:}',
   // Started in the background so its id can be written down; its input stays this git's own.
-  'git "$@" 0<&0 &',
+  '"$CREDITS_NEXT_GIT" "$@" 0<&0 &',
   'echo "$!" >> "$entry"',
   'wait "$!"',
   "status=$?",
@@ -563,18 +580,21 @@ const winpidGit = (parent: string) => {
 
 /**
  * Runs a workflow script the way GitHub runs `shell: bash` steps. `wrap` puts WINPID_GIT first on PATH, which is
- * how it runs on Windows; the tests for stopTree's Windows side also use it elsewhere.
+ * how it runs on Windows, with the git that PATH found before as the next git; the tests for stopTree's Windows
+ * side also use it elsewhere.
  */
 const start = (r: { clone: string; script: string }, env: Record<string, string>, wrap = process.platform === "win32") => {
   let winpids: string | undefined;
   if (wrap) {
+    const next = bashGit(env.PATH ?? "");
+    assert.ok(next, "no git for WINPID_GIT to start");
     const wrapper = winpidGit(dirname(r.script));
     winpids = wrapper.winpids;
-    env = { ...env, PATH: `${wrapper.bin}${delimiter}${env.PATH ?? ""}`, CREDITS_WINPIDS: winpids };
+    env = { ...env, PATH: `${wrapper.bin}${delimiter}${env.PATH ?? ""}`, CREDITS_WINPIDS: winpids, CREDITS_NEXT_GIT: next };
   }
   // Off Windows the run gets a process group of its own, so stopTree can end
   // everything it started, not only bash.
-  const child = spawn("bash", ["--noprofile", "--norc", "-eo", "pipefail", r.script], {
+  const child = spawn(BASH, ["--noprofile", "--norc", "-eo", "pipefail", r.script], {
     cwd: r.clone,
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -643,7 +663,7 @@ const lookUp = (ids: number[], env: Record<string, string>) => {
   if (ids.length === 0) return found;
   let text = "";
   try {
-    text = execFileSync("bash", ["--noprofile", "--norc", "-c", PROC_LOOK, "look", ...ids.map(String)], {
+    text = execFileSync(BASH, ["--noprofile", "--norc", "-c", PROC_LOOK, "look", ...ids.map(String)], {
       encoding: "utf8",
       env,
       stdio: ["ignore", "pipe", "ignore"],
@@ -1044,9 +1064,9 @@ const holdVia = async (bin: string, winpids: string, ids: string, name: string, 
     ['#!/usr/bin/env bash', 'exec node -e "require(\'node:fs\').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)" "$HOLD_PID"', ""].join("\n"),
   );
   chmodSync(join(next, "git"), 0o755);
-  // With forward slashes, as when bash finds it on PATH: WINPID_GIT finds its own folder by the last / in $0.
-  const child = spawn("bash", ["--noprofile", "--norc", join(bin, "git").replaceAll("\\", "/"), "push"], {
-    env: { ...cleanEnv(), PATH: `${bin}${delimiter}${next}${delimiter}${path}`, CREDITS_WINPIDS: winpids, HOLD_PID: join(ids, name) },
+  // With forward slashes, as when bash finds it on PATH.
+  const child = spawn(BASH, ["--noprofile", "--norc", join(bin, "git").replaceAll("\\", "/"), "push"], {
+    env: { ...cleanEnv(), PATH: path, CREDITS_WINPIDS: winpids, CREDITS_NEXT_GIT: join(next, "git").replaceAll("\\", "/"), HOLD_PID: join(ids, name) },
     stdio: "ignore",
   });
   const closed = new Promise((resolve) => child.on("close", resolve));
@@ -1154,6 +1174,38 @@ test("stopTree on Windows ends a written process id only while it is still this 
   } finally {
     await endHeld(pids, closing);
     removeDir(t, dir);
+  }
+});
+
+test("a run's fake git is called through WINPID_GIT although PATH finds Git's bin\\bash.exe first", async (t) => {
+  // <Git>\bin\bash.exe puts Git's own folders first on PATH; BASH is <Git>\usr\bin\bash.exe.
+  const front = process.platform === "win32" && BASH !== "bash" ? join(dirname(BASH), "..", "..", "bin", "bash.exe") : "";
+  if (!front || !existsSync(front)) {
+    t.skip(process.platform === "win32" ? "no Git bin\\bash.exe here" : "only Git for Windows has a bin\\bash.exe that puts its own folders first on PATH");
+    return;
+  }
+  const long = mkdtempSync(join(tmpdir(), "credits-front-"));
+  // The run works in the folder by its 8.3 short name, as TEMP is on GitHub's runners, where the volume has them.
+  let dir = long;
+  try {
+    dir = execFileSync(`for %I in ("${long}") do @echo %~sI`, { encoding: "utf8", shell: true }).trim() || long;
+  } catch {
+    // Checked below.
+  }
+  if (dir === long) t.diagnostic(`no 8.3 short name for ${long}`);
+  try {
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    // It tells how many gits WINPID_GIT has written down while it runs: 1 when it was started through it.
+    writeFileSync(join(bin, "git"), ["#!/usr/bin/env bash", 'shopt -s nullglob; cd "$CREDITS_WINPIDS" && set -- [0-9]*', 'echo "fake git, $# written"', ""].join("\n"));
+    chmodSync(join(bin, "git"), 0o755);
+    writeFileSync(join(dir, "run.sh"), "git --version\n");
+    const env = { ...cleanEnv(), PATH: `${bin}${delimiter}${dirname(front)}${delimiter}${nodePath()}` };
+    const { code, out } = await runBounded({ clone: dir, script: join(dir, "run.sh") }, env, 60_000, undefined, { wrap: true });
+    assert.equal(code, 0, out);
+    assert.match(out, /^fake git, 1 written$/m);
+  } finally {
+    removeDir(t, long);
   }
 });
 
@@ -1268,7 +1320,7 @@ const fakeGh = (t: { diagnostic: (message: string) => void }, bin: string, state
   let jq = "";
   if (!windows) {
     try {
-      jq = execFileSync("bash", ["-c", "command -v jq"], { encoding: "utf8", env: { ...cleanEnv(), PATH: path }, stdio: ["ignore", "pipe", "ignore"] }).trim();
+      jq = execFileSync(BASH, ["-c", "command -v jq"], { encoding: "utf8", env: { ...cleanEnv(), PATH: path }, stdio: ["ignore", "pipe", "ignore"] }).trim();
     } catch {
       jq = "";
     }
