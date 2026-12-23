@@ -1,13 +1,16 @@
 name: credits
 # Adds each merged pull request to the README credits: its type (Feat, Fix or
 # Docs, from the labels), its title as a link, and its author.
-# pull_request_target runs with this repository's token, so this workflow never
-# checks out or runs the pull request's branch. The title is untrusted text: it
-# is read from the event file by scripts/credits.mjs, which escapes it, and is
-# never put in a shell command or an expression.
+# It runs on each push to main and asks GitHub which pull requests that push
+# merged, because GitHub blocks pull_request_target on public repositories by
+# default. The token can write, so this workflow only checks out main, never a
+# pull request's branch. The title is untrusted text: it is read from GitHub's
+# answer, a JSON file, by scripts/credits.mjs, which escapes it, and is never put
+# in a shell command or an expression. Only pull request numbers go between jobs.
+# The README commit starts no new run, as GitHub starts none for a push made with
+# GITHUB_TOKEN; if it did, that run would find no pull request and end.
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -16,14 +19,62 @@ on:
         required: true
         type: number
 permissions:
-  contents: write
   pull-requests: read
-concurrency:
-  group: credits-${{ github.event.pull_request.number || inputs.pr }}
-  cancel-in-progress: false
 jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      prs: ${{ steps.find.outputs.prs }}
+    steps:
+      - name: Find merged pull requests
+        id: find
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_INPUT: ${{ inputs.pr }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            prs=$(jq -nc '[env.PR_INPUT | tonumber]')
+          else
+            # A merged pull request's merge_commit_sha is one of the pushed
+            # commits: the merge commit, the squashed commit, or the last of the
+            # rebased ones. GitHub may show a merge a little after the push, and
+            # then a push without a pull request looks the same, so always look
+            # four times, a while apart, and use the last answer.
+            prs=
+            for look in 1 2 3 4; do
+              sleep "${CREDITS_RETRY_SECONDS:-15}"
+              if found=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100" |
+                jq -c --slurpfile push "$GITHUB_EVENT_PATH" '
+                  ($push[0] | [.after, .commits[].id]) as $pushed
+                  | map(select(.merged_at and (.merge_commit_sha | IN($pushed[]))))
+                  | sort_by(.merged_at, .number) | map(.number)'); then
+                prs=$found
+              fi
+              echo "look $look: ${found:-no answer}"
+            done
+            if [ -z "$prs" ]; then
+              echo "::error::could not read the pull requests"
+              exit 1
+            fi
+          fi
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
   credits:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    needs: find
+    if: needs.find.outputs.prs != '[]'
+    permissions:
+      contents: write
+      pull-requests: read
+    strategy:
+      # One at a time, so the credits are in the order of merging.
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.find.outputs.prs) }}
+    concurrency:
+      group: credits-${{ matrix.pr }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -39,14 +90,10 @@ jobs:
       - name: Commit changed credits
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          PR_NUMBER: ${{ matrix.pr }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            pr_json="$RUNNER_TEMP/pr.json"
-            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$pr_json"
-          else
-            pr_json=$GITHUB_EVENT_PATH
-          fi
+          pr_json="$RUNNER_TEMP/pr.json"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$pr_json"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Other merges may push first, several at once: each time, start
