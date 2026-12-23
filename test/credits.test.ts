@@ -635,6 +635,9 @@ const PROC_LOOK = [
 
 type Proc = { winpid: number; ppid: number; cmdline: string };
 
+/** Why a check that needs /proc is skipped here: macOS has none, so lookUp finds no process. Git Bash always has one. */
+const noProc = process.platform !== "win32" && !existsSync("/proc") ? "no /proc here, which stopTree looks up a written git in" : "";
+
 const lookUp = (ids: number[], env: Record<string, string>) => {
   const found = new Map<number, Proc>();
   if (ids.length === 0) return found;
@@ -1041,7 +1044,8 @@ const holdVia = async (bin: string, winpids: string, ids: string, name: string, 
     ['#!/usr/bin/env bash', 'exec node -e "require(\'node:fs\').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)" "$HOLD_PID"', ""].join("\n"),
   );
   chmodSync(join(next, "git"), 0o755);
-  const child = spawn("bash", ["--noprofile", "--norc", join(bin, "git"), "push"], {
+  // With forward slashes, as when bash finds it on PATH: WINPID_GIT finds its own folder by the last / in $0.
+  const child = spawn("bash", ["--noprofile", "--norc", join(bin, "git").replaceAll("\\", "/"), "push"], {
     env: { ...cleanEnv(), PATH: `${bin}${delimiter}${next}${delimiter}${path}`, CREDITS_WINPIDS: winpids, HOLD_PID: join(ids, name) },
     stdio: "ignore",
   });
@@ -1084,6 +1088,10 @@ test("a run that ended is not stopped again, so no process id it wrote down is u
     assert.equal(code, 0, out);
     assert.match(out, /git version/);
     assert.deepEqual(kills, [], "stopTree ended a process after the run had ended");
+    if (noProc) {
+      t.skip(noProc);
+      return;
+    }
     // Even with a written git that is still running and looks like this run's own, an ended run is left alone.
     const run = start(r, env, true);
     await run.done;
@@ -1104,8 +1112,8 @@ test("a run that ended is not stopped again, so no process id it wrote down is u
 
 test("stopTree on Windows ends a written process id only while it is still this run's own git", async (t) => {
   const path = nodePath();
-  if (!bashGit(path)) {
-    t.skip("no bash here");
+  if (!bashGit(path) || noProc) {
+    t.skip(noProc || "no bash here");
     return;
   }
   const dir = mkdtempSync(join(tmpdir(), "credits-stop-"));
