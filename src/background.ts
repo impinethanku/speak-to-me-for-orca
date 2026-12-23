@@ -755,7 +755,8 @@ function pieces(text: string): string[] {
   const out: string[] = [];
   let piece = "";
   for (const { text: sentence } of splitSentences(text)) {
-    const s = /[.!?:;]$/.test(sentence) ? sentence : `${sentence}.`;
+    // Chinese stops count too, also before a closing quote or bracket: "完成了。" gets no "." after it.
+    const s = /(?:[.!?:;]|[。！？：；][”’」』）】]*)$/.test(sentence) ? sentence : `${sentence}.`;
     const limit = out.length ? PIECE : FIRST_PIECE;
     if (piece && piece.length + s.length + 1 > limit) (out.push(piece), (piece = ""));
     piece = piece ? `${piece} ${s}` : s;

@@ -1613,3 +1613,16 @@ test("a spoken note is dropped when its speech takes over 3 seconds, and skippin
     mock.timers.reset();
   }
 });
+
+test("a Chinese sentence that ends in a Chinese stop gets no full stop after it", () =>
+  oneChat("ZH", 90_000_000, async ({ run, answer, spoken }) => {
+    await run(2);
+    const text = "完成了。他说：「都好了！」你要现在开始吗？下一步没有标点";
+    answer({ ...reply("ZH", "1"), answer: text, full: text } as Reply);
+    await run(8);
+    const heard = spoken.join("\n");
+    assert.ok(heard.includes("完成了。"), `spoken: ${JSON.stringify(spoken)}`);
+    assert.doesNotMatch(heard, /[。！？：；][”’」』）】]*\./);
+    // A sentence with no stop still gets one, as before.
+    assert.match(heard, /下一步没有标点\./);
+  }));
