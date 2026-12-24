@@ -38,6 +38,8 @@ export const separators = (locale: Locale) =>
 
 /** The marks that end a value's own sentence or lead on to more: they give way to what the sentence around it puts there. */
 const GIVES_WAY = /[\s.．。｡:：;；,，、､]/;
+/** One or two dots that stand alone or end a path, as in `cd ..` and `rm -rf .`: they say what to act on, not where a sentence ends. */
+const DOT_NAME = /(?:^|[\s/\\])\.{1,2}$/;
 /** What opens the brackets that each of these ends. */
 const PAIRS: Record<string, string> = { ")": "(", "]": "[", "}": "{", "）": "（", "`": "`" };
 /**
@@ -101,6 +103,8 @@ export function unmarked(value: string, starts: number[] = []): string {
   for (; end > 0; end--) {
     if (closes.has(end - 1)) kept = value[end - 1] + kept;
     else if (!GIVES_WAY.test(value[end - 1]!)) break;
+    // Looked at from the last dot of a run only, and no further back than the answer needs.
+    else if (value[end] !== "." && DOT_NAME.test(value.slice(Math.max(0, end - 3), end))) break;
   }
   const said = value.slice(0, end);
   return said && !(kept && /^[\s*_~]*$/.test(said)) ? said + kept : value;

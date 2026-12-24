@@ -180,6 +180,12 @@ test("a mark a value ends on is not followed by a second one, in every language"
     [":", ":", true],
     ["**.**", "**.**", false],
     ["*:", "*", true],
+    // One or two dots that stand alone or end a path are a command's own.
+    ["cd ..", "cd ..", false],
+    ["rm -rf .", "rm -rf .", false],
+    ["cd ../..", "cd ../..", false],
+    ["dir ..\\..", "dir ..\\..", false],
+    ["**cd ..**", "**cd ..**", false],
   ];
   for (const locale of LOCALES) {
     const { end, gap } = tipMarks(locale);
@@ -197,6 +203,7 @@ test("a mark a value ends on is not followed by a second one, in every language"
   assert.equal(closed("zh-CN", "status.reading", "name", "Fix it?"), "正在朗读 Fix it? 点击打开聊天。");
   assert.equal(closed("en", "status.reading", "name", "Fix the lo…"), "Reading Fix the lo… Click to open the chat.");
   assert.equal(titleList("en", ["**A:**", "Delete *.*", "**B.**"]), "**A**; Delete *.*; **B.**");
+  assert.equal(titleList("en", ["cd ..", "git add .", "Done."]), "cd ..; git add .; Done.");
   assert.equal(closed("en", "status.next", "list", "$& {list}."), "Next: $& {list}.", "a value is written as it is");
 });
 
