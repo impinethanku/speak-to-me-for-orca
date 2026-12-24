@@ -639,7 +639,7 @@ const start = (r: { clone: string; script: string }, env: Record<string, string>
       resolve({ code, out });
     }),
   );
-  return { child, done, output: () => out, winpids, env, closed: () => closed };
+  return { child, done, output: () => out, script: r.script, winpids, env, closed: () => closed };
 };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -782,26 +782,56 @@ const stopWritten = async (winpids: string, env: Record<string, string>, kill: (
 };
 
 /**
+ * Ends every bash on Windows whose command line has `script`, and gives back those still running. A subshell is a fork
+ * of the run's bash with that same command line, and `script` is in a folder made new for each test, so nothing else
+ * has it. taskkill /t misses a fork made while it was ending bash; that fork can be left half made, unknown to Git Bash,
+ * holding the run's pipes for good.
+ */
+const stopForks = async (script: string, kill: (pid: number) => void) => {
+  const query =
+    "Get-CimInstance Win32_Process -Filter 'Name=''bash.exe''' | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:CREDITS_SCRIPT) } | ForEach-Object { $_.ProcessId }";
+  for (let look = 0; ; look++) {
+    let forks: number[];
+    try {
+      const found = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", query], {
+        encoding: "utf8",
+        env: { ...process.env, CREDITS_SCRIPT: script },
+      });
+      forks = found.split(/\s+/).filter(Boolean).map(Number);
+    } catch {
+      return [`the forks of bash ${script}, which could not be looked up`];
+    }
+    if (forks.length === 0) return [];
+    if (look >= 10) return forks.map((pid) => `${pid} (bash ${script})`);
+    for (const pid of forks) kill(pid);
+    await pause(200);
+  }
+};
+
+/**
  * Ends a run that has not ended and every process under it: killing bash alone leaves its git and the processes git
  * started. A run that has ended, with every pipe of it closed, is left alone, so no id it wrote down is used once it
  * may be another process's. On Windows each git the run wrote down that is still its own is ended with its tree too,
- * also after bash itself has ended. Gives back what is still running afterwards, as far as it can tell.
+ * also after bash itself has ended, and then every fork of that bash. Gives back what is still running afterwards, as
+ * far as it can tell.
  */
 const stopTree = async (
-  run: { child: ReturnType<typeof spawn>; closed: () => boolean; winpids?: string; env: Record<string, string> },
+  run: { child: ReturnType<typeof spawn>; closed: () => boolean; script?: string; winpids?: string; env: Record<string, string> },
   kill: (pid: number) => void = killTree,
 ) => {
   if (run.closed()) return [];
-  const { child, winpids } = run;
+  const { child, script, winpids } = run;
   const endBash = () => {
     if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) kill(child.pid);
   };
-  if (winpids === undefined) {
-    endBash();
-    return [];
+  let left: string[] = [];
+  if (winpids === undefined) endBash();
+  else {
+    writeFileSync(join(winpids, "stop"), "");
+    left = await stopWritten(winpids, run.env, kill, endBash);
   }
-  writeFileSync(join(winpids, "stop"), "");
-  return await stopWritten(winpids, run.env, kill, endBash);
+  if (process.platform === "win32" && script !== undefined) left.push(...(await stopForks(script, kill)));
+  return left;
 };
 
 /**
@@ -1167,10 +1197,34 @@ test("a git that a run starts while it is being stopped does not run", async (t)
     const run = start({ clone: dir, script: join(dir, "run.sh") }, { ...cleanEnv(), PATH: `${bin}${delimiter}${path}`, GIT_RAN: join(dir, "ran") }, true);
     const late = limits();
     while (!run.output().includes("ready") && !late("")) await pause(20);
-    assert.deepEqual(await stopTree(run, (pid) => void process.kill(pid, "SIGKILL")), []);
+    // Without its script stopTree leaves the subshell running, so only the stop file can keep its git from running.
+    assert.deepEqual(await stopTree({ ...run, script: undefined }, (pid) => void process.kill(pid, "SIGKILL")), []);
     for (let i = 0; i < 600 && !run.closed(); i++) await pause(100);
     assert.ok(run.closed(), "what the run started did not end");
     assert.ok(!existsSync(join(dir, "ran")), "a git ran after the run was stopped");
+  } finally {
+    removeDir(t, dir);
+  }
+});
+
+test("stopTree on Windows ends a fork of the run's bash that taskkill /t missed", async (t) => {
+  const path = nodePath();
+  if (process.platform !== "win32" || !bashGit(path)) {
+    t.skip(process.platform !== "win32" ? "only Windows has taskkill, which can miss a fork" : "no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-stop-"));
+  try {
+    // A subshell that stays, holding the run's pipes; it ends by itself should the test fail.
+    writeFileSync(join(dir, "run.sh"), "(echo forked; end=$((SECONDS + 30)); while [ $SECONDS -lt $end ]; do :; done)\n:\n");
+    const run = start({ clone: dir, script: join(dir, "run.sh") }, { ...cleanEnv(), PATH: path });
+    const late = limits();
+    while (!run.output().includes("forked") && !late("")) await pause(20);
+    // As when taskkill /t ends bash while it forks: only the bash it saw is ended.
+    const onlyThat = (pid: number) => void execFileSync("taskkill", ["/pid", String(pid), "/f"], { stdio: "ignore" });
+    assert.deepEqual(await stopTree(run, onlyThat), []);
+    for (let i = 0; i < 100 && !run.closed(); i++) await pause(100);
+    assert.ok(run.closed(), "a fork of the run's bash did not end");
   } finally {
     removeDir(t, dir);
   }
