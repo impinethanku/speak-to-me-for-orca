@@ -1196,8 +1196,10 @@ test("a git that a run starts while it is being stopped does not run", async (t)
     mkdirSync(bin);
     writeFileSync(join(bin, "git"), '#!/usr/bin/env bash\n: > "$GIT_RAN"\n');
     chmodSync(join(bin, "git"), 0o755);
-    // Its git comes a moment after the bash that is ended, and from a process that is not ended with it.
-    writeFileSync(join(dir, "run.sh"), "(echo ready; sleep 1; git push) &\nwait\n");
+    // Its git comes only once the run is being stopped, from a process that is not ended with the bash that is. It gives
+    // up after a minute or so without a push, should the stop never come.
+    const gate = 'for i in {1..600}; do [ -e "$CREDITS_WINPIDS/stop" ] && exec git push; sleep 0.1; done';
+    writeFileSync(join(dir, "run.sh"), `(echo ready; ${gate}) &\nwait\n`);
     const run = start({ clone: dir, script: join(dir, "run.sh") }, { ...cleanEnv(), PATH: `${bin}${delimiter}${path}`, GIT_RAN: join(dir, "ran") }, true);
     const late = limits();
     while (!run.output().includes("ready") && !late("")) await pause(20);
