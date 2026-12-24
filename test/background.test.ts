@@ -1867,7 +1867,7 @@ async function pairedChat(now: number, during: (at: {
   run: (seconds: number) => Promise<void>;
   servers: (names: string[]) => void;
   tell: (rev: string, ...answers: string[]) => void;
-  state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; fail?: () => void };
+  state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; fail?: (why?: string) => void };
   spoken: string[];
   logs: string[];
 }) => Promise<void>) {
@@ -1879,7 +1879,7 @@ async function pairedChat(now: number, during: (at: {
     }
   };
   const id = `remote:${encodeURIComponent("My Server: 1")}:kept-${now}`;
-  const state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; fail?: () => void } = { listed: true, ready: true, unreadable: false, voice: true, epoch: 1 };
+  const state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; fail?: (why?: string) => void } = { listed: true, ready: true, unreadable: false, voice: true, epoch: 1 };
   const spoken: string[] = [];
   const logs: string[] = [];
   let rev = "1";
@@ -1900,7 +1900,7 @@ async function pairedChat(now: number, during: (at: {
     pulse: async () => ({ conversationId: null, fingerprint: "" }),
     replies: async () => [],
     speak: () => new Promise(() => {}),
-    synth: (text) => (spoken.push(text), state.voice ? new Promise((_, reject) => (state.fail = () => reject(new Error("offline")))) : Promise.reject(new Error("offline"))),
+    synth: (text) => (spoken.push(text), state.voice ? new Promise((_, reject) => (state.fail = (why = "offline") => reject(new Error(why)))) : Promise.reject(new Error("offline"))),
     log: (line) => void logs.push(line),
   });
   const servers = (remoteEnvironments: string[]) => background.panelPulse(false, { ...(prefs as object), remoteEnvironments } as never);
@@ -2036,6 +2036,30 @@ test("nor when the voice being made fails only after the server was added again"
     tell("3", "Old.", "Failing.", "Next.");
     await run(5);
     assert.deepEqual(spoken, ["From Paired. Next."]);
+  }));
+
+test("the voice failing on an old reply of a server taken out meanwhile is no problem to show", () =>
+  pairedChat(338_000_000, async ({ run, servers, tell, state, spoken }) => {
+    const problems = new Set<string>();
+    background.watchState(({ problem }) => void problems.add(problem));
+    try {
+      tell("2", "Old.", "Failing.");
+      for (let i = 0; i < 20 && !spoken.length; i++) await run(1);
+      assert.equal(spoken.length, 1);
+      // Its voice is still being made while the server is taken out and its chat goes from the list.
+      servers([]);
+      state.listed = false;
+      await run(6);
+      // Made again at once, it fails for good.
+      for (let i = 0; i < 2; i++) {
+        state.fail!("the old server's voice failed");
+        await run(1);
+      }
+      assert.ok(!background.readingNow(), "the failed reply is still being read");
+      assert.ok(!problems.has("the old server's voice failed"), "the status bar shows it");
+    } finally {
+      background.watchState(() => {});
+    }
   }));
 
 test("a reply still being written is read when it is done after a listing that failed, not after its server was taken out and added again", () =>
