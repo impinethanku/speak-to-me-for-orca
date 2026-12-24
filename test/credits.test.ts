@@ -781,25 +781,29 @@ const stopWritten = async (winpids: string, env: Record<string, string>, kill: (
   }
 };
 
+/** The process ids of every bash on Windows whose command line has $env:CREDITS_SCRIPT. */
+const FORKS =
+  "Get-CimInstance Win32_Process -Filter 'Name=''bash.exe''' | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:CREDITS_SCRIPT) } | ForEach-Object { $_.ProcessId }";
+
 /**
  * Ends every bash on Windows whose command line has `script`, and gives back those still running. A subshell is a fork
  * of the run's bash with that same command line, and `script` is in a folder made new for each test, so nothing else
  * has it. taskkill /t misses a fork made while it was ending bash; that fork can be left half made, unknown to Git Bash,
- * holding the run's pipes for good.
+ * holding the run's pipes for good. A look that does not answer within `timeout` ms is given up, and said so, as
+ * PowerShell or WMI can hang.
  */
-const stopForks = async (script: string, kill: (pid: number) => void) => {
-  const query =
-    "Get-CimInstance Win32_Process -Filter 'Name=''bash.exe''' | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:CREDITS_SCRIPT) } | ForEach-Object { $_.ProcessId }";
+const stopForks = async (script: string, kill: (pid: number) => void, { query = FORKS, timeout = 30_000 } = {}) => {
   for (let look = 0; ; look++) {
     let forks: number[];
     try {
       const found = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", query], {
         encoding: "utf8",
         env: { ...process.env, CREDITS_SCRIPT: script },
+        timeout,
       });
       forks = found.split(/\s+/).filter(Boolean).map(Number);
-    } catch {
-      return [`the forks of bash ${script}, which could not be looked up`];
+    } catch (error) {
+      return [`the forks of bash ${script}, which could not be looked up: ${(error as Error).message}`];
     }
     if (forks.length === 0) return [];
     if (look >= 10) return forks.map((pid) => `${pid} (bash ${script})`);
@@ -1228,6 +1232,17 @@ test("stopTree on Windows ends a fork of the run's bash that taskkill /t missed"
   } finally {
     removeDir(t, dir);
   }
+});
+
+test("a look for forks that does not come back is given up, with the reason", async (t) => {
+  if (process.platform !== "win32") {
+    t.skip("only Windows looks for forks, with PowerShell");
+    return;
+  }
+  // As when PowerShell or WMI hangs: the look itself never answers.
+  const left = await stopForks("no-such-script", () => {}, { query: "Start-Sleep 60", timeout: 2000 });
+  assert.equal(left.length, 1, left.join(", "));
+  assert.match(left[0]!, /could not be looked up: .*ETIMEDOUT/);
 });
 
 /**
