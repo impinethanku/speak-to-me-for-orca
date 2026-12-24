@@ -216,7 +216,7 @@ The panel follows Orca's light or dark theme. Its menus and settings follow Orca
 <summary><b>What it reads and saves</b></summary>
 
 - It reads Orca's chat database (in `%APPDATA%\orca` on Windows), Orca's window layout to know which chat is on screen, `bot.json` in a bot's folder for its name, and Claude Code and Codex transcript files for terminal sessions.
-- It saves your settings in the panel, two small files in your temp folder (`speak-to-me-prefs.json` and `speak-to-me-muted.json`), and the shortcuts you change in Orca's own `~/.orca/keybindings.json`.
+- It saves your panel settings and the mute switch as two small files, `prefs.json` and `muted.json`, in a `speak-to-me` folder inside Orca's data folder, and the shortcuts you change in Orca's own `~/.orca/keybindings.json`. If you set a TTS server's API key, it is in `prefs.json`. Removing the plugin leaves that folder behind, so delete it yourself: `%APPDATA%\orca\speak-to-me` on Windows, `~/Library/Application Support/orca/speak-to-me` on a Mac, `~/.config/orca/speak-to-me` on Linux.
 - Full access means it runs as a normal program under your account. It uses that to read the files above, reach the speech service, play sound (`ffplay` on Windows and Linux, `afplay` on a Mac) and make offline speech (PowerShell on Windows, `say` on a Mac, `espeak-ng` or `flite` on Linux, or the other engines above).
 
 </details>

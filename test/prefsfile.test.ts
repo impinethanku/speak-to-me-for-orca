@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -60,7 +60,7 @@ test("settings left in the temp folder are moved to the data folder once", async
   process.env.TEMP = process.env.TMP = process.env.TMPDIR = oldFolder;
   const data = mkdtempSync(join(tmpdir(), "speak-to-me-data-"));
   process.env.ORCA_USER_DATA_PATH = data;
-  const background = (await import(`../src/background.ts?adopt`)) as typeof import("../src/background.ts");
+  const background = (await import(`../src/background.ts?${"adopt"}`)) as typeof import("../src/background.ts");
   let loaded: { voice?: string } | undefined;
   background.watchPrefs((p) => (loaded = p));
   assert.equal(loaded?.voice, "en-GB-SoniaNeural", "the old settings are read from their new place");
@@ -77,4 +77,103 @@ test("a hard link to one of this user's files in place of the settings file is n
   assert.equal(loaded, undefined, "settings behind a second link are not loaded");
   background.panelPulse(false, prefs("en-US-AvaNeural"));
   assert.equal(readFileSync(target, "utf8"), mine, "the linked file is not overwritten");
+});
+
+/** An empty data folder, which is the temp folder too, and where each file is in it. */
+function folders() {
+  const folder = mkdtempSync(join(tmpdir(), "speak-to-me-move-"));
+  return {
+    folder,
+    oldPrefs: join(folder, "speak-to-me-prefs.json"),
+    oldMute: join(folder, "speak-to-me-muted.json"),
+    newPrefs: join(folder, "speak-to-me", "prefs.json"),
+    newMute: join(folder, "speak-to-me", "muted.json"),
+  };
+}
+
+/** The plugin starting again on that folder. */
+let starts = 0;
+async function start(folder: string) {
+  process.env.TEMP = process.env.TMP = process.env.TMPDIR = process.env.ORCA_USER_DATA_PATH = folder;
+  const background = (await import(`../src/background.ts?${`start${++starts}`}`)) as typeof import("../src/background.ts");
+  let loaded: { voice?: string } | undefined;
+  background.watchPrefs((p) => (loaded = p));
+  return { background, loaded };
+}
+
+function put(file: string, text: string, daysAgo = 0) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  const at = new Date(Date.now() - daysAgo * 86_400_000);
+  utimesSync(file, at, at);
+}
+const saved = (voice: string) => JSON.stringify(prefs(voice));
+
+test("reading turned off before any settings were saved stays off after a restart", async () => {
+  const { folder } = folders();
+  await (await start(folder)).background.setMuted(true);
+  assert.equal((await start(folder)).background.isMuted(), true);
+});
+
+test("a mute switch left in the temp folder is moved to the data folder", async () => {
+  const { folder, oldMute, newMute } = folders();
+  put(oldMute, "true");
+  assert.equal((await start(folder)).background.isMuted(), true);
+  assert.ok(existsSync(newMute));
+  assert.ok(!existsSync(oldMute));
+});
+
+test("a mute switch left in both places does not come back once reading is turned on", async () => {
+  const { folder, oldMute, newMute } = folders();
+  put(newMute, "true");
+  put(oldMute, "true");
+  const { background } = await start(folder);
+  assert.ok(!existsSync(oldMute));
+  await background.setMuted(false);
+  assert.equal((await start(folder)).background.isMuted(), false);
+});
+
+for (const [what, oldAge, newAge, voice] of [
+  ["written after the new file replace it", 0, 1, "old-place"],
+  ["older than the new file are dropped", 1, 0, "new-place"],
+] as const)
+  test(`settings in the temp folder ${what}, and the key is not left there`, async () => {
+    const { folder, oldPrefs, newPrefs } = folders();
+    put(oldPrefs, saved("old-place"), oldAge);
+    put(newPrefs, saved("new-place"), newAge);
+    const { loaded } = await start(folder);
+    assert.equal(loaded?.voice, voice);
+    assert.equal(JSON.parse(readFileSync(newPrefs, "utf8")).voice, voice);
+    assert.ok(!existsSync(oldPrefs));
+  });
+
+for (const [what, text] of [["empty", ""], ["half written", '{"voice":']] as const)
+  test(`a new settings file left ${what} by a move that was cut off does not stop the move`, async () => {
+    const { folder, oldPrefs, newPrefs } = folders();
+    put(oldPrefs, saved("old-place"), 1);
+    put(newPrefs, text);
+    assert.equal((await start(folder)).loaded?.voice, "old-place");
+    assert.ok(!existsSync(oldPrefs));
+  });
+
+test("a link in place of the new file keeps the copy in the temp folder and is not written through", posix, async () => {
+  const { folder, oldPrefs, newPrefs } = folders();
+  const target = join(mkdtempSync(join(tmpdir(), "speak-to-me-elsewhere-")), "planted.json");
+  put(target, saved("planted-voice"), 1);
+  put(oldPrefs, saved("old-place"));
+  mkdirSync(dirname(newPrefs), { recursive: true });
+  symlinkSync(target, newPrefs);
+  assert.equal((await start(folder)).loaded, undefined);
+  assert.equal(readFileSync(target, "utf8"), saved("planted-voice"));
+  assert.ok(existsSync(oldPrefs));
+});
+
+test("a link in place of the old file is neither moved nor removed", posix, async () => {
+  const { folder, oldPrefs, newPrefs } = folders();
+  const target = join(mkdtempSync(join(tmpdir(), "speak-to-me-elsewhere-")), "planted.json");
+  put(target, saved("planted-voice"));
+  put(newPrefs, saved("new-place"), 1);
+  symlinkSync(target, oldPrefs);
+  assert.equal((await start(folder)).loaded?.voice, "new-place");
+  assert.ok(lstatSync(oldPrefs).isSymbolicLink());
 });

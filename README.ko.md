@@ -251,7 +251,7 @@ Speak to Me는 페어링한 Orca 서버의 채팅도 읽을 수 있습니다. �
 <summary><b>읽는 파일과 저장하는 파일</b></summary>
 
 - 읽는 것: Orca의 채팅 기록(Windows는 `%APPDATA%\orca`), 어느 채팅이 화면에 있는지 알기 위한 창 배치, 봇 이름이 든 `bot.json`, 터미널에서 쓰는 Claude Code와 Codex의 대화 기록 파일
-- 저장하는 것: 패널 설정, 임시 폴더의 작은 파일 두 개(`speak-to-me-prefs.json`, `speak-to-me-muted.json`), 바꾼 단축키(Orca의 `~/.orca/keybindings.json`)
+- 저장하는 것: Orca 데이터 폴더 안 `speak-to-me` 폴더의 작은 파일 두 개(패널 설정 `prefs.json`, 음소거 `muted.json`), 바꾼 단축키(Orca의 `~/.orca/keybindings.json`). TTS 서버의 API 키를 넣었다면 `prefs.json`에 들어 있습니다. 플러그인을 지워도 `speak-to-me` 폴더는 남으니 직접 지우세요. Windows는 `%APPDATA%\orca\speak-to-me`, Mac은 `~/Library/Application Support/orca/speak-to-me`, Linux는 `~/.config/orca/speak-to-me`입니다.
 - 전체 권한은 내 계정으로 일반 프로그램처럼 실행된다는 뜻입니다. 위 파일을 읽고, 음성 서비스에 연결하고, 소리를 내는 데 씁니다(Windows와 Linux는 `ffplay`, Mac은 `afplay`. 오프라인 음성은 Windows가 PowerShell, Mac이 `say`, Linux가 `espeak-ng`나 `flite`를 쓰거나 위에 적은 다른 엔진으로 만듭니다).
 
 </details>

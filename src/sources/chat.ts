@@ -13,11 +13,15 @@ import { join } from "node:path";
 import { query, type Row } from "../sqlite.ts";
 import { isSilent, oneLine, pathOf, placeOf, summarize, type Conversation, type Reply, type Step } from "../replies.ts";
 
-/** Orca's data folder. On Windows it is %APPDATA%\\orca, not ~/.config/orca. */
+/** Orca's data folder. On Windows it is %APPDATA%\\orca and on a Mac ~/Library/Application Support/orca, not ~/.config/orca. */
 export const orcaDir = () =>
   process.env.ORCA_USER_DATA_PATH ?? // the profile this Orca runs from
   process.env.ORCA_USER_DATA ??
-  (process.platform === "win32" ? join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "orca") : join(homedir(), ".config", "orca"));
+  (process.platform === "win32"
+    ? join(process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "orca")
+    : process.platform === "darwin"
+      ? join(homedir(), "Library", "Application Support", "orca")
+      : join(homedir(), ".config", "orca"));
 export const chatDb = () => join(orcaDir(), "agent-session-domain.db");
 
 export const available = () => existsSync(chatDb());

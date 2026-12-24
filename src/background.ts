@@ -4,7 +4,7 @@
  * settings it uses; when no visible panel has reported for a few seconds, the worker takes over,
  * makes the speech itself and plays it with ffplay, without a window.
  */
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -155,20 +155,30 @@ export function writePrivate(file: string, text: string) {
   }
 }
 
-/** Moves a file kept in the temp folder to the data folder once, so settings saved before this are kept. */
-function adopt(oldFile: string, newFile: string) {
-  if (existsSync(newFile) || !existsSync(oldFile)) return;
+/** Whether the text is a whole file: a write that was cut off leaves it empty or half written. */
+const whole = (text: string | undefined) => {
   try {
+    JSON.parse(text ?? "");
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Moves a file kept in the temp folder to the data folder, so settings saved before this are kept and no
+ * copy of the key stays behind. When both are there, the one written last wins: an older version run
+ * again writes only the temp folder.
+ */
+function adopt(oldFile: string, newFile: string) {
+  try {
+    // None, or one that is not this user's own: left alone.
     const text = readPrivate(oldFile);
     if (text === undefined) return;
-    writePrivate(newFile, text);
-    try {
-      unlinkSync(oldFile);
-    } catch {
-      // the temp folder's own cleanup takes it anyway
-    }
+    if (whole(text) && (!whole(readPrivate(newFile)) || statSync(oldFile).mtimeMs > statSync(newFile).mtimeMs)) writePrivate(newFile, text);
+    unlinkSync(oldFile);
   } catch {
-    // one that cannot be moved is left for the panel to send the settings again
+    // Not moved or not removed: tried again at the next start.
   }
 }
 adopt(OLD_PREFS_FILE, PREFS_FILE);
@@ -363,7 +373,7 @@ export async function setMuted(next: boolean, announce = false) {
   if (next === muted) return;
   muted = next;
   try {
-    if (muted) writeFileSync(MUTE_FILE, "true");
+    if (muted) writePrivate(MUTE_FILE, "true");
     else await unlink(MUTE_FILE);
   } catch {
     // only matters after a restart

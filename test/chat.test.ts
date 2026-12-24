@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { questionText } from "../src/sources/chat.ts";
 
@@ -46,5 +48,23 @@ test("a question already answered or cancelled is not among the reply's question
   } finally {
     if (before === undefined) delete process.env.ORCA_USER_DATA_PATH;
     else process.env.ORCA_USER_DATA_PATH = before;
+  }
+});
+
+test("without a folder from Orca, a Mac's data folder is the one in Application Support", async () => {
+  const { orcaDir } = await import("../src/sources/chat.ts");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const { ORCA_USER_DATA_PATH, ORCA_USER_DATA } = process.env;
+  delete process.env.ORCA_USER_DATA_PATH;
+  delete process.env.ORCA_USER_DATA;
+  try {
+    Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+    assert.equal(orcaDir(), join(homedir(), "Library", "Application Support", "orca"));
+    Object.defineProperty(process, "platform", { ...platform, value: "linux" });
+    assert.equal(orcaDir(), join(homedir(), ".config", "orca"));
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    if (ORCA_USER_DATA_PATH !== undefined) process.env.ORCA_USER_DATA_PATH = ORCA_USER_DATA_PATH;
+    if (ORCA_USER_DATA !== undefined) process.env.ORCA_USER_DATA = ORCA_USER_DATA;
   }
 });
