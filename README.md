@@ -14,7 +14,7 @@ Ever walked away from your desk and wondered whether your agent was done yet?
 
 I wanted to keep working away from my desk while still hearing what my agents were saying through my headphones. Speak to Me reads their replies aloud as they come in, from up to 40 recently active Orca chats, even with the sidebar closed.
 
-Korean and Chinese replies are read in those languages. Menus and settings follow Orca's language: English, Simplified Chinese, Korean, Japanese, Spanish, French or German.
+Korean and Chinese replies are read in those languages. The short lines Speak to Me adds itself, such as “From …”, are said in Chinese for Chinese replies. A Korean, Japanese, Spanish, French or German voice that is not multilingual says them in its own language, and a multilingual voice does the same for Korean and Japanese replies. Menus and settings follow Orca's language: English, Simplified Chinese, Korean, Japanese, Spanish, French or German. Any other language, Traditional Chinese included, shows English.
 
 It runs on Windows, Mac and Linux. Microsoft's online voices work on all three platforms. The text read aloud is sent to Microsoft. Every platform also has voices that work offline: Windows' own, the ones built into macOS, `espeak-ng`/`flite` on Linux, `pocket-tts` or `sherpa-onnx` models if you install them, or any command you point `SPEAK_TO_ME_TTS_CMD` at.
 
@@ -162,8 +162,8 @@ Speak to Me can use a GPT-SoVITS server you run yourself.
    ```
 
 2. Put a reference audio file on the GPT-SoVITS server and note its path there.
-3. In Settings → Voice → GPT-SoVITS, enter the server URL, reference audio path, prompt text, prompt language and text language.
-4. Select GPT-SoVITS in the voice list and press the speaker to test it.
+3. In Settings → Voice → GPT-SoVITS, enter the server URL, reference audio path, prompt text, prompt language and text language. The audio format is OGG by default, and you can pick WAV or AAC.
+4. GPT-SoVITS appears in the voice list once the server URL, reference audio path and prompt text are filled in. Select it and press the speaker to test it.
 
 The reference audio path is a path on the GPT-SoVITS server, not on the computer running Orca. GPT-SoVITS has no word timings, so word highlighting is not available; pitch and volume are not supported, and speed maps to the server's speed factor. Text is sent to the configured server. The API has no authentication, so keep it on a trusted network.
 
@@ -174,7 +174,7 @@ Speak to Me can also read chats on a paired Orca server, such as one you reach w
 1. Pair the server in Orca.
 2. In Settings → Remote Orca servers, enter the environment name, for example `Orca-Server`. Separate several with commas.
 3. Replies from those chats are read like local ones.
-4. Open the panel's **Remote chat** menu and pick a server chat to see its replies.
+4. Open the **Remote chat** menu at the top of the panel and pick a server chat to see its replies.
 
 The plugin uses the `orca` CLI on this computer to list and read the remote chats. Remote replies can take about ten seconds to arrive, and the CLI does not report whether a message came from another agent, so agent mail may be read too.
 
