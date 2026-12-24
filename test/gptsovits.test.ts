@@ -115,6 +115,8 @@ test("settings saved with a recording but no address are not sent to the address
       await assert.rejects(gptSovitsSynthesize("Hello", saved, prosody), (error: unknown) => error instanceof GptSovitsError && error.code === "config", String(url));
       assert.deepEqual(gptSovitsListed(saved), [], String(url));
     }
+    // Either of the two is enough: a recording or its words.
+    for (const filled of [{ refAudioPath: "ref.wav" }, { promptText: "Ref." }]) assert.equal(gptSovitsSaved(filled).url, "", JSON.stringify(filled));
     assert.deepEqual(asked, []);
   } finally {
     globalThis.fetch = real;
