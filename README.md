@@ -170,6 +170,18 @@ Speak to Me can use a GPT-SoVITS server you run yourself.
 The reference audio path is a path on the GPT-SoVITS server, not on the computer running Orca. GPT-SoVITS has no word timings, so word highlighting is not available; pitch and volume are not supported, and speed maps to the server's speed factor. Text is sent to the configured server. The API has no authentication, so keep it on a trusted network.
 
 
+### Remote Orca servers
+
+Speak to Me can also read chats on a paired Orca server, such as one you reach with `orca --environment Orca-Server`.
+
+1. Pair the server in Orca.
+2. In Settings → Remote Orca servers, enter the environment name, for example `Orca-Server`. Separate several with commas.
+3. Replies from those chats are read like local ones.
+4. Open the panel's **Remote chat** menu and pick a server chat to see its replies.
+
+The plugin uses the `orca` CLI on this computer to list and read the remote chats. Remote replies can take about ten seconds to arrive, and the CLI does not report whether a message came from another agent, so agent mail may be read too.
+
+
 ### What gets read
 
 <picture>
@@ -203,6 +215,7 @@ The panel follows Orca's light or dark theme. Its menus and settings follow Orca
 
 - **Offline voices** that come with the system or the engines above keep the text on your computer. Your own command may send it elsewhere, and server voices send it to your server.
 - **GPT-SoVITS voices** send the text being read to the GPT-SoVITS server you configured.
+- **Remote Orca servers** are read with the Orca CLI on this computer; the chat text comes from that server.
 
 
 <details>

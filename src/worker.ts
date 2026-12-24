@@ -15,6 +15,7 @@ import { close, listVoices, synthesize, type Prosody, type Voice } from "./tts.t
 import * as chat from "./sources/chat.ts";
 import { openChat } from "./openchat.ts";
 import * as terminal from "./sources/transcripts.ts";
+import * as remote from "./sources/remote.ts";
 import type { Conversation, Reply } from "./replies.ts";
 import { engine } from "./sqlite.ts";
 import { focus } from "./sources/focus.ts";
@@ -151,13 +152,25 @@ export async function voices(): Promise<{ voices: Voice[]; failed: string[] }> {
 
 // ---------- replies ----------
 
-type Known = chat.ChatConversation | terminal.TranscriptConversation;
+type Known = chat.ChatConversation | terminal.TranscriptConversation | remote.RemoteConversation;
 /** The last listing, so `replies` and `pulse` know where a conversation lives without listing again. */
 const known = new Map<string, Known>();
 let listedAt = 0;
 let listing: Promise<{ conversations: Conversation[]; problems: string[] }> | undefined;
 /** Listing walks the transcript folders; the panel's pulse asks often, so answers are reused briefly. */
 const LIST_TTL_MS = 8_000;
+
+/**
+ * Chats on the paired Orca servers in the settings. A slow or offline server must not hold up local
+ * replies: the listing and the reads answer with what is known, and the CLI runs beside the reading.
+ */
+const remotes = remote.remoteChats(() => bg.currentPrefs()?.remoteEnvironments ?? []);
+function remoteList(): { conversations: remote.RemoteConversation[]; problems: string[] } {
+  const { conversations, problems } = remotes.list();
+  return { conversations, problems: problems.map((problem) => translate(bg.currentLocale(), "errors.remoteUnreadable", problem)) };
+}
+
+const remoteConversation = (id: string) => remotes.list().conversations.find((c) => c.id === id);
 
 const publicShape = ({ id, source, agent, title, place, path, updatedAt, askedAt }: Known): Conversation => ({
   id,
@@ -190,8 +203,10 @@ async function list(force = false) {
     } catch (error) {
       problems.push(translate(bg.currentLocale(), "errors.transcriptsUnreadable", { message: (error as Error).message }));
     }
+    const remoteChats = remoteList();
+    problems.push(...remoteChats.problems);
     known.clear();
-    for (const c of [...chats, ...terminals]) known.set(c.id, c);
+    for (const c of [...chats, ...terminals, ...remoteChats.conversations]) known.set(c.id, c);
     const conversations = [...known.values()].sort((a, b) => b.updatedAt - a.updatedAt).map(publicShape);
     return { conversations, problems };
   })();
@@ -209,6 +224,11 @@ async function find(id: string): Promise<Known> {
 export async function replies(input: unknown): Promise<Reply[]> {
   const { conversationId, limit = 30 } = (input ?? {}) as { conversationId?: string; limit?: number };
   if (typeof conversationId !== "string") throw invalid("conversationId is required");
+  if (conversationId.startsWith("remote:")) {
+    const conversation = remoteConversation(conversationId);
+    if (!conversation) throw Object.assign(new Error(translate(bg.currentLocale(), "errors.conversationGone")), { code: "action_failed" });
+    return remote.toReplies(conversation, await remotes.read(conversation)).slice(-limit);
+  }
   const c = await find(conversationId);
   const list = c.source === "chat"
     ? await chat.replies((c as chat.ChatConversation).id.slice("chat:".length), (c as chat.ChatConversation).epoch, limit)
@@ -219,6 +239,7 @@ export async function replies(input: unknown): Promise<Reply[]> {
 
 /** Changes whenever the conversation may have a new or longer reply. Costs one lookup or one stat. */
 async function fingerprint(c: Known): Promise<string> {
+  if (c.id.startsWith("remote:")) return `${c.id}|${(c as remote.RemoteConversation).updatedAt}`;
   if (c.source === "chat") return `${c.id}|${await chat.revision(c.id.slice("chat:".length))}`;
   const s = await stat((c as terminal.TranscriptConversation).file);
   return `${c.id}|${s.size}|${s.mtimeMs}`;
@@ -236,8 +257,8 @@ export function latestAsked(conversations: Conversation[]): Conversation | undef
 export async function current(conversations: Conversation[]): Promise<{ id: string | null; how: "tab" | "folder" | "latest" | "empty-chat" }> {
   const f = await focus();
   if (f?.chatSessionId) {
-    const id = `chat:${f.chatSessionId}`;
-    if (conversations.some((c) => c.id === id)) return { id, how: "tab" };
+    const id = remote.conversationForSession(conversations, f.chatSessionId);
+    if (id) return { id, how: "tab" };
     // A chat with no reply yet is not listed; show it as empty rather than another chat.
     return { id: null, how: "empty-chat" };
   }
@@ -259,6 +280,13 @@ export async function pulse(input: unknown) {
   const c = await find(id).catch(() => undefined);
   if (!c) return { conversationId: null, fingerprint: "", how };
   return { conversationId: c.id, fingerprint: await fingerprint(c), how, bot: botFolder((c as { home?: string }).home) ?? null };
+}
+
+/** Every chat's revision. A computer with no Orca chats of its own has no chat database to ask, and still reads remote ones. */
+export async function revisions(): Promise<Map<string, string>> {
+  const revs = chat.available() ? await chat.revisions() : new Map<string, string>();
+  for (const c of remotes.list().conversations) revs.set(c.id, String(c.updatedAt));
+  return revs;
 }
 
 /**
@@ -322,10 +350,20 @@ const activate: Activate = (orca) => {
     return { ...(await pulse(input)), muted: bg.isMuted(), waiting: bg.waitingUp() };
   });
   bg.start({
-    chats: () => chat.conversations(),
-    revisions: () => chat.revisions(),
-    chatReplies: (sessionId, epoch) => chat.replies(sessionId, epoch),
-    lastAsked: (sessionId) => chat.lastAsked(sessionId),
+    chats: async () => [...(chat.available() ? await chat.conversations() : []), ...remotes.list().conversations],
+    revisions,
+    chatReplies: async (sessionId, epoch) => {
+      if (!sessionId.startsWith("remote:")) return chat.replies(sessionId, epoch);
+      const conversation = remoteConversation(sessionId);
+      if (!conversation) return [];
+      const read = remotes.latest(conversation);
+      return read && remote.latestReplies(conversation, read);
+    },
+    lastAsked: async (sessionId) => {
+      if (!sessionId.startsWith("remote:")) return chat.lastAsked(sessionId);
+      const conversation = remoteConversation(sessionId);
+      return conversation ? remotes.asked(conversation) : 0;
+    },
     pulse: (wanted) => pulse({ conversationId: wanted }),
     replies: (conversationId) => replies({ conversationId }),
     speak,

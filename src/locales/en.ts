@@ -162,6 +162,13 @@ export const en = {
   "reading.tablesRead": "Row by row",
   "reading.tablesMention": "Mention it",
 
+  "remote.pick": "Remote chat",
+  "remote.current": "Current chat",
+  "remote.title": "Remote Orca servers",
+  "remote.environments": "Environments",
+  "remote.placeholder": "Orca-Server",
+  "remote.help": "Paired Orca environments, separated by commas. Replies from chats on those servers are read too.",
+
   "quiet.title": "Don't read",
   "quiet.bots": "Bots",
   "quiet.botsGroup": "Bots not read aloud",
@@ -212,6 +219,7 @@ export const en = {
   "errors.gptAudio": "GPT-SoVITS returned audio that could not be decoded.",
   "errors.gptTimeout": "GPT-SoVITS took too long to answer.",
   "errors.conversationGone": "That conversation is no longer listed.",
+  "errors.remoteUnreadable": "Could not read the remote Orca environment {environment}: {message}",
   "errors.chatsUnreadable": "Could not read Orca's chats: {message}",
   "errors.transcriptsUnreadable": "Could not read terminal transcripts: {message}",
   "errors.playerStopped": "the player stopped with an error ({code})",

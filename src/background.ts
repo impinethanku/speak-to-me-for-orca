@@ -58,13 +58,17 @@ export type Prefs = {
   barTitle?: number;
   /** The shortcuts also work while another window is in front (Windows). On unless turned off. */
   anywhere?: boolean;
+  /** Paired Orca environments whose chats are read too, by the names `orca environment list` prints. */
+  remoteEnvironments?: string[];
+
 };
 
 type Deps = {
-  chats: () => Promise<{ id: string; epoch: string; title: string; home?: string }[]>;
+  chats: () => Promise<Chat[]>;
   revisions: () => Promise<Map<string, string>>;
-  chatReplies: (sessionId: string, epoch: string) => Promise<Reply[]>;
-  lastAsked: (sessionId: string) => Promise<number>;
+  /** A remote chat is read beside the tick: undefined says its answer is not in yet, ask again. So with `lastAsked`. */
+  chatReplies: (sessionId: string, epoch: string) => Promise<Reply[] | undefined>;
+  lastAsked: (sessionId: string) => Promise<number | undefined>;
   pulse: (wanted: string) => Promise<{ conversationId: string | null; fingerprint: string }>;
   replies: (conversationId: string) => Promise<Reply[]>;
   speak: (input: unknown, signal?: AbortSignal) => Promise<{ audio: string; boundaries: { offset: number; duration: number }[]; format?: string }>;
@@ -292,7 +296,8 @@ function showWaiting() {
 function showSpeaking() {
   const shown = workerShown ?? (panelSounding ? panelShown : undefined);
   const chat = shown?.chat;
-  speakingChat = shown?.label && chat ? { id: chat.id, bot: botNames.get(chat.home ?? "")?.name ?? "" } : undefined;
+  speakingChat = shown?.label && chat && !chat.id.startsWith("remote:") ? { id: chat.id, bot: botNames.get(chat.home ?? "")?.name ?? "" } : undefined;
+
   const next = shown?.label ?? "";
   const nowSounding = Boolean(workerShown) || panelSounding;
   if (next === speaking && nowSounding === sounding) return;
@@ -428,7 +433,8 @@ export function stop() {
 
 const isReady = (r: Reply) => r.ready ?? r.done;
 
-type Chat = { id: string; epoch: string; title: string; home?: string };
+/** `fresh`: a remote chat that appeared after its server was first listed. */
+type Chat = { id: string; epoch: string; title: string; home?: string; fresh?: boolean };
 /** Chat id -> its revision when last read. */
 const seen = new Map<string, string>();
 /** Chats whose newest reply is not ready yet: looked at every tick until it is. */
@@ -594,19 +600,24 @@ async function tick() {
     // The person wrote again in the chat being read: the reply is old news, stop reading it.
     const playing = readingFrom;
     if (playing && reading && revs.get(playing.sid) !== playing.rev) {
-      playing.rev = revs.get(playing.sid);
+      const asked = await deps.lastAsked(playing.sid);
+      // Not known yet for a remote chat: its revision stays unseen, and the next tick asks again.
+      if (asked !== undefined) playing.rev = revs.get(playing.sid);
       // Something else may have started playing during the lookup; that one goes on.
-      if ((await deps.lastAsked(playing.sid)) > playing.asked && readingFrom === playing) {
+      if (asked !== undefined && asked > playing.asked && readingFrom === playing) {
         deps.log("Speak to Me: stopped, the person replied");
         stopReading();
       }
     }
     for (const chat of chats) {
-      const sid = chat.id.slice("chat:".length);
+      const sid = chat.id.startsWith("remote:") ? chat.id : chat.id.slice("chat:".length);
       const rev = revs.get(sid) ?? "";
-      const first = !seen.has(chat.id);
-      if (!first && seen.get(chat.id) === rev && !pending.has(chat.id)) continue;
-      let list: Reply[];
+      // A remote chat's epoch changes when its server is taken out of the settings and added again:
+      // it is then seen for the first time, and what it said meanwhile is not read out.
+      const known = chat.id.startsWith("remote:") ? `${chat.id}|${chat.epoch}` : chat.id;
+      const first = !seen.has(known);
+      if (!first && seen.get(known) === rev && !pending.has(chat.id)) continue;
+      let list: Reply[] | undefined;
       try {
         list = await deps.chatReplies(sid, chat.epoch);
       } catch (error) {
@@ -615,8 +626,9 @@ async function tick() {
         unreadable.add(chat.id);
         continue;
       }
+      if (!list) continue; // a remote chat not read yet: unseen until it is
       unreadable.delete(chat.id);
-      seen.set(chat.id, rev);
+      seen.set(known, rev);
       const newest = list.at(-1);
       // A stopped chat without a final answer is looked at again when its revision changes.
       if (newest && !isReady(newest) && !newest.idle) pending.add(chat.id);
@@ -625,7 +637,9 @@ async function tick() {
         if (forgotten(r)) continue;
         remember(r);
         // A chat made since then can have its first answer before it is first seen here: that one is new.
-        const old = first && r.at <= startedAt;
+        // A remote chat tells no times: what it held when its server was first listed is history, and
+        // only a chat that appeared on the server after that is new.
+        const old = first && (chat.id.startsWith("remote:") ? !chat.fresh : r.at <= startedAt);
         // Notes the agent finished while still working are read straight away, in order.
         const had = notesQueued.get(r.id) ?? 0;
         const notes = r.notes ?? [];
@@ -675,13 +689,18 @@ async function tick() {
     };
     // The session was started over or is gone: what it said before is not read.
     if (!chats.some((c) => c.id === chat.id && c.epoch === chat.epoch)) return void remove();
-    const sid = chat.id.slice("chat:".length);
+    const sid = chat.id.startsWith("remote:") ? chat.id : chat.id.slice("chat:".length);
     // Taken before the first lookup and kept for a retry: a message written since then is newer, and stops this reading.
+    // A remote chat's lookup is not in yet: it is made again shortly, and other chats are read meanwhile.
+    const later = () => void retryAt.set(chat.id, Date.now() + RETRY_MS);
     const asked = (next.asked ??= await deps.lastAsked(sid));
+    if (asked === undefined) return later();
     if (asked > next.since) return void remove(); // asked again while it waited
     let reply = queued;
+    const list = note ? [] : await deps.chatReplies(sid, chat.epoch);
+    if (!list) return later();
     if (!note && !interrupt) {
-      const now = (await deps.chatReplies(sid, chat.epoch)).find((r) => r.id === queued.id);
+      const now = list.find((r) => r.id === queued.id);
       if (!now || !isReady(now)) {
         // The agent carried on: forget it for now, it comes back when it is ready again.
         remove();
@@ -693,17 +712,18 @@ async function tick() {
       reply = now;
     } else if (interrupt) {
       // Answered or cancelled while it waited (a choice picked in Orca): looked at again right before it is read.
-      const now = (await deps.chatReplies(sid, chat.epoch)).find((r) => r.id === queued.id);
+      const now = list.find((r) => r.id === queued.id);
       if (!now || !questionKeys(now).includes(interruptKey ?? "")) return void remove();
     }
     const { conversationId } = await deps.pulse(prefs.wanted);
-    const wroteAgain = (await deps.lastAsked(sid)) > asked;
+    const askedNow = await deps.lastAsked(sid);
     // Turned off, or something else started playing, during the lookups.
     if (muted) return void (queue.length = 0);
     if (reading || panelPlaying() || !queue.includes(next)) return;
+    if (askedNow === undefined) return later();
     remove();
     // Asked again: the bot or a word may have been muted during the lookups.
-    if (wroteAgain || unwanted({ ...next, reply })) return;
+    if (askedNow > asked || unwanted({ ...next, reply })) return;
     // Replies from a chat other than the one on screen say whose they are first, and, with "Say how
     // long it waited" on, how long they waited when it has been a while: with several sessions
     // running, "From charly, three minutes ago" is what ties the voice back to the agent.

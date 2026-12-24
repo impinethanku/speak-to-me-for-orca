@@ -17,7 +17,7 @@ export function bundledClis(exe = process.execPath, platform = process.platform)
 }
 
 /** The CLI to run: Orca's own first, then the one on PATH. Empty `path` means a bare name for the shell to find. */
-async function cli(): Promise<string> {
+export async function cli(): Promise<string> {
   if (process.env.ORCA_CLI_COMMAND) return process.env.ORCA_CLI_COMMAND;
   for (const path of bundledClis()) if (await access(path).then(() => true, () => false)) return path;
   return process.platform === "linux" ? "orca-ide" : "orca";

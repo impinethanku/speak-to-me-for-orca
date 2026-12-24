@@ -14,6 +14,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
         </button>
       </header>
+      <label id="remote-pick" class="remote-pick" hidden><span data-i18n="remote.pick">Remote chat</span><span class="select"><select id="remote-chat" aria-label="Remote chat" data-i18n-aria-label="remote.pick"></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></label>
       <p id="guess" class="help guess" hidden></p>
       <p id="upnext" class="help" hidden></p>
       <div id="replies" class="replies"></div>
@@ -201,6 +202,15 @@
           <p id="metrics-help" class="help row-help" data-i18n="advanced.metricsHelp">Writes how long each reply took to turn into speech to the plugin log.</p>
           </div>
         </details>
+      </div>
+
+
+      <div class="group">
+        <h2 data-i18n="remote.title">Remote Orca servers</h2>
+        <div class="rows">
+          <label class="row"><span data-i18n="remote.environments">Environments</span><input id="remote-environments" type="text" autocomplete="off" spellcheck="false" placeholder="Orca-Server" data-i18n-placeholder="remote.placeholder" /></label>
+        </div>
+        <p class="help" data-i18n="remote.help">Paired Orca environments, separated by commas. Replies from chats on those servers are read too.</p>
       </div>
 
       <div id="skip-group" class="group">
