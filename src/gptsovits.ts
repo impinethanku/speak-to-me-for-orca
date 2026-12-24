@@ -35,7 +35,7 @@ export const GPTSOVITS_DEFAULTS: GptSovitsConfig = { url: "http://127.0.0.1:9880
 /** Saved settings with every field a text: one that is missing or no text takes its default, and so does a language or format left empty. */
 export function gptSovitsSaved(saved: unknown): GptSovitsConfig {
   const from = (saved ?? {}) as Record<string, unknown>;
-  const kept = Object.entries(GPTSOVITS_DEFAULTS).map(([key, fallback]) => [key, typeof from[key] === "string" && (from[key] || !["promptLang", "textLang", "mediaType"].includes(key)) ? from[key] : fallback]);
+  const kept = Object.entries(GPTSOVITS_DEFAULTS).map(([key, fallback]) => [key, typeof from[key] === "string" && (filled(from[key]) || !["promptLang", "textLang", "mediaType"].includes(key)) ? from[key] : fallback]);
   return Object.fromEntries(kept) as GptSovitsConfig;
 }
 
@@ -76,9 +76,9 @@ function refusal(config: GptSovitsConfig | undefined): GptSovitsError | undefine
   if (url.username || url.password || /[?#]/.test(address)) return new GptSovitsError("address", "a user name, password, ? or # in the URL");
   if (!filled(config.refAudioPath)) return new GptSovitsError("config", "reference audio path is required");
   if (!filled(config.promptText)) return new GptSovitsError("config", "prompt text is required");
-  if (!LANGS.has(config.promptLang)) return new GptSovitsError("value", `unsupported prompt language: ${config.promptLang}`, { field: "voice.gptPromptLang", value: config.promptLang });
-  if (!LANGS.has(config.textLang)) return new GptSovitsError("value", `unsupported text language: ${config.textLang}`, { field: "voice.gptTextLang", value: config.textLang });
-  if (!["ogg", "wav", "aac"].includes(config.mediaType)) return new GptSovitsError("value", `unsupported media type: ${config.mediaType}`, { field: "voice.gptMedia", value: config.mediaType });
+  if (!LANGS.has(config.promptLang)) return new GptSovitsError("value", `unsupported prompt language: ${config.promptLang}`, { field: "voice.gptPromptLang", value: filled(config.promptLang) && config.promptLang });
+  if (!LANGS.has(config.textLang)) return new GptSovitsError("value", `unsupported text language: ${config.textLang}`, { field: "voice.gptTextLang", value: filled(config.textLang) && config.textLang });
+  if (!["ogg", "wav", "aac"].includes(config.mediaType)) return new GptSovitsError("value", `unsupported media type: ${config.mediaType}`, { field: "voice.gptMedia", value: filled(config.mediaType) && config.mediaType });
   return undefined;
 }
 
@@ -107,8 +107,8 @@ const audioBytes = (bytes: Uint8Array, media: GptSovitsMediaType): boolean => {
 const errorText = async (response: Response, bytes: Uint8Array): Promise<string> => {
   const text = new TextDecoder().decode(bytes);
   try {
-    const data = JSON.parse(text) as { message?: string; Exception?: string; error?: string };
-    return (data.message || data.Exception || data.error || text).slice(0, 500);
+    const data = JSON.parse(text) as { message?: unknown; Exception?: unknown; error?: unknown };
+    return ([data.message, data.Exception, data.error].find((said) => said && typeof said === "string") as string | undefined ?? text).slice(0, 500);
   } catch {
     return text.slice(0, 500);
   }

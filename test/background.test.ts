@@ -1867,7 +1867,7 @@ async function pairedChat(now: number, during: (at: {
   run: (seconds: number) => Promise<void>;
   servers: (names: string[]) => void;
   tell: (rev: string, ...answers: string[]) => void;
-  state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number };
+  state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; fail?: () => void };
   spoken: string[];
   logs: string[];
 }) => Promise<void>) {
@@ -1879,7 +1879,7 @@ async function pairedChat(now: number, during: (at: {
     }
   };
   const id = `remote:${encodeURIComponent("My Server: 1")}:kept-${now}`;
-  const state = { listed: true, ready: true, unreadable: false, voice: true, epoch: 1 };
+  const state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; fail?: () => void } = { listed: true, ready: true, unreadable: false, voice: true, epoch: 1 };
   const spoken: string[] = [];
   const logs: string[] = [];
   let rev = "1";
@@ -1900,7 +1900,7 @@ async function pairedChat(now: number, during: (at: {
     pulse: async () => ({ conversationId: null, fingerprint: "" }),
     replies: async () => [],
     speak: () => new Promise(() => {}),
-    synth: (text) => (spoken.push(text), state.voice ? new Promise(() => {}) : Promise.reject(new Error("offline"))),
+    synth: (text) => (spoken.push(text), state.voice ? new Promise((_, reject) => (state.fail = () => reject(new Error("offline")))) : Promise.reject(new Error("offline"))),
     log: (line) => void logs.push(line),
   });
   const servers = (remoteEnvironments: string[]) => background.panelPulse(false, { ...(prefs as object), remoteEnvironments } as never);
@@ -1960,6 +1960,18 @@ test("a chat that could not be read is told of again after its server was taken 
     state.listed = true;
     await run(7);
     assert.equal(told(), 2);
+    // Read once more and then not, it is added again before a list without it came: only its epoch says so.
+    state.unreadable = false;
+    await run(2);
+    state.unreadable = true;
+    tell("3", "Old.", "New.", "Newer.");
+    await run(2);
+    assert.equal(told(), 3);
+    servers([]);
+    servers(["My Server: 1"]);
+    state.epoch = 2;
+    await run(7);
+    assert.equal(told(), 4);
   }));
 
 test("the wait after a failed voice does not outlive the server: a reply after it is added again is read at once", () =>
@@ -1995,6 +2007,30 @@ test("nor when the server is added again before the next list of chats", () =>
     servers(["My Server: 1"]);
     state.epoch = 2;
     await run(6);
+    state.voice = true;
+    spoken.length = 0;
+    tell("3", "Old.", "Failing.", "Next.");
+    await run(5);
+    assert.deepEqual(spoken, ["From Paired. Next."]);
+  }));
+
+test("nor when the voice being made fails only after the server was added again", () =>
+  pairedChat(337_000_000, async ({ run, servers, tell, state, spoken, logs }) => {
+    state.voice = false;
+    tell("2", "Old.", "Failing.");
+    const tries = () => logs.filter((line) => line.includes("reading ")).length;
+    for (let i = 0; i < 20 && tries() < 1; i++) await run(1);
+    // Its second try is still being made while the server is taken out and added again: failing then waits twenty seconds.
+    state.voice = true;
+    for (let i = 0; i < 20 && tries() < 2; i++) await run(1);
+    assert.equal(tries(), 2);
+    servers([]);
+    servers(["My Server: 1"]);
+    state.epoch = 2;
+    await run(6);
+    state.voice = false;
+    state.fail!();
+    await run(1);
     state.voice = true;
     spoken.length = 0;
     tell("3", "Old.", "Failing.", "Next.");

@@ -274,6 +274,6 @@ test("a server error reads in the panel's language, and as before in English and
 
 test("a user name and password in the server's address are in no error", async () => {
   const say = (url: string) => serverSynthesize("Hello", { voice: "api:alloy", rate: "+0%", pitch: "+0Hz", volume: "+0%", server: { url, key: "", model: "", voice: "alloy" } } as never);
-  // The second is no address at all: its password has a "/" in it.
-  for (const url of ["http://me:secret@127.0.0.1:9/v1", "http://me:se/cret@127.0.0.1:9"]) await assert.rejects(say(url), (error: Error) => error.message.includes("http://127.0.0.1:9") && !/me:|cret/.test(error.message), url);
+  // The second is no address at all: its password has a "/" in it. The others have a line break and half a character in it.
+  for (const url of ["http://me:secret@127.0.0.1:9/v1", "http://me:se/cret@127.0.0.1:9", "http://me:se\ncret@127.0.0.1:9", "http://me:se\ud800cret@127.0.0.1:9"]) await assert.rejects(say(url), (error: Error) => error.message.includes("http://127.0.0.1:9") && !/me:|cret/.test(error.message), url);
 });

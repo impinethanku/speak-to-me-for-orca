@@ -23,7 +23,7 @@ import * as bg from "./background.ts";
 import { botFolder, bots } from "./bots.ts";
 import { FILE as KEYS_FILE, setShortcut, shortcuts } from "./shortcuts.ts";
 import { label } from "./keys.ts";
-import { errorIn, separators, ShownError, titleList, translate, unmarked, type Locale, type MessageKey, type Params } from "./i18n.ts";
+import { errorIn, separators, ShownError, titleList, translate, unemphasized, unmarked, type Locale, type MessageKey, type Params } from "./i18n.ts";
 import { fit, TEXT_MAX, TIP_MAX } from "./fit.ts";
 import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
 import { offlineSynthesize, offlineVoices } from "./engines.ts";
@@ -481,8 +481,8 @@ const activate: Activate = (orca) => {
 export const tipMarks = (locale: Locale) =>
   locale === "zh-CN" || locale === "ja" ? { left: "（", right: "）", end: "。", gap: "" } : { left: " (", right: ")", end: ".", gap: " " };
 
-/** A mark that stays and ends the tooltip's sentence too: "?", "!" or "…", or any of these and a full stop inside closing quotes or Markdown emphasis. */
-const ENDS = /[\p{Sentence_Terminal}…‥⋯][\s"'`“”„‘’«»‹›」』｣＂＇*_~]*$/u;
+/** A mark that stays and ends the tooltip's sentence too: "?", "!" or "…", or any of these and a full stop inside closing quotes. */
+const ENDS = /[\p{Sentence_Terminal}…‥⋯][\s"'`“”„‘’«»‹›」』｣＂＇]*$/u;
 /** Ends half a character wide: a Chinese or Japanese sentence right after it needs a space, which the full-width marks bring along. */
 const NARROW = /[!-~«»‹›]$/;
 
@@ -497,7 +497,7 @@ export function closed(locale: Locale, key: MessageKey, name: string, value: str
   const slot = `{${name}}`;
   const { end, gap } = tipMarks(locale);
   const space = !gap && NARROW.test(said) && !sentence.endsWith(slot + end) ? " " : "";
-  return (ENDS.test(said) ? sentence.replace(slot + end, slot + space) : sentence).replace(slot, () => said);
+  return (ENDS.test(unemphasized(said)) ? sentence.replace(slot + end, slot + space) : sentence).replace(slot, () => said);
 }
 
 export default activate;

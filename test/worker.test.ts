@@ -11,7 +11,7 @@ delete process.env.SPEAK_TO_ME_TTS_CMD;
 delete process.env.TTS_CMD;
 const { closed, revisions, speak, tipMarks } = await import("../src/worker.ts");
 const background = await import("../src/background.ts");
-const { separators, titleList, translate } = await import("../src/i18n.ts");
+const { titleList, translate } = await import("../src/i18n.ts");
 
 /** A TTS server that answers "slow" after `delay` ms and everything else at once. */
 async function tts(t: { after: (fn: () => void) => void }, delay: number) {
@@ -150,10 +150,18 @@ test("a mark a value ends on is not followed by a second one, in every language"
     ["Fix it?!", "Fix it?!", false],
     ["Fix it?.", "Fix it?", false],
     // Markdown emphasis around a whole title.
-    ["**Done.**", "**Done.**", false],
+    ["**Done.**", "**Done**", true],
+    ["**TODO:**.", "**TODO**", true],
+    ["**Fix *this,***", "**Fix *this***", true],
+    ["**Done?**.", "**Done?**", false],
     ["*Done?*", "*Done?*", false],
     ["__Fix the lo…__", "__Fix the lo…__", false],
     ["**Done**", "**Done**", true],
+    // The same marks where they close nothing.
+    ["Delete *.*", "Delete *.*", true],
+    ["Rename **/*.* to a.*.", "Rename **/*.* to a.*", true],
+    ["rm a.__", "rm a.__", true],
+    ["v1.~", "v1.~", true],
     // Brackets are a part of the sentence, which still ends after them.
     ["Fix it (etc.)", "Fix it (etc.)", true],
     ["Fix it", "Fix it", true],
@@ -177,6 +185,7 @@ test("a mark a value ends on is not followed by a second one, in every language"
   }
   assert.equal(closed("zh-CN", "status.reading", "name", "Fix it?"), "正在朗读 Fix it? 点击打开聊天。");
   assert.equal(closed("en", "status.reading", "name", "Fix the lo…"), "Reading Fix the lo… Click to open the chat.");
+  assert.equal(titleList("en", ["**A:**", "Delete *.*", "**B.**"]), "**A**; Delete *.*; **B.**");
   assert.equal(closed("en", "status.next", "list", "$& {list}."), "Next: $& {list}.", "a value is written as it is");
 });
 
@@ -189,6 +198,8 @@ test("an error or a title as long as a server likes to make it is put in a toolt
   assert.ok(performance.now() - started < 1_000, `${Math.round(performance.now() - started)} ms`);
 });
 
+/** What stands between a field's name and its value, as each language writes it. */
+const COLONS = { en: ": ", "zh-CN": "：", ko: ": ", ja: "：", es: ": ", fr: "\u00a0: ", de: ": " };
 const gpt = { url: "http://127.0.0.1:9880", refAudioPath: "ref.wav", promptText: "Ref.", promptLang: "zh", textLang: "zh", mediaType: "ogg" };
 const GPT_CASES = [
   ["an empty address", { url: " " }, "errors.gptNotConfigured"],
@@ -217,6 +228,9 @@ const GPT_CASES = [
   ["no text language at all", { textLang: undefined }, "voice.gptTextLang", ""],
   ["a prompt language that is null", { promptLang: null }, "voice.gptPromptLang", ""],
   ["a format left empty", { mediaType: "" }, "voice.gptMedia", ""],
+  ["a text language of spaces only", { textLang: " " }, "voice.gptTextLang", ""],
+  ["a prompt language of spaces only", { promptLang: " " }, "voice.gptPromptLang", ""],
+  ["a format of spaces only", { mediaType: " " }, "voice.gptMedia", ""],
   ["settings that can be sent", {}, undefined],
 ] as const;
 
@@ -245,7 +259,7 @@ for (const [name, change, key, refused] of GPT_CASES) test(`GPT-SoVITS with ${na
     // A value refused here is said to be one that cannot be used, by the field's name in the panel, not to be an error of the server's.
     // With nothing chosen there, the person is told to choose.
     const field = key && translate(locale, key);
-    const said = key && (refused === undefined ? field : refused ? translate(locale, "voice.voiceUnavailable", { voice: field + separators(locale).colon + refused }) : translate(locale, "errors.gptChoose", { field: field! }));
+    const said = key && (refused === undefined ? field : refused ? translate(locale, "voice.voiceUnavailable", { voice: field + COLONS[locale] + refused }) : translate(locale, "errors.gptChoose", { field: field! }));
     assert.ok(!said?.includes("secret"), locale);
     if (refused !== undefined) assert.ok(!said!.includes(translate(locale, "errors.gptResponse", { error: "" }).trim()), locale);
     // Played in the panel.

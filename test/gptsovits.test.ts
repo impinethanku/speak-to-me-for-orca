@@ -60,9 +60,11 @@ test("GPT-SoVITS turns a JSON error into a response error", async () => {
 test("an error the server words at length is cut, whichever field it is in", async (t) => {
   const real = globalThis.fetch;
   t.after(() => void (globalThis.fetch = real));
-  for (const field of ["message", "Exception", "error"]) {
-    globalThis.fetch = (async () => new Response(JSON.stringify({ [field]: `bad voice${" ".repeat(80_000)}x` }), { status: 400 })) as typeof fetch;
-    await assert.rejects(gptSovitsSynthesize("Hello", config, prosody), (error: Error) => error.message.startsWith("bad voice") && error.message.length <= 500, field);
+  const long = `bad voice${" ".repeat(80_000)}x`;
+  // A list is no text of its own: the answer is told as it came.
+  for (const [answer, start] of [[{ message: long }, "bad voice"], [{ Exception: long }, "bad voice"], [{ error: long }, "bad voice"], [{ message: [long] }, '{"message":["bad voice']] as const) {
+    globalThis.fetch = (async () => new Response(JSON.stringify(answer), { status: 400 })) as typeof fetch;
+    await assert.rejects(gptSovitsSynthesize("Hello", config, prosody), (error: Error) => error.message.startsWith(start) && error.message.length <= 500, start);
   }
 });
 
@@ -92,6 +94,7 @@ test("what the saved GPT-SoVITS settings lack is filled in, so no box says \"und
   assert.deepEqual(gptSovitsSaved({ ...config, refAudioPath: "", old: 1 }), { ...config, refAudioPath: "" }, "what the person saved stays, an emptied box too");
   for (const field of Object.keys(config) as (keyof GptSovitsConfig)[])
     for (const value of [undefined, null, 5]) assert.deepEqual(gptSovitsSaved({ ...config, [field]: value }), { ...config, [field]: GPTSOVITS_DEFAULTS[field] }, `${field} ${value}`);
+  for (const field of ["promptLang", "textLang", "mediaType"] as const) assert.deepEqual(gptSovitsSaved({ ...config, [field]: " " }), { ...config, [field]: GPTSOVITS_DEFAULTS[field] }, `${field} of spaces only`);
   // The same settings used as they are, without the panel's filling in.
   for (const value of [undefined, null, 5, ""] as never[]) {
     assert.equal(gptSovitsSampleLocale({ ...config, textLang: value, promptLang: "ko" }), "ko", String(value));

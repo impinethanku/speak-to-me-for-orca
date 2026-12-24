@@ -38,11 +38,53 @@ export const separators = (locale: Locale) =>
 
 /** The marks that end a value's own sentence or lead on to more: they give way to what the sentence around it puts there. */
 const GIVES_WAY = /[\s.．。｡:：;；,，、､]/;
-/** `value` without such marks at its end, or as it is when it is nothing else. One at a time: a pattern for them all takes minutes on a long run of spaces that ends in a letter. */
+/**
+ * Where `value` has a mark that closes Markdown emphasis: one with an opening mark of its kind before it. The "*" of
+ * `*.*` or `v1.*` closes nothing. In one pass, as a title can be long.
+ */
+function closing(value: string): Set<number> {
+  const closes = new Set<number>();
+  const open = new Map<string, number>();
+  for (const { 0: run, index } of value.matchAll(/([*_~])\1*/g)) {
+    const mark = run[0]!;
+    // Three are one and two at once, as in `**Fix *this***`.
+    const kinds = run.length === 3 ? [mark, mark + mark] : run.length < 3 ? [run] : [];
+    const before = value[index - 1] ?? " ";
+    const next = value[index + run.length] ?? " ";
+    const ends = !/\s/.test(before) && (!/[\p{P}\p{S}]/u.test(before) || /[\s\p{P}\p{S}]/u.test(next)) && !(mark === "_" && /[\p{L}\p{N}]/u.test(next));
+    if (ends && kinds.length && kinds.every((kind) => open.get(kind))) {
+      for (const kind of kinds) open.set(kind, open.get(kind)! - 1);
+      for (let i = 0; i < run.length; i++) closes.add(index + i);
+      continue;
+    }
+    // One right before a "/" or a single "." starts a file pattern: `*.log`, `~/.config`.
+    const pattern = run.length === 1 && (next === "/" || (next === "." && value[index + 2] !== "."));
+    const starts = !/\s/.test(next) && (!/[\p{P}\p{S}]/u.test(next) || /[\s\p{P}\p{S}]/u.test(before)) && !(mark === "_" && /[\p{L}\p{N}]/u.test(before));
+    if (starts && !pattern) for (const kind of kinds) open.set(kind, (open.get(kind) ?? 0) + 1);
+  }
+  return closes;
+}
+
+/** `value` without the marks that close its emphasis. */
+export function unemphasized(value: string): string {
+  const closes = closing(value);
+  return value.split("").filter((_, i) => !closes.has(i)).join("");
+}
+
+/**
+ * `value` without such marks at its end, or as it is when it is nothing else. Emphasis that closes there stays, and gives up
+ * the marks inside it the same way. One at a time: a pattern for them all takes minutes on a long run of spaces that ends in a letter.
+ */
 export function unmarked(value: string): string {
+  const closes = closing(value);
   let end = value.length;
-  while (end > 0 && GIVES_WAY.test(value[end - 1]!)) end--;
-  return value.slice(0, end) || value;
+  let kept = "";
+  for (; end > 0; end--) {
+    if (closes.has(end - 1)) kept = value[end - 1] + kept;
+    else if (!GIVES_WAY.test(value[end - 1]!)) break;
+  }
+  const said = value.slice(0, end);
+  return said && !(kept && /^[\s*_~]*$/.test(said)) ? said + kept : value;
 }
 
 /** Titles in one line, with one mark between two of them. The last one keeps its own. */

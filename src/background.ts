@@ -601,7 +601,7 @@ async function tick() {
       chatsAt = Date.now();
       // A server taken out of the settings starts over when it is added again. One that only fails to list keeps its place.
       const listed = new Set(chats.map((c) => c.id));
-      for (const kept of [seen, pending, unreadable, retryAt])
+      for (const kept of [seen, unreadable, retryAt])
         for (const id of kept.keys()) {
           const server = listed.has(id) ? undefined : remoteParts(id)?.environment;
           if (server !== undefined && !prefs.remoteEnvironments?.includes(server)) kept.delete(id);
@@ -628,7 +628,7 @@ async function tick() {
       const last = seen.get(chat.id);
       const first = !last || (chat.id.startsWith("remote:") && last.epoch !== chat.epoch);
       // Added again before a list without it came: it starts over all the same.
-      if (first && last) for (const kept of [seen, pending, unreadable, retryAt]) kept.delete(chat.id);
+      if (first && last) for (const kept of [seen, unreadable, retryAt]) kept.delete(chat.id);
       if (!first && last.rev === rev && !pending.has(chat.id)) continue;
       let list: Reply[] | undefined;
       try {
@@ -779,6 +779,9 @@ function timeAgo(ms: number, lang: SpeechLang): string {
 function readAgain(item: Queued): boolean {
   const wait = VOICE_RETRY_MS[item.failed ?? 0];
   if (wait === undefined) return false;
+  // Its server was taken out of the settings, or its session started over, while the voice was being made: it is
+  // dropped, and what the chat says since does not wait for it.
+  if (seen.get(item.chat.id)?.epoch !== item.chat.epoch) return true;
   // A newer reply of that chat is already waiting; the old one is not worth a second try.
   if (!item.note && !item.interrupt && queue.some((q) => q.chat.id === item.chat.id && !q.note && !q.interrupt)) return true;
   item.failed = (item.failed ?? 0) + 1;
