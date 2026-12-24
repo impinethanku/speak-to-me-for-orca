@@ -627,6 +627,8 @@ async function tick() {
       // it is then seen for the first time, and what it said meanwhile is not read out.
       const last = seen.get(chat.id);
       const first = !last || (chat.id.startsWith("remote:") && last.epoch !== chat.epoch);
+      // Added again before a list without it came: it starts over all the same.
+      if (first && last) for (const kept of [seen, pending, unreadable, retryAt]) kept.delete(chat.id);
       if (!first && last.rev === rev && !pending.has(chat.id)) continue;
       let list: Reply[] | undefined;
       try {

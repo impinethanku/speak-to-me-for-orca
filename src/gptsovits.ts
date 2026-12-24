@@ -32,12 +32,19 @@ export type GptSovitsConfig = {
 /** The settings before the person changes any. The text language is `auto`: replies come in any language. */
 export const GPTSOVITS_DEFAULTS: GptSovitsConfig = { url: "http://127.0.0.1:9880", refAudioPath: "", promptText: "", promptLang: "zh", textLang: "auto", mediaType: "ogg" };
 
+/** Saved settings with every field a text: one that is missing or no text takes its default, and so does a language or format left empty. */
+export function gptSovitsSaved(saved: unknown): GptSovitsConfig {
+  const from = (saved ?? {}) as Record<string, unknown>;
+  const kept = Object.entries(GPTSOVITS_DEFAULTS).map(([key, fallback]) => [key, typeof from[key] === "string" && (from[key] || !["promptLang", "textLang", "mediaType"].includes(key)) ? from[key] : fallback]);
+  return Object.fromEntries(kept) as GptSovitsConfig;
+}
+
 const LANGS = new Set<GptSovitsLang>(["auto", "auto_yue", "en", "zh", "ja", "yue", "ko", "all_zh", "all_ja", "all_yue", "all_ko"]);
 
 export class GptSovitsError extends Error {
   /**
    * The first four are refused here, before anything was sent. `config`: something is not filled in; `url`: the
-   * address does not start with http:// or https://; `address`: it does, and what follows cannot be an address;
+   * address does not start with http:// or https://; `address`: it does, and what follows cannot be an address that is sent to;
    * `value`: a language or format the panel does not offer.
    */
   readonly code: "config" | "url" | "address" | "value" | "connection" | "response" | "audio" | "timeout";
@@ -65,6 +72,8 @@ function refusal(config: GptSovitsConfig | undefined): GptSovitsError | undefine
     return new GptSovitsError(/^https?:\/\//i.test(address) ? "address" : "url", "invalid URL");
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return new GptSovitsError("url", "only http and https URLs are supported");
+  // fetch refuses a user name or password, in an error with the whole address in it; "/tts" added after a "?" or "#" is no path.
+  if (url.username || url.password || /[?#]/.test(address)) return new GptSovitsError("address", "a user name, password, ? or # in the URL");
   if (!filled(config.refAudioPath)) return new GptSovitsError("config", "reference audio path is required");
   if (!filled(config.promptText)) return new GptSovitsError("config", "prompt text is required");
   if (!LANGS.has(config.promptLang)) return new GptSovitsError("value", `unsupported prompt language: ${config.promptLang}`, { field: "voice.gptPromptLang", value: config.promptLang });
@@ -79,9 +88,10 @@ export const gptSovitsProblem = (config: GptSovitsConfig | undefined): string | 
 /** The voice as the list shows it, only when its settings can be sent: the panel and the worker list by the same rule the request checks. */
 export const gptSovitsListed = (config: GptSovitsConfig | undefined) => (gptSovitsProblem(config) ? [] : [{ ShortName: GPTSOVITS_VOICE, Locale: "zh", Gender: "" }]);
 
-/** The language of the voice's preview: the text language, or the reference recording's when that is automatic. Undefined when both are. */
+/** The language of the voice's preview: the text language, or the reference recording's when that is `auto` or not a text. Undefined when both are.
+ * `auto_yue` is not left to the recording: whoever picks it expects Cantonese. */
 export function gptSovitsSampleLocale({ textLang, promptLang }: GptSovitsConfig): string | undefined {
-  const lang = [textLang, promptLang].find((l) => l !== "auto")?.replace(/^(?:all|auto)_/, "");
+  const lang = [textLang, promptLang].find((l) => filled(l) && l !== "auto")?.replace(/^(?:all|auto)_/, "");
   return lang === "yue" ? "zh-HK" : lang;
 }
 
@@ -98,7 +108,7 @@ const errorText = async (response: Response, bytes: Uint8Array): Promise<string>
   const text = new TextDecoder().decode(bytes);
   try {
     const data = JSON.parse(text) as { message?: string; Exception?: string; error?: string };
-    return data.message || data.Exception || data.error || text.slice(0, 500);
+    return (data.message || data.Exception || data.error || text).slice(0, 500);
   } catch {
     return text.slice(0, 500);
   }

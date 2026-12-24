@@ -23,7 +23,7 @@ import * as bg from "./background.ts";
 import { botFolder, bots } from "./bots.ts";
 import { FILE as KEYS_FILE, setShortcut, shortcuts } from "./shortcuts.ts";
 import { label } from "./keys.ts";
-import { errorIn, ShownError, translate, type Locale, type MessageKey, type Params } from "./i18n.ts";
+import { errorIn, separators, ShownError, titleList, translate, unmarked, type Locale, type MessageKey, type Params } from "./i18n.ts";
 import { fit, TEXT_MAX, TIP_MAX } from "./fit.ts";
 import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
 import { offlineSynthesize, offlineVoices } from "./engines.ts";
@@ -79,12 +79,13 @@ const GPT_ERRORS: Record<Exclude<GptSovitsError["code"], "value">, MessageKey> =
 
 /**
  * A GPT-SoVITS error in `locale`. A language or format refused here never reached the server, so it is not told as an
- * error of the server's: it is said to be one that cannot be used, by the name its field has in the panel.
+ * error of the server's: it is said to be one that cannot be used, by the name its field has in the panel. With
+ * nothing chosen there, it says to choose.
  */
 function gptError(locale: Locale, { code, message, refused }: GptSovitsError): string {
   if (code !== "value") return translate(locale, GPT_ERRORS[code], { error: message });
   const field = refused ? translate(locale, refused.field) : message;
-  return translate(locale, "voice.voiceUnavailable", { voice: refused?.value ? `${field}: ${refused.value}` : field });
+  return refused?.value ? translate(locale, "voice.voiceUnavailable", { voice: `${field}${separators(locale).colon}${refused.value}` }) : translate(locale, "errors.gptChoose", { field });
 }
 
 function invalid(message: string): Error {
@@ -446,7 +447,7 @@ const activate: Activate = (orca) => {
     // With several sessions talking at once the depth says how much is still waiting, and the tooltip
     // names what is next, so nothing arrives out of nowhere.
     const depth = waitingCount > 0 ? ` +${waitingCount}` : "";
-    const nextUp = waiting.length ? `${gap}${closed(locale, "status.next", "list", waiting.join("; "))}` : "";
+    const nextUp = waiting.length ? `${gap}${closed(locale, "status.next", "list", titleList(locale, waiting))}` : "";
     void orca.host
       .call("statusBar.update", named ? { id: "reading", visible: true, text: `${named}${depth}`, tone: "warning", tooltip: fit(`${closed(locale, "status.reading", "name", named)}${nextUp}`, TIP_MAX) } : { id: "reading", visible: false })
       .catch(() => {});
@@ -480,21 +481,23 @@ const activate: Activate = (orca) => {
 export const tipMarks = (locale: Locale) =>
   locale === "zh-CN" || locale === "ja" ? { left: "（", right: "）", end: "。", gap: "" } : { left: " (", right: ")", end: ".", gap: " " };
 
-/** The marks that end a value's own sentence or lead on to more. The tooltip's sentence goes on or ends there instead. */
-const GIVES_WAY = /[\s.．。｡:：;；,，、､]+$/;
-/** A mark that stays and ends the tooltip's sentence too: "?", "!" or "…", or any of these and a full stop inside closing quotes. */
-const ENDS = /[\p{Sentence_Terminal}…‥⋯][\s"'`“”„‘’«»‹›」』｣＂＇]*$/u;
+/** A mark that stays and ends the tooltip's sentence too: "?", "!" or "…", or any of these and a full stop inside closing quotes or Markdown emphasis. */
+const ENDS = /[\p{Sentence_Terminal}…‥⋯][\s"'`“”„‘’«»‹›」』｣＂＇*_~]*$/u;
+/** Ends half a character wide: a Chinese or Japanese sentence right after it needs a space, which the full-width marks bring along. */
+const NARROW = /[!-~«»‹›]$/;
 
 /**
  * A tooltip with `value` in it, whose sentence may end right after. An error or a title can end in a mark of its own,
  * and one is enough: a full stop, colon or comma gives way to the sentence's stop, and after any mark that stays
- * the sentence adds none.
+ * the sentence adds none. An error can be as long as a server makes it; more than a tooltip holds is never shown.
  */
 export function closed(locale: Locale, key: MessageKey, name: string, value: string): string {
-  const said = value.replace(GIVES_WAY, "") || value;
+  const said = unmarked(fit(value, TIP_MAX));
   const sentence = translate(locale, key);
   const slot = `{${name}}`;
-  return (ENDS.test(said) ? sentence.replace(slot + tipMarks(locale).end, slot) : sentence).replace(slot, () => said);
+  const { end, gap } = tipMarks(locale);
+  const space = !gap && NARROW.test(said) && !sentence.endsWith(slot + end) ? " " : "";
+  return (ENDS.test(said) ? sentence.replace(slot + end, slot + space) : sentence).replace(slot, () => said);
 }
 
 export default activate;

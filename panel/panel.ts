@@ -13,9 +13,9 @@ import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
-import { genderName, localeOf, sampleFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
+import { genderName, localeOf, sampleFor, titleList, translate, type MessageKey, type Params } from "../src/i18n.ts";
 import { ago as agoIn } from "../src/ago.ts";
-import { GPTSOVITS_DEFAULTS, gptSovitsListed, gptSovitsSampleLocale, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
+import { GPTSOVITS_DEFAULTS, gptSovitsListed, gptSovitsSampleLocale, gptSovitsSaved, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
 
 
 const locale = localeOf(orca.locale || navigator.language);
@@ -129,7 +129,7 @@ const ui = {
 
 const stored = load<Partial<Settings>>("settings", {});
 const MAX_FAVOURITES = 10;
-let settings: Settings = { ...defaults, ...stored, rules: { ...defaultRules, ...(stored.rules ?? {}) }, gptsovits: { ...GPTSOVITS_DEFAULTS, ...stored.gptsovits } };
+let settings: Settings = { ...defaults, ...stored, rules: { ...defaultRules, ...(stored.rules ?? {}) }, gptsovits: gptSovitsSaved(stored.gptsovits) };
 // Speed, pitch and volume used to be kept per voice. They now stay as set whichever voice is picked:
 // when the voice in use had none, carry over what was set for another.
 const perVoice = (stored as { tuning?: Record<string, typeof NEUTRAL> }).tuning;
@@ -780,7 +780,7 @@ async function pulse() {
     if (typeof muted === "boolean") $<HTMLInputElement>("autoRead").checked = !muted;
     const upnext = $("upnext");
     upnext.hidden = !waiting?.length;
-    upnext.textContent = waiting?.length ? t("replies.upNext", { list: waiting.join("; ") }) : "";
+    upnext.textContent = waiting?.length ? t("replies.upNext", { list: titleList(locale, waiting) }) : "";
     shownBot = bot ?? undefined;
     if (switchShows !== playerBot()) renderVoiceSwitch();
     if (how !== shownHow) {

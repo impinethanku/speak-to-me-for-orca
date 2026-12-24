@@ -32,6 +32,22 @@ export const translate = (locale: Locale, key: MessageKey, params?: Params): str
   return text.replace(/\{(\w+)\}/g, (all, name: string) => (Object.hasOwn(params, name) ? String(params[name]) : all));
 };
 
+/** What stands between a name and its value, and between the entries of a list, as the dictionaries write them. */
+export const separators = (locale: Locale) =>
+  locale === "zh-CN" || locale === "ja" ? { colon: "：", semicolon: "；" } : locale === "fr" ? { colon: "\u00a0: ", semicolon: "\u00a0; " } : { colon: ": ", semicolon: "; " };
+
+/** The marks that end a value's own sentence or lead on to more: they give way to what the sentence around it puts there. */
+const GIVES_WAY = /[\s.．。｡:：;；,，、､]/;
+/** `value` without such marks at its end, or as it is when it is nothing else. One at a time: a pattern for them all takes minutes on a long run of spaces that ends in a letter. */
+export function unmarked(value: string): string {
+  let end = value.length;
+  while (end > 0 && GIVES_WAY.test(value[end - 1]!)) end--;
+  return value.slice(0, end) || value;
+}
+
+/** Titles in one line, with one mark between two of them. The last one keeps its own. */
+export const titleList = (locale: Locale, titles: string[]): string => titles.map((title, i) => (i < titles.length - 1 ? unmarked(title) : title)).join(separators(locale).semicolon);
+
 /**
  * An error a person sees, in the status bar or the panel. Its message is the English text, as the log
  * has it; `errorIn` gives it in the panel's language.

@@ -79,6 +79,9 @@ export async function serverSynthesize(text: string, prosody: Prosody, signal?: 
     return { audio, boundaries: [], format: sniffFormat(audio) };
   } catch (error) {
     if (signal?.aborted) throw new Error("cancelled");
+    // An address fetch refuses is in its error as a whole, with the user name and password written in it.
+    const url = speechUrl(config.url);
+    if (error instanceof TypeError && error.message.includes(url)) throw new TypeError(error.message.replaceAll(url, url.replace(/^([a-z][\w+.-]*:\/\/)?.*@/i, "$1")));
     throw error;
   } finally {
     clearTimeout(timeout);

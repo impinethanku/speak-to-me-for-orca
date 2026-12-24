@@ -11,7 +11,7 @@ delete process.env.SPEAK_TO_ME_TTS_CMD;
 delete process.env.TTS_CMD;
 const { closed, revisions, speak, tipMarks } = await import("../src/worker.ts");
 const background = await import("../src/background.ts");
-const { translate } = await import("../src/i18n.ts");
+const { separators, titleList, translate } = await import("../src/i18n.ts");
 
 /** A TTS server that answers "slow" after `delay` ms and everything else at once. */
 async function tts(t: { after: (fn: () => void) => void }, delay: number) {
@@ -99,11 +99,12 @@ const LOCALES = ["en", "zh-CN", "ko", "ja", "es", "fr", "de"] as const;
 
 test("a tooltip that ends its sentence after an error or a title has one mark there, in every language", () => {
   for (const locale of LOCALES) {
-    const { end } = tipMarks(locale);
+    const { end, gap } = tipMarks(locale);
     const plain = closed(locale, "status.problem", "problem", "It broke");
     assert.equal(plain, translate(locale, "status.problem", { problem: "It broke" }), locale);
     for (const problem of ["It broke.", "It broke。", "It broke...", "It broke. "]) assert.equal(closed(locale, "status.problem", "problem", problem), plain, `${locale} ${problem}`);
-    for (const mark of ["?", "!", "？", "！"]) assert.equal(closed(locale, "status.problem", "problem", `It broke${mark}`), plain.replace(`It broke${end}`, `It broke${mark}`), `${locale} ${mark}`);
+    // A half-width mark brings no room for the next sentence along, which in Chinese and Japanese follows at once.
+    for (const mark of ["?", "!", "？", "！"]) assert.equal(closed(locale, "status.problem", "problem", `It broke${mark}`), plain.replace(`It broke${end}`, `It broke${mark}${gap || /[？！]/.test(mark) ? "" : " "}`), `${locale} ${mark}`);
     assert.equal(closed(locale, "status.next", "list", "Fix it; Done."), translate(locale, "status.next", { list: "Fix it; Done" }), locale);
     assert.equal(closed(locale, "status.reading", "name", "Fix it."), translate(locale, "status.reading", { name: "Fix it" }), locale);
     // The panel's own errors, as the status bar gets them.
@@ -148,6 +149,11 @@ test("a mark a value ends on is not followed by a second one, in every language"
     ["「完了｡｣", "「完了｡｣", false],
     ["Fix it?!", "Fix it?!", false],
     ["Fix it?.", "Fix it?", false],
+    // Markdown emphasis around a whole title.
+    ["**Done.**", "**Done.**", false],
+    ["*Done?*", "*Done?*", false],
+    ["__Fix the lo…__", "__Fix the lo…__", false],
+    ["**Done**", "**Done**", true],
     // Brackets are a part of the sentence, which still ends after them.
     ["Fix it (etc.)", "Fix it (etc.)", true],
     ["Fix it", "Fix it", true],
@@ -157,18 +163,30 @@ test("a mark a value ends on is not followed by a second one, in every language"
     [":", ":", true],
   ];
   for (const locale of LOCALES) {
-    const { end } = tipMarks(locale);
+    const { end, gap } = tipMarks(locale);
     for (const [key, name] of [["status.next", "list"], ["status.problem", "problem"], ["status.reading", "name"]] as const) {
       const sentence = translate(locale, key);
       for (const [value, said, stop] of cases) {
         // In Korean, Japanese and German the name stands inside the sentence, whose own stop comes later and stays.
-        const wanted = (stop ? sentence : sentence.replace(`{${name}}${end}`, `{${name}}`)).replace(`{${name}}`, () => said);
+        // A half-width end takes a space before the next sentence where the language itself puts none.
+        const next = !gap && /[!-~«»]$/.test(said) && !sentence.endsWith(`{${name}}${end}`) ? " " : "";
+        const wanted = (stop ? sentence : sentence.replace(`{${name}}${end}`, `{${name}}${next}`)).replace(`{${name}}`, () => said);
         assert.equal(closed(locale, key, name, value), wanted, `${locale} ${key} ${value}`);
       }
     }
   }
+  assert.equal(closed("zh-CN", "status.reading", "name", "Fix it?"), "正在朗读 Fix it? 点击打开聊天。");
   assert.equal(closed("en", "status.reading", "name", "Fix the lo…"), "Reading Fix the lo… Click to open the chat.");
   assert.equal(closed("en", "status.next", "list", "$& {list}."), "Next: $& {list}.", "a value is written as it is");
+});
+
+test("an error or a title as long as a server likes to make it is put in a tooltip at once", () => {
+  const started = performance.now();
+  for (const long of [`${" ".repeat(80_000)}x`, `It broke${". ".repeat(80_000)}x`, `${"…".repeat(80_000)}x`]) {
+    closed("en", "status.problem", "problem", long);
+    titleList("en", [long, long]);
+  }
+  assert.ok(performance.now() - started < 1_000, `${Math.round(performance.now() - started)} ms`);
 });
 
 const gpt = { url: "http://127.0.0.1:9880", refAudioPath: "ref.wav", promptText: "Ref.", promptLang: "zh", textLang: "zh", mediaType: "ogg" };
@@ -182,16 +200,23 @@ const GPT_CASES = [
   ["an address with a port that does not exist", { url: "http://127.0.0.1:99999" }, "errors.gptUrlInvalid"],
   ["an address with an unclosed bracket", { url: "http://[::1" }, "errors.gptUrlInvalid"],
   ["an https address that cannot be read", { url: " HTTPS://:9880 " }, "errors.gptUrlInvalid"],
+  ["a user name and password in the address", { url: "http://me:secret@127.0.0.1:9880" }, "errors.gptUrlInvalid"],
+  ["only a user name in the address", { url: "https://secret@127.0.0.1:9880/" }, "errors.gptUrlInvalid"],
+  ["a query in the address", { url: "http://127.0.0.1:9880?x=1" }, "errors.gptUrlInvalid"],
+  ["a bare ? after the address", { url: "http://127.0.0.1:9880/?" }, "errors.gptUrlInvalid"],
+  ["a fragment in the address", { url: "http://127.0.0.1:9880/#" }, "errors.gptUrlInvalid"],
   ["an address with half of http://", { url: "http:" }, "errors.gptUrl"],
   ["no address at all", { url: undefined }, "errors.gptNotConfigured"],
   ["no reference audio path at all", { refAudioPath: undefined }, "errors.gptNotConfigured"],
   ["no reference text at all", { promptText: undefined }, "errors.gptNotConfigured"],
   ["an empty reference audio path", { refAudioPath: "" }, "errors.gptNotConfigured"],
   ["an empty reference text", { promptText: " " }, "errors.gptNotConfigured"],
-  ["an unsupported text language", { textLang: "xx" }, "voice.gptTextLang", ": xx"],
-  ["an unsupported prompt language", { promptLang: "xx" }, "voice.gptPromptLang", ": xx"],
-  ["an unsupported format", { mediaType: "flac" }, "voice.gptMedia", ": flac"],
+  ["an unsupported text language", { textLang: "xx" }, "voice.gptTextLang", "xx"],
+  ["an unsupported prompt language", { promptLang: "xx" }, "voice.gptPromptLang", "xx"],
+  ["an unsupported format", { mediaType: "flac" }, "voice.gptMedia", "flac"],
   ["no text language at all", { textLang: undefined }, "voice.gptTextLang", ""],
+  ["a prompt language that is null", { promptLang: null }, "voice.gptPromptLang", ""],
+  ["a format left empty", { mediaType: "" }, "voice.gptMedia", ""],
   ["settings that can be sent", {}, undefined],
 ] as const;
 
@@ -218,7 +243,10 @@ for (const [name, change, key, refused] of GPT_CASES) test(`GPT-SoVITS with ${na
   for (const locale of LOCALES) {
     background.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", rules: {}, ...voice, locale, gptsovits } as never);
     // A value refused here is said to be one that cannot be used, by the field's name in the panel, not to be an error of the server's.
-    const said = key && (refused === undefined ? translate(locale, key) : translate(locale, "voice.voiceUnavailable", { voice: translate(locale, key) + refused }));
+    // With nothing chosen there, the person is told to choose.
+    const field = key && translate(locale, key);
+    const said = key && (refused === undefined ? field : refused ? translate(locale, "voice.voiceUnavailable", { voice: field + separators(locale).colon + refused }) : translate(locale, "errors.gptChoose", { field: field! }));
+    assert.ok(!said?.includes("secret"), locale);
     if (refused !== undefined) assert.ok(!said!.includes(translate(locale, "errors.gptResponse", { error: "" }).trim()), locale);
     // Played in the panel.
     const heard = speak({ text: "Hello", ...voice, gptsovits });

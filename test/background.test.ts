@@ -1859,15 +1859,15 @@ test("a Chinese sentence that ends in a Chinese stop gets no full stop after it"
   }));
 
 /**
- * One chat on a paired server, read by the reader with a stand-in for everything around it. Its epoch stays the same,
- * so only what the reader itself keeps of the chat decides what is new. `list` is what the servers answer with.
+ * One chat on a paired server, read by the reader with a stand-in for everything around it. Its epoch stays the same
+ * unless a test changes it, so only what the reader itself keeps of the chat decides what is new. `list` is what the servers answer with.
  */
 async function pairedChat(now: number, during: (at: {
   id: string;
   run: (seconds: number) => Promise<void>;
   servers: (names: string[]) => void;
   tell: (rev: string, ...answers: string[]) => void;
-  state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean };
+  state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number };
   spoken: string[];
   logs: string[];
 }) => Promise<void>) {
@@ -1879,7 +1879,7 @@ async function pairedChat(now: number, during: (at: {
     }
   };
   const id = `remote:${encodeURIComponent("My Server: 1")}:kept-${now}`;
-  const state = { listed: true, ready: true, unreadable: false, voice: true };
+  const state = { listed: true, ready: true, unreadable: false, voice: true, epoch: 1 };
   const spoken: string[] = [];
   const logs: string[] = [];
   let rev = "1";
@@ -1890,7 +1890,7 @@ async function pairedChat(now: number, during: (at: {
   };
   tell("1", "Old.");
   background.start({
-    chats: async () => (state.listed ? [{ id, epoch: "remote:1", title: "Paired" }] : []),
+    chats: async () => (state.listed ? [{ id, epoch: `remote:${state.epoch}`, title: "Paired" }] : []),
     revisions: async () => new Map(state.listed ? [[id, rev]] : []),
     chatReplies: async () => {
       if (state.unreadable) throw new Error("no answer");
@@ -1983,27 +1983,47 @@ test("the wait after a failed voice does not outlive the server: a reply after i
     assert.deepEqual(spoken, ["From Paired. Next."]);
   }));
 
-test("nothing is kept of a chat whose reply was not ready when its server was taken out", () =>
-  pairedChat(340_000_000, async ({ id, run, servers, tell, state }) => {
+test("nor when the server is added again before the next list of chats", () =>
+  pairedChat(335_000_000, async ({ run, servers, tell, state, spoken, logs }) => {
+    state.voice = false;
+    tell("2", "Old.", "Failing.");
+    const tries = () => logs.filter((line) => line.includes("reading ")).length;
+    for (let i = 0; i < 20 && tries() < 2; i++) await run(1);
+    assert.equal(tries(), 2);
+    // The list never comes without the chat: only its epoch says that the server was out.
+    servers([]);
+    servers(["My Server: 1"]);
+    state.epoch = 2;
+    await run(6);
+    state.voice = true;
+    spoken.length = 0;
+    tell("3", "Old.", "Failing.", "Next.");
+    await run(5);
+    assert.deepEqual(spoken, ["From Paired. Next."]);
+  }));
+
+test("a reply still being written is read when it is done after a listing that failed, not after its server was taken out and added again", () =>
+  pairedChat(340_000_000, async ({ run, servers, tell, state, spoken }) => {
     state.ready = false;
     tell("2", "Old.", "Being written.");
     await run(2);
-    // The list of chats still being written shows nowhere, so what is taken out of a set is watched.
-    const real = Set.prototype.delete;
-    let forgot = 0;
-    Set.prototype.delete = function (value) {
-      const had = real.call(this, value);
-      if (had && value === id) forgot++;
-      return had;
-    };
-    try {
-      state.listed = false;
-      await run(7);
-      assert.equal(forgot, 0, "a listing that failed takes nothing out");
-      servers([]);
-      await run(7);
-      assert.equal(forgot, 1);
-    } finally {
-      Set.prototype.delete = real;
-    }
+    state.listed = false;
+    await run(7);
+    state.listed = state.ready = true;
+    await run(12);
+    assert.deepEqual(spoken, ["From Paired. Being written."]);
+    background.stopReading();
+    state.ready = false;
+    tell("3", "Old.", "Being written.", "Written meanwhile.");
+    await run(2);
+    servers([]);
+    state.listed = false;
+    await run(7);
+    servers(["My Server: 1"]);
+    state.listed = state.ready = true;
+    await run(15);
+    assert.equal(spoken.length, 1);
+    tell("4", "Old.", "Being written.", "Written meanwhile.", "Next.");
+    await run(8);
+    assert.deepEqual(spoken.slice(1), ["From Paired. Next."]);
   }));

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import child_process from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, mock, test } from "node:test";
@@ -7,7 +9,13 @@ import type { Reply } from "../src/replies.ts";
 
 // The worker as Orca starts it, to see what it writes in the status bar. Its files go to a folder of their own.
 process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-tips-"));
-process.env.HOME = process.env.USERPROFILE = process.env.ORCA_USER_DATA_PATH = process.env.TEMP;
+const dir = (process.env.HOME = process.env.USERPROFILE = process.env.ORCA_USER_DATA_PATH = process.env.TEMP);
+// No voice of this computer's own is looked for: no command set for one, and every program is missing.
+delete process.env.SPEAK_TO_ME_TTS_CMD;
+delete process.env.TTS_CMD;
+const realExecFile = child_process.execFile;
+child_process.execFile = ((...args: unknown[]) => void (args.at(-1) as (error: Error) => void)(new Error("no such program"))) as never;
+syncBuiltinESMExports();
 
 const { default: activate, deactivate, speak, voices } = await import("../src/worker.ts");
 const background = await import("../src/background.ts");
@@ -25,6 +33,9 @@ await activate({
 after(() => {
   deactivate();
   mock.timers.reset();
+  child_process.execFile = realExecFile;
+  syncBuiltinESMExports();
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const base = { autoRead: true, wanted: "current", include: "answer", rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%", anywhere: false, barTitle: 20 };
@@ -36,11 +47,11 @@ const run = async (seconds: number) => {
   }
 };
 
-/** One chat is read aloud and a second waits: what the "reading" item says in each language. */
+/** One chat is read aloud and the others wait: what the "reading" item says in each language. */
 let round = 0;
-async function whileReading(reading: string, waiting: string) {
+async function whileReading(reading: string, ...waiting: string[]) {
   const n = ++round;
-  const chats = [reading, waiting].map((title, i) => ({ id: `chat:${n}-${i}`, epoch: "e", title }));
+  const chats = [reading, ...waiting].map((title, i) => ({ id: `chat:${n}-${i}`, epoch: "e", title }));
   let rev = "1";
   const reply = (id: string): Reply => ({ id: `${id}:1`, conversationId: id, at: Date.now(), prompt: "Hi", fromAgent: false, answer: "Short.", full: "Short.", done: true, idle: true, ready: true });
   background.start({
@@ -64,9 +75,11 @@ async function whileReading(reading: string, waiting: string) {
     return tips.get("reading");
   });
   background.stopReading();
-  // The one that waited is read next and stopped too, so nothing is left for the next round.
-  await run(2);
-  background.stopReading();
+  // Each that waited is read next and stopped too, so nothing is left for the next round.
+  for (const _ of waiting) {
+    await run(2);
+    background.stopReading();
+  }
   return said;
 }
 
@@ -80,6 +93,11 @@ test("the status bar says what is read and what is next with one mark after each
     "Lecture à voix haute\u00a0: Fix it. Cliquez pour ouvrir le chat. Ensuite : Ship it.",
     "Liest Fix it vor. Klicke, um den Chat zu öffnen. Als Nächstes: Ship it.",
   ]);
+});
+
+test("the status bar puts one mark between two titles that wait, in every language", async () => {
+  const said = await whileReading("Fix it", "Ship it.", "Really?", "Done:");
+  assert.deepEqual(said.map((tip) => tip!.slice(tip!.indexOf("Ship it"))), ["Ship it; Really?; Done.", "Ship it；Really?；Done。", "Ship it; Really?; Done.", "Ship it；Really?；Done。", "Ship it; Really?; Done.", "Ship it\u00a0; Really?\u00a0; Done.", "Ship it; Really?; Done."]);
 });
 
 test("the status bar puts nothing after the \"…\" of a title cut short, in every language", async () => {
