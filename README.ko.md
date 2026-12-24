@@ -288,3 +288,4 @@ Speak to Me는 Adam Sadler의 [Whalesong](https://github.com/adamski93/whalesong
 - [feat: add Simplified Chinese \(zh-CN\) i18n](https://github.com/impinethanku/speak-to-me-for-orca/pull/19) by [@zelohon](https://github.com/zelohon)
 - [feat: add GPT-SoVITS speech provider](https://github.com/impinethanku/speak-to-me-for-orca/pull/20) by [@zelohon](https://github.com/zelohon)
 - [feat: read replies from paired Orca servers](https://github.com/impinethanku/speak-to-me-for-orca/pull/21) by [@zelohon](https://github.com/zelohon)
+- [fix: keep the settings out of the temp folder](https://github.com/impinethanku/speak-to-me-for-orca/pull/29) by [@zelohon](https://github.com/zelohon)
