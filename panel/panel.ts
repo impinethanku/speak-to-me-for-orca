@@ -1274,7 +1274,7 @@ function hear(delay = 350, voice = settings.voice) {
     setStatus(t("voice.previewing", { name: name ?? t("voice.yourVoice") }));
 
     try {
-      const clip = await make(sampleFor(isGptSovitsVoice(voice) ? gptSovitsSampleLocale(settings.gptsovits) : known?.Locale, name), { ...settings, voice }, controller.signal);
+      const clip = await make(sampleFor(isGptSovitsVoice(voice) ? gptSovitsSampleLocale(settings.gptsovits) : known?.Locale, name), { ...settings, voice, lang: "" }, controller.signal);
       if (controller.signal.aborted || state === "playing" || state === "loading") return;
       const source = (sample = context.createBufferSource());
       source.buffer = clip.buffer;

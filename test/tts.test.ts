@@ -1,5 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { close, listVoices, net, ssml, synthesize } from "../src/tts.ts";
 import { errorIn, translate } from "../src/i18n.ts";
 
@@ -143,4 +144,11 @@ test("listVoices keeps only the fields the panel uses", async () => {
 test("SSML declares the voice's language", () => {
   assert.match(ssml("你好", { ...prosody, voice: "zh-CN-XiaoxiaoNeural" }), /xml:lang='zh-CN'/);
   assert.match(ssml("Hello", prosody), /xml:lang='en-US'/);
+});
+test("the preview declares the voice's language, not the one picked for replies", () => {
+  const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8");
+  // The sample sentence is in the voice's language, so the language picked for replies is left out of it.
+  assert.match(panel, /await make\(sampleFor\(.*\), \{ \.\.\.settings, voice, lang: "" \}, controller\.signal\);/);
+  assert.match(ssml("Hola", { ...prosody, voice: "es-ES-ElviraNeural", lang: "" }), /xml:lang='es-ES'/);
+  assert.match(ssml("Hola", { ...prosody, voice: "es-ES-ElviraNeural", lang: "en-US" }), /xml:lang='en-US'/);
 });
