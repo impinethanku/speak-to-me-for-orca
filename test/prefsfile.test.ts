@@ -4,13 +4,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
+// Read once: each test points TEMP at its own folder, and folders made in one another get too long for Windows.
+const TEMP = tmpdir();
+
 // The settings file holds the TTS server's key. Windows has no owner-only file modes to check.
 const posix = { skip: process.platform === "win32" && "Windows has no owner-only file modes" };
 const prefs = (voice: string) => ({ autoRead: true, wanted: "current", include: "answer", rules: {}, voice, rate: "+0%", pitch: "+0Hz", volume: "+0%", apiTts: { url: "http://localhost:8080", key: "secret" } }) as never;
 
 /** A copy of the module that keeps its settings in a data folder of its own. */
 async function fresh(name: string, prepare: (file: string) => void = () => {}) {
-  const folder = mkdtempSync(join(tmpdir(), "speak-to-me-prefs-"));
+  const folder = mkdtempSync(join(TEMP, "speak-to-me-prefs-"));
   const file = join(folder, "speak-to-me", "prefs.json");
   mkdirSync(dirname(file), { recursive: true });
   prepare(file);
@@ -43,7 +46,7 @@ test("a settings file left readable by everyone is kept, and then kept to its ow
 });
 
 test("a link in place of the settings file is neither read nor written through", posix, async () => {
-  const target = join(mkdtempSync(join(tmpdir(), "speak-to-me-elsewhere-")), "planted.json");
+  const target = join(mkdtempSync(join(TEMP, "speak-to-me-elsewhere-")), "planted.json");
   const planted = JSON.stringify(prefs("planted-voice"));
   writeFileSync(target, planted);
   const { background, file, loaded } = await fresh("link", (file) => symlinkSync(target, file));
@@ -54,11 +57,11 @@ test("a link in place of the settings file is neither read nor written through",
 });
 
 test("settings left in the temp folder are moved to the data folder once", async () => {
-  const oldFolder = mkdtempSync(join(tmpdir(), "speak-to-me-oldprefs-"));
+  const oldFolder = mkdtempSync(join(TEMP, "speak-to-me-oldprefs-"));
   const old = join(oldFolder, "speak-to-me-prefs.json");
   writeFileSync(old, JSON.stringify(prefs("en-GB-SoniaNeural")));
   process.env.TEMP = process.env.TMP = process.env.TMPDIR = oldFolder;
-  const data = mkdtempSync(join(tmpdir(), "speak-to-me-data-"));
+  const data = mkdtempSync(join(TEMP, "speak-to-me-data-"));
   process.env.ORCA_USER_DATA_PATH = data;
   const background = (await import(`../src/background.ts?${"adopt"}`)) as typeof import("../src/background.ts");
   let loaded: { voice?: string } | undefined;
@@ -70,7 +73,7 @@ test("settings left in the temp folder are moved to the data folder once", async
 });
 
 test("a hard link to one of this user's files in place of the settings file is neither read nor written", posix, async () => {
-  const target = join(mkdtempSync(join(tmpdir(), "speak-to-me-mine-")), "my-own.json");
+  const target = join(mkdtempSync(join(TEMP, "speak-to-me-mine-")), "my-own.json");
   const mine = JSON.stringify(prefs("my-own-voice"));
   writeFileSync(target, mine);
   const { background, loaded } = await fresh("hardlink", (file) => linkSync(target, file));
@@ -81,7 +84,7 @@ test("a hard link to one of this user's files in place of the settings file is n
 
 /** An empty data folder, which is the temp folder too, and where each file is in it. */
 function folders() {
-  const folder = mkdtempSync(join(tmpdir(), "speak-to-me-move-"));
+  const folder = mkdtempSync(join(TEMP, "speak-to-me-move-"));
   return {
     folder,
     oldPrefs: join(folder, "speak-to-me-prefs.json"),
@@ -123,6 +126,16 @@ test("a mute switch left in the temp folder is moved to the data folder", async 
   assert.ok(!existsSync(oldMute));
 });
 
+for (const [what, text] of [["empty", ""], ["half written", "tr"]] as const)
+  test(`a mute switch left ${what} in the temp folder still keeps reading off`, async () => {
+    const { folder, oldMute, newMute } = folders();
+    put(oldMute, text);
+    assert.equal((await start(folder)).background.isMuted(), true);
+    assert.ok(existsSync(newMute));
+    assert.ok(!existsSync(oldMute));
+    assert.equal((await start(folder)).background.isMuted(), true);
+  });
+
 test("a mute switch left in both places does not come back once reading is turned on", async () => {
   const { folder, oldMute, newMute } = folders();
   put(newMute, "true");
@@ -158,7 +171,7 @@ for (const [what, text] of [["empty", ""], ["half written", '{"voice":']] as con
 
 test("a link in place of the new file keeps the copy in the temp folder and is not written through", posix, async () => {
   const { folder, oldPrefs, newPrefs } = folders();
-  const target = join(mkdtempSync(join(tmpdir(), "speak-to-me-elsewhere-")), "planted.json");
+  const target = join(mkdtempSync(join(TEMP, "speak-to-me-elsewhere-")), "planted.json");
   put(target, saved("planted-voice"), 1);
   put(oldPrefs, saved("old-place"));
   mkdirSync(dirname(newPrefs), { recursive: true });
@@ -170,7 +183,7 @@ test("a link in place of the new file keeps the copy in the temp folder and is n
 
 test("a link in place of the old file is neither moved nor removed", posix, async () => {
   const { folder, oldPrefs, newPrefs } = folders();
-  const target = join(mkdtempSync(join(tmpdir(), "speak-to-me-elsewhere-")), "planted.json");
+  const target = join(mkdtempSync(join(TEMP, "speak-to-me-elsewhere-")), "planted.json");
   put(target, saved("planted-voice"));
   put(newPrefs, saved("new-place"), 1);
   symlinkSync(target, oldPrefs);

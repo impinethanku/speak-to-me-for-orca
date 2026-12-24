@@ -170,19 +170,20 @@ const whole = (text: string | undefined) => {
  * copy of the key stays behind. When both are there, the one written last wins: an older version run
  * again writes only the temp folder.
  */
-function adopt(oldFile: string, newFile: string) {
+function adopt(oldFile: string, newFile: string, usable = whole) {
   try {
     // None, or one that is not this user's own: left alone.
     const text = readPrivate(oldFile);
     if (text === undefined) return;
-    if (whole(text) && (!whole(readPrivate(newFile)) || statSync(oldFile).mtimeMs > statSync(newFile).mtimeMs)) writePrivate(newFile, text);
+    if (usable(text) && (!usable(readPrivate(newFile)) || statSync(oldFile).mtimeMs > statSync(newFile).mtimeMs)) writePrivate(newFile, text);
     unlinkSync(oldFile);
   } catch {
     // Not moved or not removed: tried again at the next start.
   }
 }
 adopt(OLD_PREFS_FILE, PREFS_FILE);
-adopt(OLD_MUTE_FILE, MUTE_FILE);
+// Reading is off when the mute file is there, whatever it holds.
+adopt(OLD_MUTE_FILE, MUTE_FILE, (text) => text !== undefined);
 
 let deps: Deps | undefined;
 let prefs: Prefs | undefined = (() => {
