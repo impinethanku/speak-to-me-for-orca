@@ -145,30 +145,30 @@ summary,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  /* A name stays beside its control while both fit. In a narrow panel, or in a language with long names, the control
+     takes the next line instead of squeezing the name, being cut or leaving the panel. */
+  flex-wrap: wrap;
+  gap: 2px 12px;
   min-height: 36px;
 }
 
 .rows .row {
-  /* The name keeps at least the names' column and stays beside its control while both fit. In a narrow panel, or in a
-     language with long names, the control takes the next line instead of being cut or leaving the panel. */
-  flex-wrap: wrap;
   justify-content: flex-start;
-  gap: 2px 12px;
   padding: 3px 0;
 }
 
+/* In a group of rows a name also keeps at least the names' column. */
 .rows .row > :first-child {
   min-width: min(var(--names, 172px), 100% - 160px);
   max-width: 100%;
 }
 
-.rows .row > .select {
+.row > .select {
   flex: 1 1 auto;
 }
 
 /* As wide as what is chosen, so the row knows when it no longer fits beside the name. */
-.rows .row .select select {
+.row .select select {
   field-sizing: content;
   min-width: 100%;
   width: auto;
@@ -219,13 +219,15 @@ summary,
   padding-bottom: 2px;
 }
 
-.rows .row > :is(.select, .button, input:not(.switch)) {
+.row > .select,
+.rows .row > :is(.button, input:not(.switch)) {
   max-width: var(--control, 240px);
 }
 
 /* In the narrowest panels a control on its own line reaches the right edge, like the lines around it. */
 @media (max-width: 300px) {
-  .rows .row > :is(.select, .button, input:not(.switch)) {
+  .row > .select,
+  .rows .row > :is(.button, input:not(.switch)) {
     max-width: var(--control, 100%);
   }
 }
