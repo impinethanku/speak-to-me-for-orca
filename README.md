@@ -244,13 +244,5 @@ Speak to Me is built on [Whalesong](https://github.com/adamski93/whalesong-for-o
 
 Thanks also to everyone who sent a pull request:
 
-- **Feat** [Offline voices on every OS, resilient playback and storage](https://github.com/impinethanku/speak-to-me-for-orca/pull/14) by [@espetro](https://github.com/espetro)
-- **Feat** [Add a language setting for online voices](https://github.com/impinethanku/speak-to-me-for-orca/pull/15) by [@espetro](https://github.com/espetro)
-- **Feat** [Read replies and questions, not play-by-play](https://github.com/impinethanku/speak-to-me-for-orca/pull/16) by [@espetro](https://github.com/espetro)
-- **Feat** [Add voices from an OpenAI-compatible TTS server](https://github.com/impinethanku/speak-to-me-for-orca/pull/17) by [@espetro](https://github.com/espetro)
-- **Feat** [Read several sessions with attention cues, and measure voices](https://github.com/impinethanku/speak-to-me-for-orca/pull/18) by [@espetro](https://github.com/espetro)
-- [Fix "replies answered with a non-JSON value" in Orca chats](https://github.com/impinethanku/speak-to-me-for-orca/pull/25) by [@zelohon](https://github.com/zelohon)
-- [feat: add Simplified Chinese \(zh-CN\) i18n](https://github.com/impinethanku/speak-to-me-for-orca/pull/19) by [@zelohon](https://github.com/zelohon)
-- [feat: add GPT-SoVITS speech provider](https://github.com/impinethanku/speak-to-me-for-orca/pull/20) by [@zelohon](https://github.com/zelohon)
-- [feat: read replies from paired Orca servers](https://github.com/impinethanku/speak-to-me-for-orca/pull/21) by [@zelohon](https://github.com/zelohon)
-- [fix: keep the settings out of the temp folder](https://github.com/impinethanku/speak-to-me-for-orca/pull/29) by [@zelohon](https://github.com/zelohon)
+- [@espetro](https://github.com/espetro): [#14](https://github.com/impinethanku/speak-to-me-for-orca/pull/14), [#15](https://github.com/impinethanku/speak-to-me-for-orca/pull/15), [#16](https://github.com/impinethanku/speak-to-me-for-orca/pull/16), [#17](https://github.com/impinethanku/speak-to-me-for-orca/pull/17), [#18](https://github.com/impinethanku/speak-to-me-for-orca/pull/18)
+- [@zelohon](https://github.com/zelohon): [#25](https://github.com/impinethanku/speak-to-me-for-orca/pull/25), [#19](https://github.com/impinethanku/speak-to-me-for-orca/pull/19), [#20](https://github.com/impinethanku/speak-to-me-for-orca/pull/20), [#21](https://github.com/impinethanku/speak-to-me-for-orca/pull/21), [#29](https://github.com/impinethanku/speak-to-me-for-orca/pull/29)

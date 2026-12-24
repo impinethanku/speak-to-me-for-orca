@@ -1,12 +1,13 @@
 name: credits
-# Adds each merged pull request to the README credits: its type (Feat, Fix or
-# Docs, from the labels), its title as a link, and its author.
+# Adds each merged pull request to the README credits: its number as a link, on
+# its author's line, or on a new line for a first-time author.
 # It runs on each push to main and asks GitHub which pull requests that push
 # merged, because GitHub blocks pull_request_target on public repositories by
 # default. The token can write, so this workflow only checks out main, never a
-# pull request's branch. The title is untrusted text: it is read from GitHub's
-# answer, a JSON file, by scripts/credits.mjs, which escapes it, and is never put
-# in a shell command or an expression. Only pull request numbers go between jobs.
+# pull request's branch. What a pull request says is untrusted: it is read from
+# GitHub's answer, a JSON file, by scripts/credits.mjs, which writes only the
+# number and the checked user name, and is never put in a shell command or an
+# expression. Only pull request numbers go between jobs.
 # The README commit starts no new run, as GitHub starts none for a push made with
 # GITHUB_TOKEN; if it did, that run would find no pull request and end.
 on:
