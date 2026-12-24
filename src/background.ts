@@ -4,11 +4,12 @@
  * settings it uses; when no visible panel has reported for a few seconds, the worker takes over,
  * makes the speech itself and plays it with ffplay, without a window.
  */
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { botFolder } from "./bots.ts";
+import { orcaDir } from "./sources/chat.ts";
 import { createPlayer, playOnce, PlayerError, type AudioFormat, type Player } from "./player.ts";
 import type { Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
@@ -95,12 +96,18 @@ const HNS = 1e7;
 /** How much of the bot name and the chat title the status bar shows unless the panel says otherwise. */
 export const BAR_BOT = 2;
 export const BAR_TITLE = 6;
-const PREFS_FILE = join(tmpdir(), "speak-to-me-prefs.json");
+/** The plugin's own folder in Orca's data folder, which survives a restart; the temp folder does not. */
+const DATA_DIR = join(orcaDir(), "speak-to-me");
+const PREFS_FILE = join(DATA_DIR, "prefs.json");
+const MUTE_FILE = join(DATA_DIR, "muted.json");
+/** Where the settings and the mute switch were kept until 1.5.1, so a copy left there is moved once. */
+const OLD_PREFS_FILE = join(tmpdir(), "speak-to-me-prefs.json");
+const OLD_MUTE_FILE = join(tmpdir(), "speak-to-me-muted.json");
 
 /**
- * The settings carry the TTS server's API key, and on Linux the temp folder is shared by every user.
+ * The settings carry the TTS server's API key, and the folder may be shared by every user.
  * The file is kept to its owner (0600, also when an older copy was readable by all), and a file someone
- * else put there, or a link, is neither read nor written. Windows has no such modes and its temp
+ * else put there, or a link, is neither read nor written. Windows has no such modes and its data
  * folder is per user, so there the file is read and written as before.
  */
 const OWNER_ONLY = process.platform !== "win32";
@@ -110,7 +117,7 @@ function openOwn(file: string, flags: number): number {
   try {
     const stats = fstatSync(fd);
     if (!stats.isFile() || (process.getuid && stats.uid !== process.getuid())) throw new Error(`${file} is not this user's own file`);
-    // A second name for one of this user's files (a hard link someone else made in the temp folder): not ours to overwrite.
+    // A second name for one of this user's files (a hard link someone else made): not ours to overwrite.
     if (stats.nlink !== 1) throw new Error(`${file} has other links`);
     if (stats.mode & 0o077) fchmodSync(fd, 0o600);
     return fd;
@@ -136,6 +143,8 @@ export function readPrivate(file: string): string | undefined {
 }
 /** Writes the file for its owner alone; throws rather than write into someone else's file. */
 export function writePrivate(file: string, text: string) {
+  // Made here, not when the module loads, so only a write touches the data folder.
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   if (!OWNER_ONLY) return writeFileSync(file, text);
   const fd = openOwn(file, constants.O_WRONLY | constants.O_CREAT);
   try {
@@ -146,6 +155,25 @@ export function writePrivate(file: string, text: string) {
   }
 }
 
+/** Moves a file kept in the temp folder to the data folder once, so settings saved before this are kept. */
+function adopt(oldFile: string, newFile: string) {
+  if (existsSync(newFile) || !existsSync(oldFile)) return;
+  try {
+    const text = readPrivate(oldFile);
+    if (text === undefined) return;
+    writePrivate(newFile, text);
+    try {
+      unlinkSync(oldFile);
+    } catch {
+      // the temp folder's own cleanup takes it anyway
+    }
+  } catch {
+    // one that cannot be moved is left for the panel to send the settings again
+  }
+}
+adopt(OLD_PREFS_FILE, PREFS_FILE);
+adopt(OLD_MUTE_FILE, MUTE_FILE);
+
 let deps: Deps | undefined;
 let prefs: Prefs | undefined = (() => {
   try {
@@ -155,7 +183,6 @@ let prefs: Prefs | undefined = (() => {
     return undefined;
   }
 })();
-const MUTE_FILE = join(tmpdir(), "speak-to-me-muted.json");
 let muted = existsSync(MUTE_FILE);
 let panelSeen = 0;
 /** When the panel last pulsed, visible or not, and whether it is playing a reply itself. */

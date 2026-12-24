@@ -5,8 +5,8 @@ import { delimiter, join } from "node:path";
 import { mock, test } from "node:test";
 import type { Reply } from "../src/replies.ts";
 
-// The module keeps its settings in the temp folder; point it at an empty one before loading it.
-process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
+// The module keeps its settings in Orca's data folder; point it and the temp folder at an empty one before loading it.
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = process.env.ORCA_USER_DATA_PATH = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
 const background = await import("../src/background.ts");
 
 const reply = (chat: string, id: string): Reply => ({
@@ -728,7 +728,7 @@ for (const [name, exe, code, problem, locale = "en"] of [
 
 test("before the panel was ever opened the status does not claim to read", async () => {
   const fresh = (await import(`../src/background.ts?${"fresh"}`)) as typeof background;
-  process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
+  process.env.ORCA_USER_DATA_PATH = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
   const newcomer = (await import(`../src/background.ts?${"newcomer"}`)) as typeof background;
   const states: boolean[] = [];
   newcomer.watchState(({ ready }) => states.push(ready));

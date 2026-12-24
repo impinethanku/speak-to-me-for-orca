@@ -5,8 +5,8 @@ import { delimiter, join } from "node:path";
 import { mock, test } from "node:test";
 import type { Reply } from "../src/replies.ts";
 
-// The module keeps its settings in the temp folder; point it at an empty one before loading it.
-process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
+// The module keeps its settings in Orca's data folder; point it and the temp folder at an empty one before loading it.
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = process.env.ORCA_USER_DATA_PATH = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
 const background = await import("../src/background.ts");
 
 const prefs = { autoRead: true, wanted: "current", include: "answer", notes: false, rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never;

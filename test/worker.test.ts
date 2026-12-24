@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-// The worker loads the background reader, which keeps its settings in the temp folder.
-process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
+// The worker loads the background reader, which keeps its settings in Orca's data folder.
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = process.env.ORCA_USER_DATA_PATH = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
 delete process.env.SPEAK_TO_ME_TTS_CMD;
 delete process.env.TTS_CMD;
 const { closed, revisions, speak, tipMarks } = await import("../src/worker.ts");
