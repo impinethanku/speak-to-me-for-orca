@@ -65,12 +65,12 @@ function closing(value: string, starts: number[]): Set<number> {
       else for (const marks of open.values()) while (marks.length && marks.at(-1)! > from) marks.pop();
       continue;
     }
-    // Three are one and two at once, as in `**Fix *this***`.
-    const kinds = run.length === 3 ? [mark, mark + mark] : run.length < 3 ? [run] : [];
+    // Three are one and two at once, as in `**Fix *this***`; four or more pair with as many.
+    const kinds = run.length === 3 ? [mark, mark + mark] : [run];
     const before = value[index - 1] ?? " ";
     const next = value[index + run.length] ?? " ";
     const ends = !/\s/.test(before) && (!/[\p{P}\p{S}]/u.test(before) || /[\s\p{P}\p{S}]/u.test(next)) && !(mark === "_" && /[\p{L}\p{N}]/u.test(next));
-    if (ends && kinds.length && kinds.every((kind) => open.get(kind)?.length)) {
+    if (ends && kinds.every((kind) => open.get(kind)?.length)) {
       for (const kind of kinds) open.get(kind)!.pop();
       for (let i = 0; i < run.length; i++) closes.add(index + i);
       continue;

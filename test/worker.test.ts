@@ -157,11 +157,13 @@ test("a mark a value ends on is not followed by a second one, in every language"
     ["*Done?*", "*Done?*", false],
     ["__Fix the lo…__", "__Fix the lo…__", false],
     ["**Done**", "**Done**", true],
+    ["****Fix.****", "****Fix****", true],
     // The same marks where they close nothing.
     ["Delete *.*", "Delete *.*", true],
     ["Rename **/*.* to a.*.", "Rename **/*.* to a.*", true],
     ["rm a.__", "rm a.__", true],
     ["v1.~", "v1.~", true],
+    ["Move *.log to a.*", "Move *.log to a.*", true],
     // The opening mark stands in brackets or code that ended before.
     ["Fix (*ptr) in foo.*", "Fix (*ptr) in foo.*", true],
     ["f(*args).*", "f(*args).*", true],
