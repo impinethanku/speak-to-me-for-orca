@@ -99,8 +99,8 @@ export const speechLangOf = (voice: string, text = ""): SpeechLang => {
 const OWN_LANGUAGE = /^(ko|ja|es|fr|de)-/i;
 /** Chinese particles, pronouns and punctuation that a quoted name or label seldom has. */
 const ZH_GLUE = /[的了是在和把被吗呢吧这那我你也都就已，。、：；！？]/gu;
-/** Characters of Chinese sentences that Japanese does not write. */
-const ZH_ONLY = /[这那吗呢吧们么个为钮单选项经开设说过时进对还没让给请发从应页啊哦嘛你问题显复见现较关闭动实两长门间类]/gu;
+/** Characters of Chinese sentences that Japanese does not write, and 了 outside the Japanese words that have it (完了, 了解). */
+const ZH_ONLY = /[这那吗呢吧们么个为钮单选项经开设说过时进对还没让给请发从应页啊哦嘛你问题显复见现较关闭动实两长门间类]|(?<![完終修満校読魅投])了(?![解承])/gu;
 /** A word of Latin letters, with the punctuation around it ("it:", "README."). No two classes overlap, so it takes time in proportion to its length. */
 const LATIN_WORD = /^[^\p{L}\p{N}'’-]*(\p{Script=Latin}[\p{Script=Latin}'’-]*)[^\p{L}\p{N}'’-]*$/u;
 /** English words that a quoted Chinese name never is. */

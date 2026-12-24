@@ -156,6 +156,7 @@ test("a little quoted kana does not make a reply Japanese, the words around it d
       "ビルド完了",
       "サーバーエラー",
       "目的を確認しました。",
+      "終了しました。",
       // Full of English words.
       "README.md を更新し、build と test を実行しました。",
       "PR をマージして deploy しました",
@@ -178,6 +179,7 @@ test("a little quoted kana does not make a reply Japanese, the words around it d
       "我把按钮改名为カタカナ。",
       "菜单里的「ひらがな」选项已经打开。",
       "修复了カタカナ的显示问题。",
+      "改成了「ひらがな」。",
     ]],
   ];
   for (const [lang, texts] of table) for (const text of texts) assert.equal(speechLangOf(voice, text), lang, text);
