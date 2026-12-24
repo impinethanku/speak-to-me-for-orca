@@ -3,13 +3,15 @@
 ## Unreleased
 
 - Seven languages: menus, settings, the status bar, shortcut labels and voice errors follow Orca's language in English, Simplified Chinese, Korean, Japanese, Spanish, French and German. Any other language, Traditional Chinese included, shows English. After changing Orca's language, open the panel again.
-- The short lines Speak to Me adds itself, such as "From …" or a note about code or a table, are said in Chinese for Chinese replies. A very short reply, or one that mixes languages, may still get them in the wrong one.
-- GPT-SoVITS voices: read with your own [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) server. Open **GPT-SoVITS** under the gear, enter the server address, a reference audio path and its text, then pick GPT-SoVITS from the voice list. The audio can be OGG (the default), WAV or AAC. Word highlighting, pitch and volume don't work with it.
+- The short lines Speak to Me adds itself, such as "From …" or a note about code or a table, are said in Chinese for Chinese replies. A Korean, Japanese, Spanish, French or German voice that isn't multilingual says them in its own language, and a multilingual voice also uses Korean or Japanese for replies in those. A very short reply, or one that mixes languages, may still get them in the wrong one.
+- The voice preview is said in the voice's own language when it is one of the seven, and in English otherwise.
+- GPT-SoVITS voices: read with your own [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) server. Open **GPT-SoVITS** under the gear, enter the server address, a reference audio path and its text, then pick GPT-SoVITS from the voice list. **Audio format** can be OGG (the default), WAV or AAC. Word highlighting, pitch and volume don't work with it.
 - Chats on other computers: name your paired Orca servers under **Remote Orca servers** in the settings, and new replies there are read aloud too. Pick one under **Remote chat** at the top of the panel to see its replies.
 - **Reset settings to defaults** keeps your GPT-SoVITS settings too.
 - Fixed: your settings and the mute switch were kept in the temp folder, which Windows and other systems clean. After a restart nothing was read until you opened the panel again. They are now in Orca's data folder, and your current settings are moved there once.
 - Fixed: a user name and password written into a voice server's address could show up in an error message.
 - Fixed: text with `$$` or `$&` in it reached a custom voice command changed.
+- Fixed: Chinese sentences got an extra English full stop.
 - README: a Simplified Chinese version, GPT-SoVITS, remote servers, and a shorter list of contributors.
 
 ## 1.5.1
