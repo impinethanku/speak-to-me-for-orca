@@ -53,7 +53,8 @@ export type Sentence = { text: string; from: number; to: number };
 /**
  * The language of the words inserted around a reply. A voice of one language (ko-, ja-, es-, fr-, de-, not
  * Multilingual) says them in its own. Otherwise Chinese text is read with Chinese insertions even when the voice is the
- * multilingual default; a multilingual voice reads Japanese (any kana) and plainly Korean text with theirs too. Spanish,
+ * multilingual default; a multilingual voice reads text written in Japanese (not text that only quotes some kana) and
+ * plainly Korean text with theirs too. Spanish,
  * French and German text is not told apart from English by its letters, so it gets English unless the voice is of that
  * language. A voice that reads English only never gets Korean or Japanese words it cannot say.
  */
@@ -64,7 +65,8 @@ export const speechLangOf = (voice: string, text = ""): SpeechLang => {
   // Code and link destinations are not prose: their letters must not choose the insertion language.
   // A destination ends at a "]" too, so a run of unclosed "](" is gone through once, not once for each.
   const prose = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ").replace(/\]\([^)\]]*\)/g, "]");
-  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(prose)) return multilingual ? "ja" : "en";
+  const kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(prose);
+  if (kana && !multilingual) return "en";
   // The words that hold a sentence together say its language, whatever names it quotes: "Renamed 设置 to
   // 打开文件夹." is English, "改了 package.json 和 README.md。" is Chinese. A Korean word carries its own
   // endings, so it counts against Chinese too.
@@ -74,6 +76,14 @@ export const speechLangOf = (voice: string, text = ""): SpeechLang => {
   const korean = words.filter((w) => /\p{Script=Hangul}/u.test(w)).length;
   const chinese = (prose.match(ZH_GLUE) ?? []).length;
   const other = latin.filter((w) => EN_GLUE.has(w)).length + korean;
+  // A quoted name has a run of hiragana or two ("フォルダを開く"), among English, Korean or Chinese words, so it takes
+  // twice as many runs as those words for the particles and endings of a Japanese sentence. With no hiragana
+  // ("ビルド完了") it is Japanese when it has none of those words and no more Latin words than runs of katakana.
+  if (kana) {
+    const hiragana = (prose.match(/\p{Script=Hiragana}+/gu) ?? []).length;
+    const foreign = other + (prose.match(ZH_ONLY) ?? []).length;
+    if (hiragana > 2 * foreign || (!hiragana && !foreign && (prose.match(/[\p{Script=Katakana}ー]+/gu) ?? []).length >= latin.length)) return "ja";
+  }
   // Neither, as in "版本 v1.5.1 发布": Han characters against plain Latin words.
   const han = (prose.match(/\p{Script=Han}/gu) ?? []).length;
   // Hangul counts too, so a Korean answer with a few Han characters is not read as Chinese.
@@ -89,6 +99,8 @@ export const speechLangOf = (voice: string, text = ""): SpeechLang => {
 const OWN_LANGUAGE = /^(ko|ja|es|fr|de)-/i;
 /** Chinese particles, pronouns and punctuation that a quoted name or label seldom has. */
 const ZH_GLUE = /[的了是在和把被吗呢吧这那我你也都就已，。、：；！？]/gu;
+/** Characters of Chinese sentences that Japanese does not write. */
+const ZH_ONLY = /[这那吗呢吧们么个为钮单选项经开设说过时进对还没让给请发从应页啊哦嘛你问题显复见现较关闭动实两长门间类]/gu;
 /** A word of Latin letters, with the punctuation around it ("it:", "README."). No two classes overlap, so it takes time in proportion to its length. */
 const LATIN_WORD = /^[^\p{L}\p{N}'’-]*(\p{Script=Latin}[\p{Script=Latin}'’-]*)[^\p{L}\p{N}'’-]*$/u;
 /** English words that a quoted Chinese name never is. */

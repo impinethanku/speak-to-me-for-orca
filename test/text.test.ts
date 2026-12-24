@@ -144,6 +144,50 @@ test("Japanese text is not detected as Chinese", () => {
   assert.equal(speechLangOf("zh-CN-XiaoxiaoNeural", "日本語の説明です。"), "en");
 });
 
+test("a little quoted kana does not make a reply Japanese, the words around it do", () => {
+  const voice = "en-US-AvaMultilingualNeural";
+  const table: [string, string[]][] = [
+    ["ja", [
+      // Short answers, also with no hiragana in them.
+      "はい。",
+      "了解です。",
+      "完了しました。",
+      "OKです",
+      "ビルド完了",
+      "サーバーエラー",
+      "目的を確認しました。",
+      // Full of English words.
+      "README.md を更新し、build と test を実行しました。",
+      "PR をマージして deploy しました",
+      "git push しました",
+    ]],
+    ["en", [
+      "I renamed the カタカナ button and fixed the tests.",
+      "I fixed テスト.",
+      "Renamed カタカナ button.",
+      "The button now says ありがとうございます.",
+      "Renamed 設定 to フォルダを開く.",
+      "I changed the menu to ファイルを開いて保存する.",
+    ]],
+    ["ko", [
+      "버튼 이름을 カタカナ로 바꿨습니다.",
+      "「ありがとう」라는 문구를 추가했습니다.",
+      "「ファイルを開く」 메뉴를 추가했습니다.",
+    ]],
+    ["zh-CN", [
+      "我把按钮改名为カタカナ。",
+      "菜单里的「ひらがな」选项已经打开。",
+      "修复了カタカナ的显示问题。",
+    ]],
+  ];
+  for (const [lang, texts] of table) for (const text of texts) assert.equal(speechLangOf(voice, text), lang, text);
+  // A voice of Japanese only, and one that reads English only, keep what they had.
+  for (const text of table.flatMap(([, texts]) => texts)) {
+    assert.equal(speechLangOf("ja-JP-NanamiNeural", text), "ja", text);
+    assert.equal(speechLangOf("en-US-AriaNeural", text), "en", text);
+  }
+});
+
 test("code blocks do not choose the insertion language", () => {
   assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "示例代码如下：\n```js\nconst firstVariable = 1;\nconst secondVariable = 2;\n```"), "zh-CN");
 });
