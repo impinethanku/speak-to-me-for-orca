@@ -777,11 +777,11 @@ function timeAgo(ms: number, lang: SpeechLang): string {
 
 /** The voice service failed before a word was heard: the reply waits and is tried again. False when it was tried enough. */
 function readAgain(item: Queued): boolean {
+  // Its server was taken out of the settings, or its session started over, while the voice was being made: it is
+  // dropped, on its last try too, and what the chat says since does not wait for it.
+  if (seen.get(item.chat.id)?.epoch !== item.chat.epoch) return true;
   const wait = VOICE_RETRY_MS[item.failed ?? 0];
   if (wait === undefined) return false;
-  // Its server was taken out of the settings, or its session started over, while the voice was being made: it is
-  // dropped, and what the chat says since does not wait for it.
-  if (seen.get(item.chat.id)?.epoch !== item.chat.epoch) return true;
   // A newer reply of that chat is already waiting; the old one is not worth a second try.
   if (!item.note && !item.interrupt && queue.some((q) => q.chat.id === item.chat.id && !q.note && !q.interrupt)) return true;
   item.failed = (item.failed ?? 0) + 1;

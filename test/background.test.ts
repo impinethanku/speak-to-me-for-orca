@@ -2062,6 +2062,49 @@ test("the voice failing on an old reply of a server taken out meanwhile is no pr
     }
   }));
 
+test("nor when the voice fails on its last try after the server was taken out", () =>
+  pairedChat(339_000_000, async ({ run, servers, tell, state, spoken, logs }) => {
+    const problems = new Set<string>();
+    background.watchState(({ problem }) => void problems.add(problem));
+    try {
+      state.voice = false;
+      tell("2", "Old.", "Failing.");
+      const tries = () => logs.filter((line) => line.includes("reading ")).length;
+      for (let i = 0; i < 20 && tries() < 2; i++) await run(1);
+      // The third try, the last one there is, is still being made while the server is taken out.
+      state.voice = true;
+      for (let i = 0; i < 40 && tries() < 3; i++) await run(1);
+      assert.equal(tries(), 3);
+      servers([]);
+      state.listed = false;
+      await run(6);
+      for (let i = 0; i < 2; i++) {
+        state.fail!("the old server's voice failed");
+        await run(1);
+      }
+      assert.ok(!background.readingNow(), "the failed reply is still being read");
+      assert.ok(!problems.has("the old server's voice failed"), "the status bar shows it");
+    } finally {
+      background.watchState(() => {});
+    }
+  }));
+
+test("the voice failing on the last try of a chat that is still there is a problem to show", () =>
+  pairedChat(345_000_000, async ({ run, tell, state, logs }) => {
+    const problems = new Set<string>();
+    background.watchState(({ problem }) => void problems.add(problem));
+    try {
+      state.voice = false;
+      tell("2", "Old.", "Failing.");
+      const tries = () => logs.filter((line) => line.includes("reading ")).length;
+      for (let i = 0; i < 40 && tries() < 3; i++) await run(1);
+      assert.equal(tries(), 3);
+      assert.ok(problems.has("offline"), "the status bar does not show it");
+    } finally {
+      background.watchState(() => {});
+    }
+  }));
+
 test("a reply still being written is read when it is done after a listing that failed, not after its server was taken out and added again", () =>
   pairedChat(340_000_000, async ({ run, servers, tell, state, spoken }) => {
     state.ready = false;
