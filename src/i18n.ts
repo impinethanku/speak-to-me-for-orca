@@ -41,7 +41,7 @@ const GIVES_WAY = /[\s.．。｡:：;；,，、､]/;
 /** One or two dots that stand alone or end a path, as in `cd ..` and `rm -rf .`: they say what to act on, not where a sentence ends. */
 const DOT_NAME = /(?:^|[\s/\\])\.{1,2}$/;
 /** What opens the brackets that each of these ends. */
-const PAIRS: Record<string, string> = { ")": "(", "]": "[", "}": "{", "）": "（", "`": "`" };
+const PAIRS: Record<string, string> = { ")": "(", "]": "[", "}": "{", "）": "（", "」": "「", "』": "『", "】": "【", "`": "`" };
 /**
  * Where `value` has a mark that closes Markdown emphasis: one with an opening mark of its kind before it. The "*" of
  * `*.*` or `v1.*` closes nothing, and neither does one whose opening mark stands in brackets or backticks that ended
@@ -55,7 +55,7 @@ function closing(value: string, starts: number[]): Set<number> {
   const brackets = new Map<string, number[]>();
   const push = (to: Map<string, number[]>, kind: string, index: number) => void (to.get(kind)?.push(index) ?? to.set(kind, [index]));
   let title = 0;
-  for (const { 0: run, index } of value.matchAll(/([*_~])\1*|[()[\]{}（）`]/g)) {
+  for (const { 0: run, index } of value.matchAll(/([*_~])\1*|[()[\]{}（）「」『』【】`]/g)) {
     for (; title < starts.length && starts[title]! <= index; title++) {
       open.clear();
       brackets.clear();

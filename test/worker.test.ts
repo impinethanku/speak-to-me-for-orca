@@ -171,6 +171,10 @@ test("a mark a value ends on is not followed by a second one, in every language"
     ["f(*args).*", "f(*args).*", true],
     ["Move `*args` to a.*.", "Move `*args` to a.*", true],
     ["*Fix f(x) now.*", "*Fix f(x) now*", true],
+    ["Fix 「*ptr」 in foo.*", "Fix 「*ptr」 in foo.*", true],
+    ["Fix 『*ptr』 in foo.*", "Fix 『*ptr』 in foo.*", true],
+    ["Fix 【*ptr】 in foo.*", "Fix 【*ptr】 in foo.*", true],
+    ["**Fix 「it」.**", "**Fix 「it」**", true],
     // Brackets are a part of the sentence, which still ends after them.
     ["Fix it (etc.)", "Fix it (etc.)", true],
     ["Fix it", "Fix it", true],
