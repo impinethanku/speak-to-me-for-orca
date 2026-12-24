@@ -168,33 +168,39 @@ const whole = (text: string | undefined) => {
 /**
  * Moves a file kept in the temp folder to the data folder, so settings saved before this are kept and no
  * copy of the key stays behind. When both are there, the one written last wins: an older version run
- * again writes only the temp folder.
+ * again writes only the temp folder. Gives the old file's text when that one won, so it is used even when
+ * it could not be moved.
  */
-function adopt(oldFile: string, newFile: string, usable = whole) {
+function adopt(oldFile: string, newFile: string, usable = whole): string | undefined {
+  let won: string | undefined;
   try {
     // None, or one that is not this user's own: left alone.
     const text = readPrivate(oldFile);
     if (text === undefined) return;
-    if (usable(text) && (!usable(readPrivate(newFile)) || statSync(oldFile).mtimeMs > statSync(newFile).mtimeMs)) writePrivate(newFile, text);
+    if (usable(text) && (!usable(readPrivate(newFile)) || statSync(oldFile).mtimeMs > statSync(newFile).mtimeMs)) {
+      won = text;
+      writePrivate(newFile, text);
+    }
     unlinkSync(oldFile);
   } catch {
     // Not moved or not removed: tried again at the next start.
   }
+  return won;
 }
-adopt(OLD_PREFS_FILE, PREFS_FILE);
+const oldPrefs = adopt(OLD_PREFS_FILE, PREFS_FILE);
 // Reading is off when the mute file is there, whatever it holds.
-adopt(OLD_MUTE_FILE, MUTE_FILE, (text) => text !== undefined);
+const oldMute = adopt(OLD_MUTE_FILE, MUTE_FILE, (text) => text !== undefined);
 
 let deps: Deps | undefined;
 let prefs: Prefs | undefined = (() => {
   try {
-    const text = readPrivate(PREFS_FILE);
+    const text = oldPrefs ?? readPrivate(PREFS_FILE);
     return text === undefined ? undefined : (JSON.parse(text) as Prefs);
   } catch {
     return undefined;
   }
 })();
-let muted = existsSync(MUTE_FILE);
+let muted = oldMute !== undefined || existsSync(MUTE_FILE);
 let panelSeen = 0;
 /** When the panel last pulsed, visible or not, and whether it is playing a reply itself. */
 let panelPulsed = 0;
@@ -373,6 +379,13 @@ export async function toggleMuted() {
 export async function setMuted(next: boolean, announce = false) {
   if (next === muted) return;
   muted = next;
+  // A copy still in the temp folder, one that could not be removed at the start, would turn reading off again.
+  if (!muted)
+    try {
+      if (readPrivate(OLD_MUTE_FILE) !== undefined) unlinkSync(OLD_MUTE_FILE);
+    } catch {
+      // only matters after a restart
+    }
   try {
     if (muted) writePrivate(MUTE_FILE, "true");
     else await unlink(MUTE_FILE);

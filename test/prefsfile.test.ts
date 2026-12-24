@@ -176,9 +176,57 @@ test("a link in place of the new file keeps the copy in the temp folder and is n
   put(oldPrefs, saved("old-place"));
   mkdirSync(dirname(newPrefs), { recursive: true });
   symlinkSync(target, newPrefs);
-  assert.equal((await start(folder)).loaded, undefined);
+  assert.equal((await start(folder)).loaded?.voice, "old-place");
   assert.equal(readFileSync(target, "utf8"), saved("planted-voice"));
   assert.ok(existsSync(oldPrefs));
+});
+
+// A file where the data folder should be: nothing can be written there.
+test("when the move fails, what is in the temp folder is still used", async () => {
+  const { folder, oldPrefs, oldMute, newPrefs } = folders();
+  writeFileSync(dirname(newPrefs), "");
+  put(oldPrefs, saved("old-place"));
+  put(oldMute, "true");
+  const { background, loaded } = await start(folder);
+  assert.equal(loaded?.voice, "old-place");
+  assert.equal(background.isMuted(), true);
+  assert.ok(existsSync(oldPrefs) && existsSync(oldMute));
+});
+
+test("newer settings in the temp folder are used when they cannot be written over the older ones", async () => {
+  const { folder, oldPrefs, newPrefs } = folders();
+  put(oldPrefs, saved("old-place"));
+  put(newPrefs, saved("new-place"), 1);
+  chmodSync(newPrefs, 0o400);
+  try {
+    assert.equal((await start(folder)).loaded?.voice, "old-place");
+    assert.ok(existsSync(oldPrefs));
+  } finally {
+    chmodSync(newPrefs, 0o600);
+  }
+});
+
+test("turning reading on also removes a mute switch still left in the temp folder", async () => {
+  const { folder, oldMute, newMute } = folders();
+  put(newMute, "true");
+  const { background } = await start(folder);
+  // As if it could not be removed when the plugin started.
+  put(oldMute, "true");
+  await background.setMuted(false);
+  assert.ok(!existsSync(oldMute));
+  assert.equal((await start(folder)).background.isMuted(), false);
+});
+
+test("turning reading on leaves a link in the temp folder alone", posix, async () => {
+  const { folder, oldMute, newMute } = folders();
+  put(newMute, "true");
+  const { background } = await start(folder);
+  const target = join(mkdtempSync(join(TEMP, "speak-to-me-elsewhere-")), "planted.json");
+  put(target, "true");
+  symlinkSync(target, oldMute);
+  await background.setMuted(false);
+  assert.ok(lstatSync(oldMute).isSymbolicLink());
+  assert.ok(existsSync(target));
 });
 
 test("a link in place of the old file is neither moved nor removed", posix, async () => {
