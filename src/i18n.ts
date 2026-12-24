@@ -107,7 +107,10 @@ export function unmarked(value: string, starts: number[] = []): string {
     else if (value[end] !== "." && DOT_NAME.test(value.slice(Math.max(0, end - 3), end))) break;
   }
   const said = value.slice(0, end);
-  return said && !(kept && /^[\s*_~]*$/.test(said)) ? said + kept : value;
+  // Where the last title of a list begins, unless a cut left nothing of it: one of nothing but marks keeps them.
+  const last = starts.at(-1);
+  const at = last !== undefined && value.slice(last).trim() ? last : 0;
+  return end > at && !(kept && /^[\s*_~]*$/.test(said.slice(at))) ? said + kept : value;
 }
 
 /** Titles in one line, with one mark between two of them. The last one keeps its own. */

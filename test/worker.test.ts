@@ -11,7 +11,7 @@ delete process.env.SPEAK_TO_ME_TTS_CMD;
 delete process.env.TTS_CMD;
 const { closed, revisions, speak, tipMarks } = await import("../src/worker.ts");
 const background = await import("../src/background.ts");
-const { titleList, translate } = await import("../src/i18n.ts");
+const { titleList, titleStarts, translate } = await import("../src/i18n.ts");
 
 /** A TTS server that answers "slow" after `delay` ms and everything else at once. */
 async function tts(t: { after: (fn: () => void) => void }, delay: number) {
@@ -204,6 +204,14 @@ test("a mark a value ends on is not followed by a second one, in every language"
   assert.equal(closed("en", "status.reading", "name", "Fix the lo…"), "Reading Fix the lo… Click to open the chat.");
   assert.equal(titleList("en", ["**A:**", "Delete *.*", "**B.**"]), "**A**; Delete *.*; **B.**");
   assert.equal(titleList("en", ["cd ..", "git add .", "Done."]), "cd ..; git add .; Done.");
+  // A last title of nothing but marks is shown all the same: the count before the list has it.
+  const next = (titles: string[]) => closed("en", "status.next", "list", titleList("en", titles), titleStarts("en", titles));
+  assert.equal(next(["Done", "..."]), "Next: Done; ...");
+  assert.equal(next(["Done", ":"]), "Next: Done; :.");
+  assert.equal(next(["Done", "**.**"]), "Next: Done; **.**");
+  assert.equal(next(["Done", "Fix it:"]), "Next: Done; Fix it.");
+  // A line cut right after a title's separator still ends as a sentence.
+  assert.equal(closed("en", "status.next", "list", "Done; ", [6]), "Next: Done.");
   assert.equal(closed("en", "status.next", "list", "$& {list}."), "Next: $& {list}.", "a value is written as it is");
 });
 
