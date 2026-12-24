@@ -93,12 +93,31 @@ test("what the saved GPT-SoVITS settings lack is filled in, so no box says \"und
   for (const saved of [undefined, null, {}, "x"]) assert.deepEqual(gptSovitsSaved(saved), GPTSOVITS_DEFAULTS, String(saved));
   assert.deepEqual(gptSovitsSaved({ ...config, refAudioPath: "", old: 1 }), { ...config, refAudioPath: "" }, "what the person saved stays, an emptied box too");
   for (const field of Object.keys(config) as (keyof GptSovitsConfig)[])
-    for (const value of [undefined, null, 5]) assert.deepEqual(gptSovitsSaved({ ...config, [field]: value }), { ...config, [field]: GPTSOVITS_DEFAULTS[field] }, `${field} ${value}`);
+    for (const value of [undefined, null, 5]) assert.deepEqual(gptSovitsSaved({ ...config, [field]: value }), { ...config, [field]: field === "url" ? "" : GPTSOVITS_DEFAULTS[field] }, `${field} ${value}`);
   for (const field of ["promptLang", "textLang", "mediaType"] as const) assert.deepEqual(gptSovitsSaved({ ...config, [field]: " " }), { ...config, [field]: GPTSOVITS_DEFAULTS[field] }, `${field} of spaces only`);
   // The same settings used as they are, without the panel's filling in.
   for (const value of [undefined, null, 5, ""] as never[]) {
     assert.equal(gptSovitsSampleLocale({ ...config, textLang: value, promptLang: "ko" }), "ko", String(value));
     assert.equal(gptSovitsSampleLocale({ ...config, textLang: "auto", promptLang: value }), undefined, String(value));
+  }
+});
+
+test("settings saved with a recording but no address are not sent to the address the panel suggests", async () => {
+  const real = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    asked.push(String(url));
+    return new Response(new Uint8Array([0x4f, 0x67, 0x67, 0x53]), { status: 200 });
+  }) as typeof fetch;
+  try {
+    for (const url of [undefined, null, 9880]) {
+      const saved = gptSovitsSaved({ ...config, url });
+      await assert.rejects(gptSovitsSynthesize("Hello", saved, prosody), (error: unknown) => error instanceof GptSovitsError && error.code === "config", String(url));
+      assert.deepEqual(gptSovitsListed(saved), [], String(url));
+    }
+    assert.deepEqual(asked, []);
+  } finally {
+    globalThis.fetch = real;
   }
 });
 

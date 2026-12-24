@@ -32,10 +32,15 @@ export type GptSovitsConfig = {
 /** The settings before the person changes any. The text language is `auto`: replies come in any language. */
 export const GPTSOVITS_DEFAULTS: GptSovitsConfig = { url: "http://127.0.0.1:9880", refAudioPath: "", promptText: "", promptLang: "zh", textLang: "auto", mediaType: "ogg" };
 
-/** Saved settings with every field a text: one that is missing or no text takes its default, and so does a language or format left empty. */
+/**
+ * Saved settings with every field a text: one that is missing or no text takes its default, and so does a language or
+ * format left empty. The default address is only suggested: settings with a recording or its words already filled in
+ * and no address stay without one, so nothing is sent to a server the person did not name.
+ */
 export function gptSovitsSaved(saved: unknown): GptSovitsConfig {
   const from = (saved ?? {}) as Record<string, unknown>;
-  const kept = Object.entries(GPTSOVITS_DEFAULTS).map(([key, fallback]) => [key, typeof from[key] === "string" && (filled(from[key]) || !["promptLang", "textLang", "mediaType"].includes(key)) ? from[key] : fallback]);
+  const set = filled(from.refAudioPath) || filled(from.promptText);
+  const kept = Object.entries({ ...GPTSOVITS_DEFAULTS, ...(set ? { url: "" } : {}) }).map(([key, fallback]) => [key, typeof from[key] === "string" && (filled(from[key]) || !["promptLang", "textLang", "mediaType"].includes(key)) ? from[key] : fallback]);
   return Object.fromEntries(kept) as GptSovitsConfig;
 }
 
