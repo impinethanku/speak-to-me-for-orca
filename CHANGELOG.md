@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
 - Seven languages: menus, settings, the status bar, shortcut labels and voice errors follow Orca's language in English, Simplified Chinese, Korean, Japanese, Spanish, French and German. Any other language, Traditional Chinese included, shows English. After changing Orca's language, open the panel again.
 - The short lines Speak to Me adds itself, such as "From …" or a note about code or a table, are said in Chinese for Chinese replies. A Korean, Japanese, Spanish, French or German voice that isn't multilingual says them in its own language, and a multilingual voice also uses Korean or Japanese for replies in those. A very short reply, or one that mixes languages, may still get them in the wrong one.
-- The voice preview is said in the voice's own language when it is one of the seven, and in English otherwise.
+- The voice preview is said in the voice's own language when it is one of the seven, and in English otherwise. A GPT-SoVITS preview follows the languages you set for it.
+- The spoken note when you turn reading on or off follows Orca's language when the voice can read it.
+- Chinese link labels that only say "open" or "view" are skipped.
 - GPT-SoVITS voices: read with your own [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) server. Open **GPT-SoVITS** under the gear, enter the server address, a reference audio path and its text, then pick GPT-SoVITS from the voice list. **Audio format** can be OGG (the default), WAV or AAC. Word highlighting, pitch and volume don't work with it.
 - Chats on other computers: name your paired Orca servers under **Remote Orca servers** in the settings, and new replies there are read aloud too. Pick one under **Remote chat** at the top of the panel to see its replies.
 - **Reset settings to defaults** keeps your GPT-SoVITS settings too.
