@@ -25,7 +25,7 @@
 body {
   margin: 0;
   /* Room for the player pinned to the bottom, so the last reply is never hidden under it. */
-  padding: 0 12px 104px;
+  padding: 0 12px calc(var(--player-height, 72px) + 32px);
   font: 13px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
   color: var(--fg);
   background: var(--bg);

@@ -8,7 +8,7 @@
  */
 
 import { align, signed, speechLangOf, splitSentences, stripMarkdown, wordAt, type Boundary, type Sentence, type Word } from "../src/text.ts";
-import { freshVoices, isApiVoice, isOfflineVoice, listedVoice, mayFallBack, offeredVoices, replacementVoice, shownVoiceName, VOICES_WARNING, withModel } from "../src/voices.ts";
+import { freshVoices, isApiVoice, isOfflineVoice, listedVoice, localName, mayFallBack, offeredVoices, replacementVoice, shownVoiceName, VOICES_WARNING, withModel } from "../src/voices.ts";
 import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
@@ -1320,7 +1320,7 @@ function renderFavourites() {
   const box = $("favourites");
   const rows = settings.favourites.map((short) => {
     const v = voiceList.find((x) => x.ShortName === short);
-    const name = v ? nameOf(v) : short;
+    const name = v ? nameOf(v) : unlistedName(short);
     const row = document.createElement("div");
     row.className = "fav";
     row.dataset.voice = short;
@@ -1335,7 +1335,7 @@ function renderFavourites() {
     const sub = document.createElement("span");
     sub.className = "fav-sub";
 
-    sub.textContent = isGptSovitsVoice(short) ? t("voice.gptSovits") : v ? `${localeName(v.Locale)} · ${genderName(locale, v.Gender)}` : t("voice.notInList");
+    sub.textContent = !v ? t("voice.notInList") : isGptSovitsVoice(short) ? "" : `${localeName(v.Locale)} · ${genderName(locale, v.Gender)}`;
     // aria-pressed already says so to a screen reader.
 
     const inUse = document.createElement("span");
@@ -1429,6 +1429,9 @@ function dragHandle(tile: HTMLElement, label: string): HTMLElement {
   return handle;
 }
 
+// A long error makes the player taller; the page keeps that much room under its last line.
+new ResizeObserver(([entry]) => document.body.style.setProperty("--player-height", `${entry.target.getBoundingClientRect().height}px`)).observe(document.querySelector(".player")!);
+
 // ---------- quick voice switch in the player ----------
 
 const MANAGE = "__manage__";
@@ -1441,7 +1444,7 @@ function renderVoiceSwitch() {
   const select = $<HTMLSelectElement>("voice-switch");
   const label = (short: string) => {
     const v = voiceList.find((x) => x.ShortName === short);
-    return v ? nameOf(v) : short;
+    return v ? nameOf(v) : unlistedName(short);
   };
   switchShows = playerBot();
   const inUse = voiceFor(switchShows);
@@ -1486,8 +1489,13 @@ const OFFLINE = t("voice.offline");
 const SERVER = t("voice.yourServer");
 const GPTSOVITS = t("voice.gptSovits");
 
-/** The chosen voice when the list does not hold it. A GPT-SoVITS voice is shown by its name, as in the list, not by its id. */
-const chosenVoice = () => new Option(isGptSovitsVoice(settings.voice) ? t("voice.gptSovits") : settings.voice, settings.voice);
+/** The name of a voice the list does not hold, without the engine prefix it is stored with. */
+function unlistedName(short: string): string {
+  return isGptSovitsVoice(short) ? t("voice.gptSovits") : localName(short);
+}
+
+/** The chosen voice when the list does not hold it. */
+const chosenVoice = () => new Option(unlistedName(settings.voice), settings.voice);
 
 /** The listed voices with the server and GPT voices for the current settings: the worker's copy can lag a pulse behind. */
 
