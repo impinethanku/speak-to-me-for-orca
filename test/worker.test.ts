@@ -158,6 +158,8 @@ test("a mark a value ends on is not followed by a second one, in every language"
     ["__Fix the lo…__", "__Fix the lo…__", false],
     ["**Done**", "**Done**", true],
     ["****Fix.****", "****Fix****", true],
+    // Three dots after a mark start no file pattern.
+    ["*...and more.*", "*...and more*", true],
     // The same marks where they close nothing.
     ["Delete *.*", "Delete *.*", true],
     ["Rename **/*.* to a.*.", "Rename **/*.* to a.*", true],
@@ -176,6 +178,8 @@ test("a mark a value ends on is not followed by a second one, in every language"
     ["...", "...", false],
     ["。", "。", false],
     [":", ":", true],
+    ["**.**", "**.**", false],
+    ["*:", "*", true],
   ];
   for (const locale of LOCALES) {
     const { end, gap } = tipMarks(locale);
