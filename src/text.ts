@@ -72,23 +72,31 @@ export const speechLangOf = (voice: string, text = ""): SpeechLang => {
   // endings, so it counts against Chinese too.
   const words = prose.match(/[^\s\p{Script=Han}，。、：；！？（）]+/gu) ?? [];
   // A file name, path, number or identifier ("package.json", "v1.5.1") is no word here.
-  const latin = words.map((w) => LATIN_WORD.exec(w)?.[1].toLowerCase()).filter((w) => w !== undefined);
+  const names = words.map((w) => LATIN_WORD.exec(w)?.[1]).filter((w) => w !== undefined);
+  const latin = names.map((w) => w.toLowerCase());
   const korean = words.filter((w) => /\p{Script=Hangul}/u.test(w)).length;
   const chinese = (prose.match(ZH_GLUE) ?? []).length;
   const other = latin.filter((w) => EN_GLUE.has(w)).length + korean;
+  const zhOnly = (prose.match(ZH_ONLY) ?? []).length;
   // A quoted name has a run of hiragana or two ("フォルダを開く"), among English, Korean or Chinese words, so it takes
-  // twice as many runs as those words for the particles and endings of a Japanese sentence. With no hiragana
-  // ("ビルド完了") it is Japanese when it has none of those words and no more Latin words than runs of katakana.
+  // twice as many runs as those words for the particles and endings of a Japanese sentence; "を" right after a Latin
+  // word ("build をして") is such a sentence by itself. With no hiragana and none of those words, it is Japanese when it
+  // has no more Latin words than runs of katakana ("ビルド完了"), starts in katakana ("ビルド完了：all tests passed"),
+  // or its Latin words are all capitalized names ("Claude Code セットアップ完了").
   if (kana) {
     const hiragana = (prose.match(/\p{Script=Hiragana}+/gu) ?? []).length;
-    const foreign = other + (prose.match(ZH_ONLY) ?? []).length;
-    if (hiragana > 2 * foreign || (!hiragana && !foreign && (prose.match(/[\p{Script=Katakana}ー]+/gu) ?? []).length >= latin.length)) return "ja";
+    if (hiragana > 2 * (other + zhOnly) || /\p{Script=Latin}\s*を/u.test(prose)) return "ja";
+    if (!hiragana && !other && !zhOnly && !/[我把]/.test(prose)) {
+      const katakana = (prose.match(/[\p{Script=Katakana}ー]+/gu) ?? []).length;
+      if (katakana >= latin.length || /^\s*\p{Script=Katakana}/u.test(prose) || names.every((w) => /^\p{Lu}/u.test(w))) return "ja";
+    }
   }
   // Neither, as in "版本 v1.5.1 发布": Han characters against plain Latin words.
   const han = (prose.match(/\p{Script=Han}/gu) ?? []).length;
   // Hangul counts too, so a Korean answer with a few Han characters is not read as Chinese.
   const hangul = (prose.match(/\p{Script=Hangul}/gu) ?? []).length;
-  if (chinese !== other ? chinese > other : han > latin.length + hangul) return "zh-CN";
+  // Beside kana, the marks and characters Japanese writes too (了, 的, "、。") do not say Chinese by themselves.
+  if ((!kana || zhOnly || /[我把]/.test(prose)) && (chinese !== other ? chinese > other : han > latin.length + hangul)) return "zh-CN";
   if (/^zh/i.test(voice)) return "zh-CN";
   // Korean words outnumber the Latin words and the runs of Han characters it quotes ("README.md 파일의 大韓民國 표기를 고쳤습니다.").
   if (multilingual && korean > latin.length + (prose.match(/\p{Script=Han}+/gu) ?? []).length) return "ko";

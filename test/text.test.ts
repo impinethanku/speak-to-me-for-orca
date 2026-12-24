@@ -161,6 +161,13 @@ test("a little quoted kana does not make a reply Japanese, the words around it d
       "README.md を更新し、build と test を実行しました。",
       "PR をマージして deploy しました",
       "git push しました",
+      // Product and command names around a word or two of Japanese.
+      "Claude Code セットアップ完了",
+      "CI パス、PR OK",
+      "ビルド完了：all tests passed",
+      "Pull Request マージ",
+      "Run the build をしてください",
+      "The API を fix しました",
     ]],
     ["en", [
       "I renamed the カタカナ button and fixed the tests.",
@@ -169,6 +176,7 @@ test("a little quoted kana does not make a reply Japanese, the words around it d
       "The button now says ありがとうございます.",
       "Renamed 設定 to フォルダを開く.",
       "I changed the menu to ファイルを開いて保存する.",
+      "The strings are: ひらく、とじる、もどる。",
     ]],
     ["ko", [
       "버튼 이름을 カタカナ로 바꿨습니다.",
