@@ -218,7 +218,7 @@ Speak to Me 也可以朗读已配对的 Orca 服务器上的会话，例如通�
 <summary><b>它读取和保存什么</b></summary>
 
 - 它读取 Orca 的聊天数据库（Windows 上位于 `%APPDATA%\orca`）、Orca 的窗口布局（用于判断当前显示哪个聊天）、Agent 文件夹中的 `bot.json`（用于读取名称），以及 Claude Code 和 Codex 的终端会话记录文件。
-- 它把设置保存在面板中、临时文件夹中的两个小文件（`speak-to-me-prefs.json` 和 `speak-to-me-muted.json`），以及你在 Orca 自己的 `~/.orca/keybindings.json` 中修改的快捷键。
+- 它把面板设置和静音开关保存为 `prefs.json` 和 `muted.json` 两个小文件，放在 Orca 数据文件夹内的 `speak-to-me` 文件夹中；你修改的快捷键保存在 Orca 自己的 `~/.orca/keybindings.json` 中。如果你填写了 TTS 服务器的 API 密钥，它保存在 `prefs.json` 里。删除插件后 `speak-to-me` 文件夹仍会保留，请自行删除：Windows 上是 `%APPDATA%\orca\speak-to-me`，Mac 上是 `~/Library/Application Support/orca/speak-to-me`，Linux 上是 `~/.config/orca/speak-to-me`。以上是默认位置；如果你的 Orca 使用其他数据文件夹（`ORCA_USER_DATA_PATH` 或 `ORCA_USER_DATA`），请删除其中的 `speak-to-me` 文件夹。如果临时文件夹中还留有 `speak-to-me-prefs.json`，也请删除：1.5.1 及更早版本把设置保存在那里，里面可能有 API 密钥。
 - 完全访问权限意味着它以你的账户作为普通程序运行。它用这些权限读取上述文件、访问语音服务、播放声音（Windows 和 Linux 上使用 `ffplay`，Mac 上使用 `afplay`），以及生成离线语音（Windows 上使用 PowerShell，Mac 上使用 `say`，Linux 上使用 `espeak-ng` 或 `flite`，或上面的其他引擎）。
 
 </details>

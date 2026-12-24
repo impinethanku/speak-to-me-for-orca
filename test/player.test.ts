@@ -6,8 +6,8 @@ import { test } from "node:test";
 import { ko } from "../src/locales/ko.ts";
 import { filePlayer, fixturePlayer, PlayerError, type Player } from "../src/player.ts";
 
-// The module keeps its settings in the temp folder; point it at an empty one before loading it.
-const temp = (process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-test-")));
+// The module keeps its settings in Orca's data folder; point it at an empty one before loading it.
+const temp = (process.env.TEMP = process.env.TMP = process.env.TMPDIR = process.env.ORCA_USER_DATA_PATH = mkdtempSync(join(tmpdir(), "speak-to-me-test-")));
 const background = await import("../src/background.ts");
 
 const never = new AbortController().signal;
@@ -161,9 +161,8 @@ test("a GPT-SoVITS voice is read through the worker as OGG, and its player is cl
     const { player, settle } = await readWithGpt("Short.", async () => "OggS");
     await settle(() => !background.readingNow());
     assert.deepEqual(player, { formats: ["ogg"], written: ["OggS"], ended: 1, stopped: 0 });
-    // The settings went to this test's own folder, not to the real file in the temp folder.
-    assert.equal(tmpdir(), temp);
-    assert.ok(existsSync(join(temp, "speak-to-me-prefs.json")));
+    // The settings went to this test's own folder, not to the real one in Orca's data folder.
+    assert.ok(existsSync(join(temp, "speak-to-me", "prefs.json")));
   } finally {
     background.stop();
   }

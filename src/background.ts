@@ -4,11 +4,12 @@
  * settings it uses; when no visible panel has reported for a few seconds, the worker takes over,
  * makes the speech itself and plays it with ffplay, without a window.
  */
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { botFolder } from "./bots.ts";
+import { orcaDir } from "./sources/chat.ts";
 import { createPlayer, playOnce, PlayerError, type AudioFormat, type Player } from "./player.ts";
 import type { Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
@@ -95,12 +96,18 @@ const HNS = 1e7;
 /** How much of the bot name and the chat title the status bar shows unless the panel says otherwise. */
 export const BAR_BOT = 2;
 export const BAR_TITLE = 6;
-const PREFS_FILE = join(tmpdir(), "speak-to-me-prefs.json");
+/** The plugin's own folder in Orca's data folder, which survives a restart; the temp folder does not. */
+const DATA_DIR = join(orcaDir(), "speak-to-me");
+const PREFS_FILE = join(DATA_DIR, "prefs.json");
+const MUTE_FILE = join(DATA_DIR, "muted.json");
+/** Where the settings and the mute switch were kept until 1.5.1, so a copy left there is moved once. */
+const OLD_PREFS_FILE = join(tmpdir(), "speak-to-me-prefs.json");
+const OLD_MUTE_FILE = join(tmpdir(), "speak-to-me-muted.json");
 
 /**
- * The settings carry the TTS server's API key, and on Linux the temp folder is shared by every user.
+ * The settings carry the TTS server's API key, and the folder may be shared by every user.
  * The file is kept to its owner (0600, also when an older copy was readable by all), and a file someone
- * else put there, or a link, is neither read nor written. Windows has no such modes and its temp
+ * else put there, or a link, is neither read nor written. Windows has no such modes and its data
  * folder is per user, so there the file is read and written as before.
  */
 const OWNER_ONLY = process.platform !== "win32";
@@ -110,7 +117,7 @@ function openOwn(file: string, flags: number): number {
   try {
     const stats = fstatSync(fd);
     if (!stats.isFile() || (process.getuid && stats.uid !== process.getuid())) throw new Error(`${file} is not this user's own file`);
-    // A second name for one of this user's files (a hard link someone else made in the temp folder): not ours to overwrite.
+    // A second name for one of this user's files (a hard link someone else made): not ours to overwrite.
     if (stats.nlink !== 1) throw new Error(`${file} has other links`);
     if (stats.mode & 0o077) fchmodSync(fd, 0o600);
     return fd;
@@ -136,6 +143,8 @@ export function readPrivate(file: string): string | undefined {
 }
 /** Writes the file for its owner alone; throws rather than write into someone else's file. */
 export function writePrivate(file: string, text: string) {
+  // Made here, not when the module loads, so only a write touches the data folder.
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   if (!OWNER_ONLY) return writeFileSync(file, text);
   const fd = openOwn(file, constants.O_WRONLY | constants.O_CREAT);
   try {
@@ -146,17 +155,52 @@ export function writePrivate(file: string, text: string) {
   }
 }
 
+/** Whether the text is a whole file: a write that was cut off leaves it empty or half written. */
+const whole = (text: string | undefined) => {
+  try {
+    JSON.parse(text ?? "");
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Moves a file kept in the temp folder to the data folder, so settings saved before this are kept and no
+ * copy of the key stays behind. When both are there, the one written last wins: an older version run
+ * again writes only the temp folder. Gives the old file's text when that one won, so it is used even when
+ * it could not be moved.
+ */
+function adopt(oldFile: string, newFile: string, usable = whole): string | undefined {
+  let won: string | undefined;
+  try {
+    // None, or one that is not this user's own: left alone.
+    const text = readPrivate(oldFile);
+    if (text === undefined) return;
+    if (usable(text) && (!usable(readPrivate(newFile)) || statSync(oldFile).mtimeMs > statSync(newFile).mtimeMs)) {
+      won = text;
+      writePrivate(newFile, text);
+    }
+    unlinkSync(oldFile);
+  } catch {
+    // Not moved or not removed: tried again at the next start.
+  }
+  return won;
+}
+const oldPrefs = adopt(OLD_PREFS_FILE, PREFS_FILE);
+// Reading is off when the mute file is there, whatever it holds.
+const oldMute = adopt(OLD_MUTE_FILE, MUTE_FILE, (text) => text !== undefined);
+
 let deps: Deps | undefined;
 let prefs: Prefs | undefined = (() => {
   try {
-    const text = readPrivate(PREFS_FILE);
+    const text = oldPrefs ?? readPrivate(PREFS_FILE);
     return text === undefined ? undefined : (JSON.parse(text) as Prefs);
   } catch {
     return undefined;
   }
 })();
-const MUTE_FILE = join(tmpdir(), "speak-to-me-muted.json");
-let muted = existsSync(MUTE_FILE);
+let muted = oldMute !== undefined || existsSync(MUTE_FILE);
 let panelSeen = 0;
 /** When the panel last pulsed, visible or not, and whether it is playing a reply itself. */
 let panelPulsed = 0;
@@ -335,8 +379,15 @@ export async function toggleMuted() {
 export async function setMuted(next: boolean, announce = false) {
   if (next === muted) return;
   muted = next;
+  // A copy still in the temp folder, one that could not be removed at the start, would turn reading off again.
+  if (!muted)
+    try {
+      if (readPrivate(OLD_MUTE_FILE) !== undefined) unlinkSync(OLD_MUTE_FILE);
+    } catch {
+      // only matters after a restart
+    }
   try {
-    if (muted) writeFileSync(MUTE_FILE, "true");
+    if (muted) writePrivate(MUTE_FILE, "true");
     else await unlink(MUTE_FILE);
   } catch {
     // only matters after a restart

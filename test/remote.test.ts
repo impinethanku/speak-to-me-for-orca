@@ -6,8 +6,8 @@ import { mock, test } from "node:test";
 import type { Reply } from "../src/replies.ts";
 import { conversationForSession, conversations, follow, latestReplies, remoteChats, remoteId, remoteParts, toReplies, type Exec, type Followed, type RemoteAgent, type RemoteConversation, type RemoteRead } from "../src/sources/remote.ts";
 
-// The background reader keeps its settings in the temp folder; point it at an empty one before loading it.
-process.env.TEMP = process.env.TMP = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
+// The background reader keeps its settings in Orca's data folder; point it and the temp folder at an empty one before loading it.
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = process.env.ORCA_USER_DATA_PATH = mkdtempSync(join(tmpdir(), "speak-to-me-test-"));
 const background = await import("../src/background.ts");
 
 const agent: RemoteAgent = {
