@@ -13,6 +13,7 @@ import { createPlayer, playOnce, PlayerError, type AudioFormat, type Player } fr
 import type { Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
 import { speechLangOf, splitSentences, type SpeechLang } from "./text.ts";
+import { remoteParts } from "./sources/remote.ts";
 import { errorIn, localeOf, translate, type Locale } from "./i18n.ts";
 import { normalizeLang } from "./lang.ts";
 import { isApiVoice, isOfflineVoice, mayFallBack, type ServerConfig } from "./voices.ts";
@@ -347,15 +348,18 @@ export async function setMuted(next: boolean, announce = false) {
 }
 
 /**
- * The on/off note is said in the panel's language when the voice is known to read it: for Chinese, a
- * Chinese online voice or a multilingual one. Only an online voice's name says its languages; an offline
- * or server voice may read English only, so it says the note in English, which every voice reads. So
- * does a voice told to read another language (Language set to ko-KR): it would read the Chinese as that.
+ * The on/off note is said in the panel's language when the voice is known to read it: an online voice of
+ * that language (zh- for Chinese, ko- for Korean) or a multilingual one. Only an online voice's name says its
+ * languages; an offline or server voice may read English only, so it says the note in English, which every
+ * voice reads. So does a voice told to read another language (Language set to ko-KR on a Chinese panel): it
+ * would read the note as that.
  */
 function noteLocale(voice: string, lang?: string): Locale {
-  if (currentLocale() !== "zh-CN" || isOfflineVoice(voice) || isApiVoice(voice)) return "en";
-  if (!/^zh/i.test(normalizeLang(lang) ?? "zh")) return "en";
-  return /^zh-/i.test(voice) || /Multilingual/.test(voice) ? "zh-CN" : "en";
+  const locale = currentLocale();
+  if (locale === "en" || isOfflineVoice(voice) || isApiVoice(voice)) return "en";
+  const language = locale.slice(0, 2);
+  if ((normalizeLang(lang) ?? language).slice(0, 2).toLowerCase() !== language) return "en";
+  return voice.toLowerCase().startsWith(`${language}-`) || /Multilingual/.test(voice) ? locale : "en";
 }
 
 /** A spoken note whose speech takes longer than this is dropped: heard late, it would only confuse. */
@@ -435,8 +439,8 @@ const isReady = (r: Reply) => r.ready ?? r.done;
 
 /** `fresh`: a remote chat that appeared after its server was first listed. */
 type Chat = { id: string; epoch: string; title: string; home?: string; fresh?: boolean };
-/** Chat id -> its revision when last read. */
-const seen = new Map<string, string>();
+/** Chat id -> its revision when last read, and the epoch it was read in. */
+const seen = new Map<string, { rev: string; epoch: string }>();
 /** Chats whose newest reply is not ready yet: looked at every tick until it is. */
 const pending = new Set<string>();
 /** Chats whose replies could not be read last time, so the log says it once. */
@@ -595,6 +599,13 @@ async function tick() {
       // "Look around" runs write suggestions, not replies to the person.
       chats = (await deps.chats()).filter((c) => c.title !== "Look around");
       chatsAt = Date.now();
+      // A server taken out of the settings starts over when it is added again. One that only fails to list keeps its place.
+      const listed = new Set(chats.map((c) => c.id));
+      for (const kept of [seen, unreadable, retryAt])
+        for (const id of kept.keys()) {
+          const server = listed.has(id) ? undefined : remoteParts(id)?.environment;
+          if (server !== undefined && !prefs.remoteEnvironments?.includes(server)) kept.delete(id);
+        }
     }
     const revs = await deps.revisions();
     // The person wrote again in the chat being read: the reply is old news, stop reading it.
@@ -614,9 +625,11 @@ async function tick() {
       const rev = revs.get(sid) ?? "";
       // A remote chat's epoch changes when its server is taken out of the settings and added again:
       // it is then seen for the first time, and what it said meanwhile is not read out.
-      const known = chat.id.startsWith("remote:") ? `${chat.id}|${chat.epoch}` : chat.id;
-      const first = !seen.has(known);
-      if (!first && seen.get(known) === rev && !pending.has(chat.id)) continue;
+      const last = seen.get(chat.id);
+      const first = !last || (chat.id.startsWith("remote:") && last.epoch !== chat.epoch);
+      // Added again before a list without it came: it starts over all the same.
+      if (first && last) for (const kept of [seen, unreadable, retryAt]) kept.delete(chat.id);
+      if (!first && last.rev === rev && !pending.has(chat.id)) continue;
       let list: Reply[] | undefined;
       try {
         list = await deps.chatReplies(sid, chat.epoch);
@@ -628,7 +641,7 @@ async function tick() {
       }
       if (!list) continue; // a remote chat not read yet: unseen until it is
       unreadable.delete(chat.id);
-      seen.set(known, rev);
+      seen.set(chat.id, { rev, epoch: chat.epoch });
       const newest = list.at(-1);
       // A stopped chat without a final answer is looked at again when its revision changes.
       if (newest && !isReady(newest) && !newest.idle) pending.add(chat.id);
@@ -735,7 +748,7 @@ async function tick() {
     const says = conversationId !== chat.id && !introduced.has(reply.id);
     const waits = prefs.sayWaited && waited >= 90_000;
     // Made again in the usual voice's language when the bot's own voice fails (see read).
-    const intro = (l: SpeechLang) => (!says ? "" : waits ? translate(l === "zh" ? "zh-CN" : "en", "speech.fromWaited", { bot: botName(chat), ago: timeAgo(waited, l) }) : translate(l === "zh" ? "zh-CN" : "en", "speech.from", { bot: botName(chat) }));
+    const intro = (l: SpeechLang) => (!says ? "" : waits ? translate(l, "speech.fromWaited", { bot: botName(chat), ago: timeAgo(waited, l) }) : translate(l, "speech.from", { bot: botName(chat) }));
     deps.log(`Speak to Me: reading ${note ? "a note from " : interrupt ? "a question from " : ""}${reply.id}`);
     void read(reply, { from: intro(lang), intro, only, lang, tone: interrupt ? "question" : note ? "note" : undefined, source: { sid, rev: revs.get(sid), asked }, voice: voiceOf(chat), label: chatLabel(chat), chat, again: () => readAgain(next), item: next });
   } catch (error) {
@@ -755,7 +768,7 @@ function shifted(value: string, delta: number, unit: string): string {
 
 /** "a minute ago", "three minutes ago", hours past sixty: for the spoken intro of a waiting reply, in its language. */
 function timeAgo(ms: number, lang: SpeechLang): string {
-  const t = (key: "time.minuteAgo" | "time.minutesAgo" | "time.hourAgo" | "time.hoursAgo", params?: Record<string, number>) => translate(lang === "zh" ? "zh-CN" : "en", key, params);
+  const t = (key: "time.minuteAgo" | "time.minutesAgo" | "time.hourAgo" | "time.hoursAgo", params?: Record<string, number>) => translate(lang, key, params);
   const m = Math.round(ms / 60_000);
   if (m < 60) return m <= 1 ? t("time.minuteAgo") : t("time.minutesAgo", { n: m });
   const h = Math.round(m / 60);
@@ -764,6 +777,9 @@ function timeAgo(ms: number, lang: SpeechLang): string {
 
 /** The voice service failed before a word was heard: the reply waits and is tried again. False when it was tried enough. */
 function readAgain(item: Queued): boolean {
+  // Its server was taken out of the settings, or its session started over, while the voice was being made: it is
+  // dropped, on its last try too, and what the chat says since does not wait for it.
+  if (seen.get(item.chat.id)?.epoch !== item.chat.epoch) return true;
   const wait = VOICE_RETRY_MS[item.failed ?? 0];
   if (wait === undefined) return false;
   // A newer reply of that chat is already waiting; the old one is not worth a second try.
@@ -829,7 +845,7 @@ async function readGptSovits(parts: string[], prosody: { voice: string; rate: st
     if (!signal.aborted) setProblem("");
   } catch (error) {
     if (signal.aborted) return;
-    if (heardSome) setProblem((error as Error).message);
+    if (heardSome) setProblem(errorIn(currentLocale(), error));
     else unread(error as Error);
     // Let the player finish what it already has and close; left open, it would wait for more forever.
     await stream?.end().catch(() => {});

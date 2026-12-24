@@ -94,6 +94,20 @@ test("sherpa lists a Piper model with only espeak-ng-data, passes only what the 
   assert.equal(sherpaArgs(vits, "Hello.", "+0%", "out.wav").at(-1), "Hello.");
 });
 
+test("the text a custom command gets is the text as it is, whatever it holds", async () => {
+  const before = process.env.SPEAK_TO_ME_TTS_CMD;
+  // The test's own Node stands in for an engine: what it is given for {text} is what it writes as its audio.
+  process.env.SPEAK_TO_ME_TTS_CMD = `"${process.execPath}" -e "require('node:fs').writeFileSync(process.argv[1], process.argv[2])" {out} {text}`;
+  const text = "It costs $$5, then $& and $` and $'.";
+  try {
+    const clip = await offlineSynthesize(text, { voice: "custom:default", rate: "+0%", pitch: "+0Hz", volume: "+0%" });
+    assert.equal(Buffer.from(clip.audio).toString("utf8"), text);
+  } finally {
+    if (before === undefined) delete process.env.SPEAK_TO_ME_TTS_CMD;
+    else process.env.SPEAK_TO_ME_TTS_CMD = before;
+  }
+});
+
 test("an offline engine's failure is shown in the panel's language, with the engine's own words as they are", async () => {
   const before = process.env.SPEAK_TO_ME_TTS_CMD;
   // The test's own Node stands in for an engine that fails.

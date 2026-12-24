@@ -1172,6 +1172,40 @@ test("a Chinese reply that waited long says who and how long in Chinese, with th
   assert.match(answerR, /^来自 R61000000，\d+ 分钟前。 ?我改好了。/);
 });
 
+test("who a reply is from is said in the voice's own language", async () => {
+  const intros: [string, RegExp][] = [
+    ["ko-KR-SunHiNeural", /^R\d+ 답입니다\. /],
+    ["ja-JP-NanamiNeural", /^R\d+ から。/],
+    ["es-ES-ElviraNeural", /^De R\d+\. /],
+    ["fr-FR-DeniseNeural", /^Envoyé par R\d+\. /],
+    ["de-DE-KatjaNeural", /^Von R\d+\. /],
+  ];
+  let now = 64_000_000;
+  for (const [voice, intro] of intros) {
+    const spoken = await waitingBehind((now += 100_000), { voice }, 3, false);
+    const answerR = spoken.find((t) => t.includes("Answer in R"));
+    assert.ok(answerR, `${voice}: R was read: ${JSON.stringify(spoken)}`);
+    assert.match(answerR, intro, voice);
+  }
+});
+
+test("who a waiting reply is from, and how long it waited, is said in the voice's own language", async () => {
+  const intros: [string, RegExp][] = [
+    ["ko-KR-SunHiNeural", /^R\d+, \d+분 전 답입니다\. /],
+    ["ja-JP-NanamiNeural", /^R\d+ から、\d+ 分前。/],
+    ["es-ES-ElviraNeural", /^De R\d+, hace \d+ minutos\. /],
+    ["fr-FR-DeniseNeural", /^Envoyé par R\d+, il y a \d+ minutes\. /],
+    ["de-DE-KatjaNeural", /^Von R\d+, vor \d+ Minuten\. /],
+  ];
+  let now = 63_000_000;
+  for (const [voice, intro] of intros) {
+    const spoken = await waitingBehind((now += 100_000), { sayWaited: true, voice }, 95, false);
+    const answerR = spoken.find((t) => t.includes("Answer in R"));
+    assert.ok(answerR, `${voice}: R was read: ${JSON.stringify(spoken)}`);
+    assert.match(answerR, intro, voice);
+  }
+});
+
 test("a waiting reply's intro is in the language of what is read of it, not of its answer", async () => {
   const pending = { ready: false, done: false, idle: false } as Partial<Reply>;
   // An English answer under way, with a note in Chinese, and the other way round.
@@ -1670,6 +1704,50 @@ test("the spoken on/off note follows the panel's language when the voice can rea
   }
 });
 
+test("the spoken on/off note is said in Korean, Japanese, Spanish, French or German when the voice can read it", async () => {
+  const notes: string[] = [];
+  background.start({
+    chats: async () => [],
+    revisions: async () => new Map(),
+    chatReplies: async () => [],
+    lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: "", fingerprint: "" }),
+    replies: async () => [],
+    speak: async (input) => {
+      notes.push((input as { text: string }).text);
+      throw new Error("no sound in tests");
+    },
+    synth: () => new Promise(() => {}),
+    log: () => {},
+  });
+  const heard = async (locale: string, voice: string, lang?: string) => {
+    background.panelPulse(false, { ...(prefs as object), locale, voice, lang } as never);
+    notes.length = 0;
+    await background.toggleMuted();
+    await background.toggleMuted();
+    return notes.join(" ");
+  };
+  const english = "Speak to Me off. Speak to Me on.";
+  try {
+    assert.equal(await heard("ko", "ko-KR-SunHiNeural"), "Speak to Me 꺼짐. Speak to Me 켜짐.");
+    assert.equal(await heard("ko-KR", "en-US-AvaMultilingualNeural"), "Speak to Me 꺼짐. Speak to Me 켜짐.");
+    assert.equal(await heard("ja", "ja-JP-NanamiNeural"), "Speak to Me オフ。 Speak to Me オン。");
+    assert.equal(await heard("es-419", "es-MX-DaliaNeural"), "Speak to Me desactivado. Speak to Me activado.");
+    assert.equal(await heard("fr-CA", "fr-CA-SylvieNeural"), "Speak to Me désactivé. Speak to Me activé.");
+    assert.equal(await heard("de", "de-DE-KatjaNeural"), "Speak to Me aus. Speak to Me an.");
+    // A voice of another language, an English-only, offline or server voice says it in English.
+    assert.equal(await heard("ko", "ja-JP-NanamiNeural"), english);
+    assert.equal(await heard("ko", "en-US-AriaNeural"), english);
+    assert.equal(await heard("ja", "say:Kyoko"), english);
+    assert.equal(await heard("de", "api:alloy"), english);
+    // So does a voice told to read another language.
+    assert.equal(await heard("ko", "en-US-AvaMultilingualNeural", "ja-JP"), english);
+    assert.equal(await heard("ko", "en-US-AvaMultilingualNeural", "ko-KR"), "Speak to Me 꺼짐. Speak to Me 켜짐.");
+  } finally {
+    background.stop();
+  }
+});
+
 test("a spoken on or off note that the voice is slow to make does not hold up the next reply", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 41_000_000 });
   const run = async (seconds: number) => {
@@ -1778,4 +1856,277 @@ test("a Chinese sentence that ends in a Chinese stop gets no full stop after it"
     assert.doesNotMatch(heard, /[。！？：；][”’」』）】]*\./);
     // A sentence with no stop still gets one, as before.
     assert.match(heard, /下一步没有标点\./);
+  }));
+
+/**
+ * One chat on a paired server, read by the reader with a stand-in for everything around it. Its epoch stays the same
+ * unless a test changes it, so only what the reader itself keeps of the chat decides what is new. `list` is what the servers answer with.
+ */
+async function pairedChat(now: number, during: (at: {
+  id: string;
+  run: (seconds: number) => Promise<void>;
+  servers: (names: string[]) => void;
+  tell: (rev: string, ...answers: string[]) => void;
+  state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; fail?: (why?: string) => void };
+  spoken: string[];
+  logs: string[];
+}) => Promise<void>) {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now });
+  const run = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1_000);
+      for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const id = `remote:${encodeURIComponent("My Server: 1")}:kept-${now}`;
+  const state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; fail?: (why?: string) => void } = { listed: true, ready: true, unreadable: false, voice: true, epoch: 1 };
+  const spoken: string[] = [];
+  const logs: string[] = [];
+  let rev = "1";
+  let replies: Reply[] = [];
+  const tell = (next: string, ...answers: string[]) => {
+    rev = next;
+    replies = answers.map((answer) => ({ ...reply("x", "1"), id: `${id}:${answer}`, conversationId: id, answer, full: answer }));
+  };
+  tell("1", "Old.");
+  background.start({
+    chats: async () => (state.listed ? [{ id, epoch: `remote:${state.epoch}`, title: "Paired" }] : []),
+    revisions: async () => new Map(state.listed ? [[id, rev]] : []),
+    chatReplies: async () => {
+      if (state.unreadable) throw new Error("no answer");
+      return replies.map((r) => (state.ready ? r : { ...r, done: false, idle: false, ready: false }));
+    },
+    lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: null, fingerprint: "" }),
+    replies: async () => [],
+    speak: () => new Promise(() => {}),
+    synth: (text) => (spoken.push(text), state.voice ? new Promise((_, reject) => (state.fail = (why = "offline") => reject(new Error(why)))) : Promise.reject(new Error("offline"))),
+    log: (line) => void logs.push(line),
+  });
+  const servers = (remoteEnvironments: string[]) => background.panelPulse(false, { ...(prefs as object), remoteEnvironments } as never);
+  servers(["My Server: 1"]);
+  try {
+    await run(7);
+    assert.deepEqual(spoken, [], "what it held when it was first seen is history");
+    await during({ id, run, servers, tell, state, spoken, logs });
+  } finally {
+    background.stop();
+    servers([]);
+    mock.timers.reset();
+  }
+}
+
+test("a chat of a server taken out of the settings is seen for the first time when the server is added again", () =>
+  pairedChat(300_000_000, async ({ run, servers, tell, state, spoken }) => {
+    servers([]);
+    state.listed = false;
+    await run(7);
+    tell("2", "Old.", "Meanwhile.");
+    servers(["My Server: 1"]);
+    state.listed = true;
+    await run(15);
+    assert.deepEqual(spoken, [], "what it said while the server was out is not read");
+    tell("3", "Old.", "Meanwhile.", "Next.");
+    await run(8);
+    assert.deepEqual(spoken, ["From Paired. Next."]);
+  }));
+
+test("a chat of a server that only cannot be listed keeps its place: what it said meanwhile is read when it is back", () =>
+  pairedChat(310_000_000, async ({ run, tell, state, spoken }) => {
+    state.listed = false;
+    await run(20);
+    tell("2", "Old.", "Meanwhile.");
+    state.listed = true;
+    await run(12);
+    assert.deepEqual(spoken, ["From Paired. Meanwhile."]);
+  }));
+
+test("a chat that could not be read is told of again after its server was taken out and added again, not after a listing that failed", () =>
+  pairedChat(320_000_000, async ({ run, servers, tell, state, logs }) => {
+    const told = () => logs.filter((line) => line.includes("could not read a chat")).length;
+    state.unreadable = true;
+    tell("2", "Old.", "New.");
+    await run(7);
+    assert.equal(told(), 1);
+    state.listed = false;
+    await run(7);
+    state.listed = true;
+    await run(7);
+    assert.equal(told(), 1);
+    servers([]);
+    state.listed = false;
+    await run(7);
+    servers(["My Server: 1"]);
+    state.listed = true;
+    await run(7);
+    assert.equal(told(), 2);
+    // Read once more and then not, it is added again before a list without it came: only its epoch says so.
+    state.unreadable = false;
+    await run(2);
+    state.unreadable = true;
+    tell("3", "Old.", "New.", "Newer.");
+    await run(2);
+    assert.equal(told(), 3);
+    servers([]);
+    servers(["My Server: 1"]);
+    state.epoch = 2;
+    await run(7);
+    assert.equal(told(), 4);
+  }));
+
+test("the wait after a failed voice does not outlive the server: a reply after it is added again is read at once", () =>
+  pairedChat(330_000_000, async ({ run, servers, tell, state, spoken, logs }) => {
+    state.voice = false;
+    tell("2", "Old.", "Failing.");
+    // It fails, is tried again five seconds later and then waits twenty.
+    const tries = () => logs.filter((line) => line.includes("reading ")).length;
+    for (let i = 0; i < 20 && tries() < 2; i++) await run(1);
+    assert.equal(tries(), 2);
+    servers([]);
+    state.listed = false;
+    await run(6);
+    servers(["My Server: 1"]);
+    state.listed = true;
+    await run(6);
+    state.voice = true;
+    spoken.length = 0;
+    tell("3", "Old.", "Failing.", "Next.");
+    await run(5);
+    assert.deepEqual(spoken, ["From Paired. Next."]);
+  }));
+
+test("nor when the server is added again before the next list of chats", () =>
+  pairedChat(335_000_000, async ({ run, servers, tell, state, spoken, logs }) => {
+    state.voice = false;
+    tell("2", "Old.", "Failing.");
+    const tries = () => logs.filter((line) => line.includes("reading ")).length;
+    for (let i = 0; i < 20 && tries() < 2; i++) await run(1);
+    assert.equal(tries(), 2);
+    // The list never comes without the chat: only its epoch says that the server was out.
+    servers([]);
+    servers(["My Server: 1"]);
+    state.epoch = 2;
+    await run(6);
+    state.voice = true;
+    spoken.length = 0;
+    tell("3", "Old.", "Failing.", "Next.");
+    await run(5);
+    assert.deepEqual(spoken, ["From Paired. Next."]);
+  }));
+
+test("nor when the voice being made fails only after the server was added again", () =>
+  pairedChat(337_000_000, async ({ run, servers, tell, state, spoken, logs }) => {
+    state.voice = false;
+    tell("2", "Old.", "Failing.");
+    const tries = () => logs.filter((line) => line.includes("reading ")).length;
+    for (let i = 0; i < 20 && tries() < 1; i++) await run(1);
+    // Its second try is still being made while the server is taken out and added again: failing then waits twenty seconds.
+    state.voice = true;
+    for (let i = 0; i < 20 && tries() < 2; i++) await run(1);
+    assert.equal(tries(), 2);
+    servers([]);
+    servers(["My Server: 1"]);
+    state.epoch = 2;
+    await run(6);
+    state.voice = false;
+    state.fail!();
+    await run(1);
+    state.voice = true;
+    spoken.length = 0;
+    tell("3", "Old.", "Failing.", "Next.");
+    await run(5);
+    assert.deepEqual(spoken, ["From Paired. Next."]);
+  }));
+
+test("the voice failing on an old reply of a server taken out meanwhile is no problem to show", () =>
+  pairedChat(338_000_000, async ({ run, servers, tell, state, spoken }) => {
+    const problems = new Set<string>();
+    background.watchState(({ problem }) => void problems.add(problem));
+    try {
+      tell("2", "Old.", "Failing.");
+      for (let i = 0; i < 20 && !spoken.length; i++) await run(1);
+      assert.equal(spoken.length, 1);
+      // Its voice is still being made while the server is taken out and its chat goes from the list.
+      servers([]);
+      state.listed = false;
+      await run(6);
+      // Made again at once, it fails for good.
+      for (let i = 0; i < 2; i++) {
+        state.fail!("the old server's voice failed");
+        await run(1);
+      }
+      assert.ok(!background.readingNow(), "the failed reply is still being read");
+      assert.ok(!problems.has("the old server's voice failed"), "the status bar shows it");
+    } finally {
+      background.watchState(() => {});
+    }
+  }));
+
+test("nor when the voice fails on its last try after the server was taken out", () =>
+  pairedChat(339_000_000, async ({ run, servers, tell, state, spoken, logs }) => {
+    const problems = new Set<string>();
+    background.watchState(({ problem }) => void problems.add(problem));
+    try {
+      state.voice = false;
+      tell("2", "Old.", "Failing.");
+      const tries = () => logs.filter((line) => line.includes("reading ")).length;
+      for (let i = 0; i < 20 && tries() < 2; i++) await run(1);
+      // The third try, the last one there is, is still being made while the server is taken out.
+      state.voice = true;
+      for (let i = 0; i < 40 && tries() < 3; i++) await run(1);
+      assert.equal(tries(), 3);
+      servers([]);
+      state.listed = false;
+      await run(6);
+      for (let i = 0; i < 2; i++) {
+        state.fail!("the old server's voice failed");
+        await run(1);
+      }
+      assert.ok(!background.readingNow(), "the failed reply is still being read");
+      assert.ok(!problems.has("the old server's voice failed"), "the status bar shows it");
+    } finally {
+      background.watchState(() => {});
+    }
+  }));
+
+test("the voice failing on the last try of a chat that is still there is a problem to show", () =>
+  pairedChat(345_000_000, async ({ run, tell, state, logs }) => {
+    const problems = new Set<string>();
+    background.watchState(({ problem }) => void problems.add(problem));
+    try {
+      state.voice = false;
+      tell("2", "Old.", "Failing.");
+      const tries = () => logs.filter((line) => line.includes("reading ")).length;
+      for (let i = 0; i < 40 && tries() < 3; i++) await run(1);
+      assert.equal(tries(), 3);
+      assert.ok(problems.has("offline"), "the status bar does not show it");
+    } finally {
+      background.watchState(() => {});
+    }
+  }));
+
+test("a reply still being written is read when it is done after a listing that failed, not after its server was taken out and added again", () =>
+  pairedChat(340_000_000, async ({ run, servers, tell, state, spoken }) => {
+    state.ready = false;
+    tell("2", "Old.", "Being written.");
+    await run(2);
+    state.listed = false;
+    await run(7);
+    state.listed = state.ready = true;
+    await run(12);
+    assert.deepEqual(spoken, ["From Paired. Being written."]);
+    background.stopReading();
+    state.ready = false;
+    tell("3", "Old.", "Being written.", "Written meanwhile.");
+    await run(2);
+    servers([]);
+    state.listed = false;
+    await run(7);
+    servers(["My Server: 1"]);
+    state.listed = state.ready = true;
+    await run(15);
+    assert.equal(spoken.length, 1);
+    tell("4", "Old.", "Being written.", "Written meanwhile.", "Next.");
+    await run(8);
+    assert.deepEqual(spoken.slice(1), ["From Paired. Next."]);
   }));

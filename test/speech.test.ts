@@ -103,9 +103,16 @@ test("tables can be mentioned", () => {
 
 test("Chinese code and table insertions are spoken in Chinese", () => {
   const code = "代码：\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n";
-  assert.match(speakable(code, defaultRules, true, "zh"), /请查看聊天中的代码片段。/);
+  assert.match(speakable(code, defaultRules, true, "zh-CN"), /请查看聊天中的代码片段。/);
   const table = "表格：\n\n| A | B |\n|---|---|\n| 1 | 2 |\n";
-  assert.match(speakable(table, { ...defaultRules, tables: "mention" }, true, "zh"), /这里有一张表格，请查看聊天。/);
+  assert.match(speakable(table, { ...defaultRules, tables: "mention" }, true, "zh-CN"), /这里有一张表格，请查看聊天。/);
+});
+
+test("code insertions are spoken in Korean, Japanese, Spanish, French or German when asked", () => {
+  const code = "Code:\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n";
+  assert.match(speakable(code, defaultRules, true, "ko"), /코드는 채팅에서 확인하세요\./);
+  assert.match(speakable(code, defaultRules, true, "ja"), /コードはチャットで確認してください。/);
+  for (const lang of ["es", "fr", "de"] as const) assert.doesNotMatch(speakable(code, defaultRules, true, lang), /See the code snippet/, lang);
 });
 
 test("Chinese link labels that only say to press are left out", () => {

@@ -1,5 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import { close, listVoices, net, ssml, synthesize } from "../src/tts.ts";
 import { errorIn, translate } from "../src/i18n.ts";
 
@@ -143,4 +145,25 @@ test("listVoices keeps only the fields the panel uses", async () => {
 test("SSML declares the voice's language", () => {
   assert.match(ssml("你好", { ...prosody, voice: "zh-CN-XiaoxiaoNeural" }), /xml:lang='zh-CN'/);
   assert.match(ssml("Hello", prosody), /xml:lang='en-US'/);
+});
+test("the preview declares the voice's language, not the one picked for replies", async () => {
+  // The panel's own hear() and make(), run with stand-ins for the page around them.
+  const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const code = stripTypeScriptTypes([/^async function make\([\s\S]*?^}$/m, /^function hear\([\s\S]*?^}$/m].map((part) => part.exec(panel)![0]).join("\n"));
+  let asked: { voice: string; lang?: string } | undefined;
+  const stand = {
+    settings: { voice: "es-ES-ElviraNeural", lang: "en-US", rate: 0, pitch: 0, volume: 0, apiTts: {}, gptsovits: {} },
+    state: "idle", sample: undefined, sampleRequest: undefined, sampleTimer: undefined, voiceList: [],
+    context: { resume() {}, decodeAudioData: async () => ({ duration: 1 }), createBufferSource: () => ({ connect() {}, start() {} }) },
+    request: async (_name: string, input: typeof asked) => ((asked = input), { audio: "", boundaries: [] }),
+    isGptSovitsVoice: () => false, signed: () => "+0%", align: () => [], decodeBase64: () => new ArrayBuffer(0),
+    sampleFor: () => "Hola", gptSovitsSampleLocale: () => undefined, nameOf: () => "", setStatus() {}, t: () => "", errorText: String,
+    REQUEST_TIMEOUT_MS: 1000, SENTENCE_GAP: 0,
+  };
+  const hear = new Function(...Object.keys(stand), `${code}\nreturn hear;`)(...Object.values(stand)) as (delay: number) => void;
+  hear(0);
+  for (let i = 0; i < 50 && !asked; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(asked, "the preview asked for no speech");
+  assert.equal(asked.lang, undefined);
+  assert.match(ssml("Hola", { ...prosody, ...asked }), /xml:lang='es-ES'/);
 });

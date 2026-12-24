@@ -8,14 +8,14 @@
  */
 
 import { align, signed, speechLangOf, splitSentences, stripMarkdown, wordAt, type Boundary, type Sentence, type Word } from "../src/text.ts";
-import { freshVoices, isApiVoice, isOfflineVoice, listedVoice, mayFallBack, offeredVoices, replacementVoice, shownVoiceName, VOICES_WARNING, withModel } from "../src/voices.ts";
+import { freshVoices, isApiVoice, isOfflineVoice, listedVoice, localName, mayFallBack, offeredVoices, replacementVoice, shownVoiceName, VOICES_WARNING, withModel } from "../src/voices.ts";
 import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import type { Conversation, Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
-import { genderName, localeOf, sampleFor, translate, type MessageKey, type Params } from "../src/i18n.ts";
+import { genderName, localeOf, sampleFor, titleList, translate, type MessageKey, type Params } from "../src/i18n.ts";
 import { ago as agoIn } from "../src/ago.ts";
-import { GPTSOVITS_DEFAULTS, gptSovitsListed, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
+import { GPTSOVITS_DEFAULTS, gptSovitsListed, gptSovitsSampleLocale, gptSovitsSaved, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
 
 
 const locale = localeOf(orca.locale || navigator.language);
@@ -129,7 +129,7 @@ const ui = {
 
 const stored = load<Partial<Settings>>("settings", {});
 const MAX_FAVOURITES = 10;
-let settings: Settings = { ...defaults, ...stored, rules: { ...defaultRules, ...(stored.rules ?? {}) } };
+let settings: Settings = { ...defaults, ...stored, rules: { ...defaultRules, ...(stored.rules ?? {}) }, gptsovits: gptSovitsSaved(stored.gptsovits) };
 // Speed, pitch and volume used to be kept per voice. They now stay as set whichever voice is picked:
 // when the voice in use had none, carry over what was set for another.
 const perVoice = (stored as { tuning?: Record<string, typeof NEUTRAL> }).tuning;
@@ -565,7 +565,7 @@ const spokenText = (reply: Reply) => speakable(reply.answer, settings.rules, tru
  * which the word highlight is matched to, so this text never has to line up with the speech.
  */
 const shownText = (reply: Reply, whole: boolean) => {
-  const text = stripMarkdown(reply.answer, locale === "zh-CN" ? "zh" : "en");
+  const text = stripMarkdown(reply.answer, locale);
   return whole ? text : text.replace(/\n\s*\n/g, "\n");
 };
 
@@ -780,7 +780,7 @@ async function pulse() {
     if (typeof muted === "boolean") $<HTMLInputElement>("autoRead").checked = !muted;
     const upnext = $("upnext");
     upnext.hidden = !waiting?.length;
-    upnext.textContent = waiting?.length ? t("replies.upNext", { list: waiting.join("; ") }) : "";
+    upnext.textContent = waiting?.length ? t("replies.upNext", { list: titleList(locale, waiting) }) : "";
     shownBot = bot ?? undefined;
     if (switchShows !== playerBot()) renderVoiceSwitch();
     if (how !== shownHow) {
@@ -1274,7 +1274,7 @@ function hear(delay = 350, voice = settings.voice) {
     setStatus(t("voice.previewing", { name: name ?? t("voice.yourVoice") }));
 
     try {
-      const clip = await make(sampleFor(known?.Locale, name), { ...settings, voice }, controller.signal);
+      const clip = await make(sampleFor(isGptSovitsVoice(voice) ? gptSovitsSampleLocale(settings.gptsovits) : known?.Locale, name), { ...settings, voice, lang: "" }, controller.signal);
       if (controller.signal.aborted || state === "playing" || state === "loading") return;
       const source = (sample = context.createBufferSource());
       source.buffer = clip.buffer;
@@ -1320,7 +1320,7 @@ function renderFavourites() {
   const box = $("favourites");
   const rows = settings.favourites.map((short) => {
     const v = voiceList.find((x) => x.ShortName === short);
-    const name = v ? nameOf(v) : short;
+    const name = v ? nameOf(v) : unlistedName(short);
     const row = document.createElement("div");
     row.className = "fav";
     row.dataset.voice = short;
@@ -1335,7 +1335,7 @@ function renderFavourites() {
     const sub = document.createElement("span");
     sub.className = "fav-sub";
 
-    sub.textContent = isGptSovitsVoice(short) ? t("voice.gptSovits") : v ? `${localeName(v.Locale)} · ${genderName(locale, v.Gender)}` : t("voice.notInList");
+    sub.textContent = !v ? t("voice.notInList") : isGptSovitsVoice(short) ? "" : `${localeName(v.Locale)} · ${genderName(locale, v.Gender)}`;
     // aria-pressed already says so to a screen reader.
 
     const inUse = document.createElement("span");
@@ -1429,6 +1429,9 @@ function dragHandle(tile: HTMLElement, label: string): HTMLElement {
   return handle;
 }
 
+// A long error makes the player taller; the page keeps that much room under its last line.
+new ResizeObserver(([entry]) => document.body.style.setProperty("--player-height", `${entry.target.getBoundingClientRect().height}px`)).observe(document.querySelector(".player")!);
+
 // ---------- quick voice switch in the player ----------
 
 const MANAGE = "__manage__";
@@ -1441,7 +1444,7 @@ function renderVoiceSwitch() {
   const select = $<HTMLSelectElement>("voice-switch");
   const label = (short: string) => {
     const v = voiceList.find((x) => x.ShortName === short);
-    return v ? nameOf(v) : short;
+    return v ? nameOf(v) : unlistedName(short);
   };
   switchShows = playerBot();
   const inUse = voiceFor(switchShows);
@@ -1486,8 +1489,13 @@ const OFFLINE = t("voice.offline");
 const SERVER = t("voice.yourServer");
 const GPTSOVITS = t("voice.gptSovits");
 
-/** The chosen voice when the list does not hold it. A GPT-SoVITS voice is shown by its name, as in the list, not by its id. */
-const chosenVoice = () => new Option(isGptSovitsVoice(settings.voice) ? t("voice.gptSovits") : settings.voice, settings.voice);
+/** The name of a voice the list does not hold, without the engine prefix it is stored with. */
+function unlistedName(short: string): string {
+  return isGptSovitsVoice(short) ? t("voice.gptSovits") : localName(short);
+}
+
+/** The chosen voice when the list does not hold it. */
+const chosenVoice = () => new Option(unlistedName(settings.voice), settings.voice);
 
 /** The listed voices with the server and GPT voices for the current settings: the worker's copy can lag a pulse behind. */
 

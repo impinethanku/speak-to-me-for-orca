@@ -119,7 +119,7 @@ test("stripMarkdown leaves no stray commas or gaps around a table", () => {
 });
 
 test("Chinese code blocks get a Chinese placeholder", () => {
-  assert.equal(stripMarkdown("代码：\n```\nconst a = 1;\n```", "zh"), "代码：\n（代码块）");
+  assert.equal(stripMarkdown("代码：\n```\nconst a = 1;\n```", "zh-CN"), "代码：\n（代码块）");
 });
 
 test("Chinese long sentences are split at Chinese punctuation", () => {
@@ -131,35 +131,96 @@ test("Chinese long sentences are split at Chinese punctuation", () => {
 });
 
 test("the inserted language follows the reply before the voice", () => {
-  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "你好，世界"), "zh");
-  assert.equal(speechLangOf("zh-CN-XiaoxiaoNeural", "Hello"), "zh");
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "你好，世界"), "zh-CN");
+  assert.equal(speechLangOf("zh-CN-XiaoxiaoNeural", "Hello"), "zh-CN");
   assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "Hello"), "en");
 });
 
 test("Japanese text is not detected as Chinese", () => {
-  assert.equal(speechLangOf("ja-JP-NanamiNeural", "日本語の説明です。"), "en");
-  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "日本語の説明です。"), "en");
+  assert.equal(speechLangOf("ja-JP-NanamiNeural", "日本語の説明です。"), "ja");
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "日本語の説明です。"), "ja");
+  // A voice that reads English only, or a Chinese one, keeps English insertions for it as before.
+  assert.equal(speechLangOf("en-US-AriaNeural", "日本語の説明です。"), "en");
+  assert.equal(speechLangOf("zh-CN-XiaoxiaoNeural", "日本語の説明です。"), "en");
+});
+
+test("a little quoted kana does not make a reply Japanese, the words around it do", () => {
+  const voice = "en-US-AvaMultilingualNeural";
+  const table: [string, string[]][] = [
+    ["ja", [
+      // Short answers, also with no hiragana in them.
+      "はい。",
+      "了解です。",
+      "完了しました。",
+      "OKです",
+      "ビルド完了",
+      "サーバーエラー",
+      "目的を確認しました。",
+      "終了しました。",
+      // Full of English words.
+      "README.md を更新し、build と test を実行しました。",
+      "PR をマージして deploy しました",
+      "git push しました",
+      // Product and command names around a word or two of Japanese.
+      "Claude Code セットアップ完了",
+      "CI パス、PR OK",
+      "ビルド完了：all tests passed",
+      "Pull Request マージ",
+      "Run the build をしてください",
+      "The API を fix しました",
+    ]],
+    ["en", [
+      "I renamed the カタカナ button and fixed the tests.",
+      "I fixed テスト.",
+      "Renamed カタカナ button.",
+      "The button now says ありがとうございます.",
+      "Renamed 設定 to フォルダを開く.",
+      "I changed the menu to ファイルを開いて保存する.",
+      "The strings are: ひらく、とじる、もどる。",
+    ]],
+    ["ko", [
+      "버튼 이름을 カタカナ로 바꿨습니다.",
+      "「ありがとう」라는 문구를 추가했습니다.",
+      "「ファイルを開く」 메뉴를 추가했습니다.",
+    ]],
+    ["zh-CN", [
+      "我把按钮改名为カタカナ。",
+      "菜单里的「ひらがな」选项已经打开。",
+      "修复了カタカナ的显示问题。",
+      "改成了「ひらがな」。",
+    ]],
+  ];
+  for (const [lang, texts] of table) for (const text of texts) assert.equal(speechLangOf(voice, text), lang, text);
+  // A voice of Japanese only, and one that reads English only, keep what they had.
+  for (const text of table.flatMap(([, texts]) => texts)) {
+    assert.equal(speechLangOf("ja-JP-NanamiNeural", text), "ja", text);
+    assert.equal(speechLangOf("en-US-AriaNeural", text), "en", text);
+  }
 });
 
 test("code blocks do not choose the insertion language", () => {
-  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "示例代码如下：\n```js\nconst firstVariable = 1;\nconst secondVariable = 2;\n```"), "zh");
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "示例代码如下：\n```js\nconst firstVariable = 1;\nconst secondVariable = 2;\n```"), "zh-CN");
 });
 
 test("a Korean reply with Han characters is not read as Chinese", () => {
   for (const voice of ["ko-KR-SunHiNeural", "en-US-AvaMultilingualNeural"]) {
-    assert.equal(speechLangOf(voice, "이 문서는 大韓民國憲法 해설입니다."), "en", voice);
-    assert.equal(speechLangOf(voice, "한국어 답변입니다."), "en", voice);
-    assert.equal(speechLangOf(voice, "设置里的 한국어 选项已经打开。"), "zh", voice);
+    assert.equal(speechLangOf(voice, "이 문서는 大韓民國憲法 해설입니다."), "ko", voice);
+    assert.equal(speechLangOf(voice, "한국어 답변입니다."), "ko", voice);
   }
+  // Chinese is still Chinese for a voice that reads it; a Korean voice says its own insertions.
+  assert.equal(speechLangOf("en-US-AvaMultilingualNeural", "设置里的 한국어 选项已经打开。"), "zh-CN");
+  assert.equal(speechLangOf("ko-KR-SunHiNeural", "设置里的 한국어 选项已经打开。"), "ko");
+  // A voice that reads English only cannot say Korean insertions.
+  assert.equal(speechLangOf("en-US-AriaNeural", "한국어 답변입니다."), "en");
 });
 
 test("a Chinese reply full of file names and identifiers is still Chinese, an English one quoting Chinese is not", () => {
   const voice = "en-US-AvaMultilingualNeural";
-  assert.equal(speechLangOf(voice, "我修改了 README.md 和 package.json 里的 version 字段"), "zh");
-  assert.equal(speechLangOf(voice, "已更新 src/locales/zh-CN.ts 中的 voice.inUse 和 player.prevTitle。"), "zh");
+  assert.equal(speechLangOf(voice, "我修改了 README.md 和 package.json 里的 version 字段"), "zh-CN");
+  assert.equal(speechLangOf(voice, "已更新 src/locales/zh-CN.ts 中的 voice.inUse 和 player.prevTitle。"), "zh-CN");
   assert.equal(speechLangOf(voice, "The menu now says 设置 instead of Settings."), "en");
   assert.equal(speechLangOf(voice, "I renamed the button to 打开文件夹 so it matches Orca."), "en");
-  assert.equal(speechLangOf(voice, "README.md 파일의 大韓民國 표기를 고쳤습니다."), "en");
+  assert.equal(speechLangOf(voice, "README.md 파일의 大韓民國 표기를 고쳤습니다."), "ko");
   assert.equal(speechLangOf(voice, "I fixed the README."), "en");
 });
 
@@ -172,8 +233,6 @@ test("the words that hold a sentence together choose the language, not how many 
     "The error was 找不到文件.",
     "I tested `npm test` and 全部通过.",
     "Fixed it: the 设置 menu.",
-    "한국어 답변입니다. 漢字 표기는 中華民國입니다.",
-    "完了しました。設定を変更。",
     // Not in the list it was made from.
     "Updated the 关于 page.",
     "Translated 保存 as Save.",
@@ -181,8 +240,9 @@ test("the words that hold a sentence together choose the language, not how many 
     "Changed 打开 to 打开文件夹 in the menu.",
     "设置 is now 選項.",
     "Merged PR #19: the 设置 page and the 关于 dialog.",
-    "설정 메뉴를 修正했습니다.",
   ];
+  // Not Chinese either: a multilingual voice reads these with their own insertions.
+  const korean = ["한국어 답변입니다. 漢字 표기는 中華民國입니다.", "설정 메뉴를 修正했습니다."];
   const chinese = [
     "我修改了 README.md 和 package.json 里的 version 字段",
     "在 src/i18n.ts、src/text.ts、panel/panel.ts 和 test/text.test.ts 里改了。",
@@ -202,9 +262,11 @@ test("the words that hold a sentence together choose the language, not how many 
     "这个 PR 修改了 src/text.ts，现在 speechLangOf 会看句子的结构。",
   ];
   for (const text of english) assert.equal(speechLangOf(voice, text), "en", text);
-  for (const text of chinese) assert.equal(speechLangOf(voice, text), "zh", text);
+  for (const text of korean) assert.equal(speechLangOf(voice, text), "ko", text);
+  assert.equal(speechLangOf(voice, "完了しました。設定を変更。"), "ja");
+  for (const text of chinese) assert.equal(speechLangOf(voice, text), "zh-CN", text);
   // Hard to tell even for a person: these go to Chinese.
-  for (const text of ["Done. 完成", "Commit abc123def 已推送。"]) assert.equal(speechLangOf(voice, text), "zh", text);
+  for (const text of ["Done. 完成", "Commit abc123def 已推送。"]) assert.equal(speechLangOf(voice, text), "zh-CN", text);
 });
 
 test("a long run of symbols or digits is judged in time in proportion to its length", () => {
@@ -214,4 +276,47 @@ test("a long run of symbols or digits is judged in time in proportion to its len
     speechLangOf("en-US-AvaMultilingualNeural", text);
     assert.ok(performance.now() - started < 1_000, text.slice(0, 4));
   }
+});
+
+test("the insertion language for each kind of voice and reply", () => {
+  const replies = {
+    en: "I fixed the README.",
+    zh: "我修改了 README.md 和 package.json 里的 version 字段",
+    ko: "한국어 답변입니다.",
+    ja: "日本語の説明です。",
+    es: "He corregido el archivo y las pruebas.",
+    fr: "J'ai corrigé le fichier et les tests.",
+    de: "Ich habe die Datei und die Tests korrigiert.",
+  };
+  const expected: Record<string, string[]> = {
+    // A multilingual voice: Chinese, Japanese and Korean by their letters; Spanish, French and German are not guessed.
+    "en-US-AvaMultilingualNeural": ["en", "zh-CN", "ko", "ja", "en", "en", "en"],
+    "de-DE-SeraphinaMultilingualNeural": ["en", "zh-CN", "ko", "ja", "en", "en", "en"],
+    // English only, or offline: as before, Chinese for Chinese text and English otherwise.
+    "en-US-AriaNeural": ["en", "zh-CN", "en", "en", "en", "en", "en"],
+    "say:Alex": ["en", "zh-CN", "en", "en", "en", "en", "en"],
+    // A Chinese voice: as before.
+    "zh-CN-XiaoxiaoNeural": ["zh-CN", "zh-CN", "zh-CN", "en", "zh-CN", "zh-CN", "zh-CN"],
+    // A voice of one language says its own.
+    "ko-KR-SunHiNeural": Array(7).fill("ko"),
+    "ja-JP-NanamiNeural": Array(7).fill("ja"),
+    "es-MX-DaliaNeural": Array(7).fill("es"),
+    "fr-CA-SylvieNeural": Array(7).fill("fr"),
+    "de-AT-IngridNeural": Array(7).fill("de"),
+  };
+  for (const [voice, langs] of Object.entries(expected)) {
+    assert.deepEqual(Object.values(replies).map((text) => speechLangOf(voice, text)), langs, voice);
+  }
+});
+
+test("an English reply that quotes Korean keeps English insertions on a multilingual voice", () => {
+  for (const text of ["I renamed the 설정 button to 환경 설정 and fixed the tests.", 'The label now says "읽는 단어 표시" in the panel.']) {
+    assert.equal(speechLangOf("en-US-AvaMultilingualNeural", text), "en", text);
+  }
+});
+
+test("the code-block note is in the language asked for", () => {
+  assert.equal(stripMarkdown("코드:\n```\nconst a = 1;\n```", "ko"), "코드:\n(코드 블록)");
+  assert.equal(stripMarkdown("コード：\n```\nconst a = 1;\n```", "ja"), "コード：\n（コードブロック）");
+  assert.equal(stripMarkdown("Code:\n```\nconst a = 1;\n```", "de"), "Code:\n(Codeblock)");
 });

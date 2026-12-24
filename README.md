@@ -14,7 +14,7 @@ Ever walked away from your desk and wondered whether your agent was done yet?
 
 I wanted to keep working away from my desk while still hearing what my agents were saying through my headphones. Speak to Me reads their replies aloud as they come in, from up to 40 recently active Orca chats, even with the sidebar closed.
 
-Korean and Chinese replies are read in those languages. Menus and settings follow Orca's language: English or Simplified Chinese.
+Korean and Chinese replies are read in those languages. Menus and settings follow Orca's language: English, Simplified Chinese, Korean, Japanese, Spanish, French or German.
 
 It runs on Windows, Mac and Linux. Microsoft's online voices work on all three platforms. The text read aloud is sent to Microsoft. Every platform also has voices that work offline: Windows' own, the ones built into macOS, `espeak-ng`/`flite` on Linux, `pocket-tts` or `sherpa-onnx` models if you install them, or any command you point `SPEAK_TO_ME_TTS_CMD` at.
 
@@ -147,11 +147,9 @@ Offline voices are marked **On this computer (offline)** in the voice list. On a
 
 If your usual voice is offline but a bot has an online one, that bot's replies go to Microsoft.
 
-
 **Several sessions at once.** When replies wait in line, the status bar adds their count to the chat being read (`charly · fix-logging +2`) and its tooltip names the next ones; the panel's replies view shows an "Up next" line. Four more switches sit under **Advanced** in Reading settings; each is off unless turned on there. **Questions first** reads a question an agent is waiting on ahead of older answers, since the session is parked until you answer. **Say how long it waited** adds the wait to a reply from another chat that waited over a minute and a half ("From charly, three minutes ago"). **Questions higher, notes faster** reads questions a touch higher and notes a touch faster than answers, so you can tell them apart without looking. **Log voice timings** writes one timing line per reply to the plugin log — how long the first audio took, how long synthesis took per piece, and the total — enough to compare voices or TTS servers; the log itself is Orca's own.
 
 **Server voices.** In the voice settings you can point Speak to Me at any OpenAI-compatible TTS server — a local one like [audio.cpp](https://github.com/0xShug0/audio.cpp) or openedai-speech, or a hosted one like OpenAI's own API. Set the address, an optional API key, and a voice or model; the voice joins the list as `api:<voice>` under **Your TTS server**, and the Test button plays a sentence so you can check the setup in one click. The speed setting is sent as OpenAI `speed` (0.25–4). Text read in a server voice goes to that server only. A server voice never falls back to Microsoft. If a bot's online voice fails and your usual voice is on your server, your server reads that reply.
-
 
 ### GPT-SoVITS
 
@@ -169,7 +167,6 @@ Speak to Me can use a GPT-SoVITS server you run yourself.
 
 The reference audio path is a path on the GPT-SoVITS server, not on the computer running Orca. GPT-SoVITS has no word timings, so word highlighting is not available; pitch and volume are not supported, and speed maps to the server's speed factor. Text is sent to the configured server. The API has no authentication, so keep it on a trusted network.
 
-
 ### Remote Orca servers
 
 Speak to Me can also read chats on a paired Orca server, such as one you reach with `orca --environment Orca-Server`.
@@ -180,7 +177,6 @@ Speak to Me can also read chats on a paired Orca server, such as one you reach w
 4. Open the panel's **Remote chat** menu and pick a server chat to see its replies.
 
 The plugin uses the `orca` CLI on this computer to list and read the remote chats. Remote replies can take about ten seconds to arrive, and the CLI does not report whether a message came from another agent, so agent mail may be read too.
-
 
 ### What gets read
 
@@ -201,7 +197,7 @@ The plugin uses the `orca` CLI on this computer to list and read the remote chat
 - **Reset settings to defaults** puts the settings back. Favorites, bot voices, the bots and words you skip, your **Skip lines with** list and your server settings stay. The voice you use goes back to the default online voice, so text read in it goes to Microsoft.
 - A new shortcut works after you restart Orca. To use it right away, open Orca's Settings → Shortcuts and choose **Reload from disk** in the menu beside **Edit file in Orca**.
 
-The panel follows Orca's light or dark theme. Its menus and settings follow Orca's language: English or Simplified Chinese.
+The panel follows Orca's light or dark theme. Its menus and settings follow Orca's language: English, Simplified Chinese, Korean, Japanese, Spanish, French or German.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/stm-themes-dark.png">
@@ -212,11 +208,9 @@ The panel follows Orca's light or dark theme. Its menus and settings follow Orca
 
 - Speak to Me reads your chats on your computer and never changes them. It doesn't keep a history of your replies. When playback or offline voice synthesis needs temporary audio or text files, Speak to Me deletes those files afterward.
 - **Online voices** send the text being read to the speech service behind Edge's Read Aloud. You don't need an account to use online voices.
-
 - **Offline voices** that come with the system or the engines above keep the text on your computer. Your own command may send it elsewhere, and server voices send it to your server.
 - **GPT-SoVITS voices** send the text being read to the GPT-SoVITS server you configured.
 - **Remote Orca servers** are read with the Orca CLI on this computer; the chat text comes from that server.
-
 
 <details>
 <summary><b>What it reads and saves</b></summary>

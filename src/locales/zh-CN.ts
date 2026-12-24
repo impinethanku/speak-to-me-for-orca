@@ -215,7 +215,10 @@ export const zhCN: Record<MessageKey, string> = {
 
   "errors.workerUnavailable": "插件工作进程无法启动。请确认插件已启用。",
   "errors.timeout": "等待响应超时。",
-  "errors.gptNotConfigured": "请先填写 GPT-SoVITS 服务器地址和参考音频路径。",
+  "errors.gptNotConfigured": "请先填写 GPT-SoVITS 服务器地址、参考音频路径和参考音频文本。",
+  "errors.gptUrl": "请填写以 http:// 或 https:// 开头的 GPT-SoVITS 服务器地址。",
+  "errors.gptUrlInvalid": "GPT-SoVITS 服务器地址无效。请检查主机名和端口，并去掉用户名、密码、? 和 #。",
+  "errors.gptChoose": "请在 GPT-SoVITS 设置中选择“{field}”。",
   "errors.gptConnection": "无法连接 GPT-SoVITS 服务器：{error}",
   "errors.gptResponse": "GPT-SoVITS 返回错误：{error}",
   "errors.gptAudio": "GPT-SoVITS 返回的音频无法解码。",

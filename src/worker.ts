@@ -23,7 +23,7 @@ import * as bg from "./background.ts";
 import { botFolder, bots } from "./bots.ts";
 import { FILE as KEYS_FILE, setShortcut, shortcuts } from "./shortcuts.ts";
 import { label } from "./keys.ts";
-import { errorIn, ShownError, translate, type MessageKey, type Params } from "./i18n.ts";
+import { errorIn, separators, ShownError, titleList, titleStarts, translate, unemphasized, unmarked, type Locale, type MessageKey, type Params } from "./i18n.ts";
 import { fit, TEXT_MAX, TIP_MAX } from "./fit.ts";
 import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
 import { offlineSynthesize, offlineVoices } from "./engines.ts";
@@ -66,6 +66,28 @@ const gptSerial = <T>(job: () => Promise<T>): Promise<T> => {
   return next;
 };
 
+/** What the person is told when GPT-SoVITS could not read, by the error's code. A `value` is told by its field instead (`gptError`). */
+const GPT_ERRORS: Record<Exclude<GptSovitsError["code"], "value">, MessageKey> = {
+  config: "errors.gptNotConfigured",
+  url: "errors.gptUrl",
+  address: "errors.gptUrlInvalid",
+  connection: "errors.gptConnection",
+  response: "errors.gptResponse",
+  audio: "errors.gptAudio",
+  timeout: "errors.gptTimeout",
+};
+
+/**
+ * A GPT-SoVITS error in `locale`. A language or format refused here never reached the server, so it is not told as an
+ * error of the server's: it is said to be one that cannot be used, by the name its field has in the panel. With
+ * nothing chosen there, it says to choose.
+ */
+function gptError(locale: Locale, { code, message, refused }: GptSovitsError): string {
+  if (code !== "value") return translate(locale, GPT_ERRORS[code], { error: message });
+  const field = refused ? translate(locale, refused.field) : message;
+  return refused?.value ? translate(locale, "voice.voiceUnavailable", { voice: `${field}${separators(locale).colon}${refused.value}` }) : translate(locale, "errors.gptChoose", { field });
+}
+
 function invalid(message: string): Error {
   return Object.assign(new Error(message), { code: "invalid_params" });
 }
@@ -86,10 +108,7 @@ export async function speak(input: unknown, signal?: AbortSignal) {
         const audio = (await gptSovitsSynthesize(text, config, prosody, signal)).toString("base64");
         return { audio, boundaries: [], format: config.mediaType };
       } catch (error) {
-        if (error instanceof GptSovitsError) {
-          const key = error.code === "timeout" ? "errors.gptTimeout" : error.code === "audio" ? "errors.gptAudio" : error.code === "connection" ? "errors.gptConnection" : "errors.gptResponse";
-          throw new Error(translate(bg.currentLocale(), key, { error: error.message }));
-        }
+        if (error instanceof GptSovitsError) throw new Error(gptError(bg.currentLocale(), error));
         throw error;
       }
     });
@@ -355,7 +374,8 @@ const activate: Activate = (orca) => {
     chatReplies: async (sessionId, epoch) => {
       if (!sessionId.startsWith("remote:")) return chat.replies(sessionId, epoch);
       const conversation = remoteConversation(sessionId);
-      if (!conversation) return [];
+      // Listed from an earlier adding of the server: nothing of it is read, and the next listing sees the chat for the first time.
+      if (!conversation || conversation.epoch !== epoch) return [];
       const read = remotes.latest(conversation);
       return read && remote.latestReplies(conversation, read);
     },
@@ -421,15 +441,15 @@ const activate: Activate = (orca) => {
     } catch {
       // the tooltips just leave the key out
     }
-    const hint = (command: "toggleAutoRead" | "skip") => (keys[command] ? (locale === "zh-CN" ? `（${label(keys[command], process.platform, locale)}）` : ` (${label(keys[command], process.platform, locale)})`) : "");
-    const end = locale === "zh-CN" ? "。" : ".";
+    const { left, right, end, gap } = tipMarks(locale);
+    const hint = (command: "toggleAutoRead" | "skip") => (keys[command] ? `${left}${label(keys[command], process.platform, locale)}${right}` : "");
     const named = fit(speaking, TEXT_MAX);
     // With several sessions talking at once the depth says how much is still waiting, and the tooltip
     // names what is next, so nothing arrives out of nowhere.
     const depth = waitingCount > 0 ? ` +${waitingCount}` : "";
-    const nextUp = waiting.length ? `${locale === "zh-CN" ? "" : " "}${t("status.next", { list: waiting.join("; ") })}` : "";
+    const nextUp = waiting.length ? `${gap}${closed(locale, "status.next", "list", titleList(locale, waiting), titleStarts(locale, waiting))}` : "";
     void orca.host
-      .call("statusBar.update", named ? { id: "reading", visible: true, text: `${named}${depth}`, tone: "warning", tooltip: fit(`${t("status.reading", { name: named })}${nextUp}`, TIP_MAX) } : { id: "reading", visible: false })
+      .call("statusBar.update", named ? { id: "reading", visible: true, text: `${named}${depth}`, tone: "warning", tooltip: fit(`${closed(locale, "status.reading", "name", named)}${nextUp}`, TIP_MAX) } : { id: "reading", visible: false })
       .catch(() => {});
     // Shown while a reply sounds, whether or not its chat has a name to show.
     void orca.host
@@ -447,12 +467,39 @@ const activate: Activate = (orca) => {
           : !ready
             ? t("status.notReady")
             : problem
-              ? fit(t("status.problem", { problem }), TIP_MAX)
+              ? fit(closed(locale, "status.problem", "problem", problem), TIP_MAX)
               : `${t("status.readingNew")}${hint("toggleAutoRead")}${end}`,
       })
       .catch(() => {});
   });
 };
+
+/**
+ * How the status bar's tooltips put a key in brackets, end a sentence and start the next: Chinese and Japanese
+ * take full-width brackets and "。", with no space between sentences; the other languages write them as English does.
+ */
+export const tipMarks = (locale: Locale) =>
+  locale === "zh-CN" || locale === "ja" ? { left: "（", right: "）", end: "。", gap: "" } : { left: " (", right: ")", end: ".", gap: " " };
+
+/** A mark that stays and ends the tooltip's sentence too: "?", "!" or "…", or any of these and a full stop inside closing quotes. */
+const ENDS = /[\p{Sentence_Terminal}…‥⋯][\s"'`“”„‘’«»‹›」』｣＂＇]*$/u;
+/** Ends half a character wide: a Chinese or Japanese sentence right after it needs a space, which the full-width marks bring along. */
+const NARROW = /[!-~«»‹›]$/;
+
+/**
+ * A tooltip with `value` in it, whose sentence may end right after. An error or a title can end in a mark of its own,
+ * and one is enough: a full stop, colon or comma gives way to the sentence's stop, and after any mark that stays
+ * the sentence adds none. An error can be as long as a server makes it; more than a tooltip holds is never shown.
+ * For a list of titles, `starts` is where each after the first begins (titleStarts).
+ */
+export function closed(locale: Locale, key: MessageKey, name: string, value: string, starts: number[] = []): string {
+  const said = unmarked(fit(value, TIP_MAX), starts);
+  const sentence = translate(locale, key);
+  const slot = `{${name}}`;
+  const { end, gap } = tipMarks(locale);
+  const space = !gap && NARROW.test(said) && !sentence.endsWith(slot + end) ? " " : "";
+  return (ENDS.test(unemphasized(said, starts)) ? sentence.replace(slot + end, slot + space) : sentence).replace(slot, () => said);
+}
 
 export default activate;
 export const deactivate = () => (unwatchFile(KEYS_FILE), stopAnywhere(), bg.stop(), close());

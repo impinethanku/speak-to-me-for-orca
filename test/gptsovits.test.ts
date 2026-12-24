@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GPTSOVITS_DEFAULTS, GPTSOVITS_VOICE, GptSovitsError, gptSovitsListed, gptSovitsProblem, gptSovitsSynthesize, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
+import { GPTSOVITS_DEFAULTS, GPTSOVITS_VOICE, GptSovitsError, gptSovitsListed, gptSovitsProblem, gptSovitsSampleLocale, gptSovitsSaved, gptSovitsSynthesize, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
 
 const config: GptSovitsConfig = {
   url: "http://127.0.0.1:9880/",
@@ -57,6 +57,17 @@ test("GPT-SoVITS turns a JSON error into a response error", async () => {
   }
 });
 
+test("an error the server words at length is cut, whichever field it is in", async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => void (globalThis.fetch = real));
+  const long = `bad voice${" ".repeat(80_000)}x`;
+  // A list is no text of its own: the answer is told as it came.
+  for (const [answer, start] of [[{ message: long }, "bad voice"], [{ Exception: long }, "bad voice"], [{ error: long }, "bad voice"], [{ message: [long] }, '{"message":["bad voice']] as const) {
+    globalThis.fetch = (async () => new Response(JSON.stringify(answer), { status: 400 })) as typeof fetch;
+    await assert.rejects(gptSovitsSynthesize("Hello", config, prosody), (error: Error) => error.message.startsWith(start) && error.message.length <= 500, start);
+  }
+});
+
 test("the voice is listed only with settings a request accepts", () => {
   assert.deepEqual(gptSovitsListed(config).map((v) => v.ShortName), [GPTSOVITS_VOICE]);
   // Whatever a request refuses is not offered: an empty prompt text, no reference audio, no settings at all.
@@ -67,6 +78,62 @@ test("the voice is listed only with settings a request accepts", () => {
   // Fresh settings are not listed until the reference voice is filled in; then they are.
   assert.deepEqual(gptSovitsListed(GPTSOVITS_DEFAULTS), []);
   assert.equal(gptSovitsListed({ ...GPTSOVITS_DEFAULTS, refAudioPath: "ref.wav", promptText: "Ref." }).length, 1);
+});
+
+test("saved settings with a field missing or not a text are not listed, and do not fail", () => {
+  for (const field of ["url", "refAudioPath", "promptText"] as const)
+    for (const value of [undefined, null, 5]) {
+      const saved = { ...config, [field]: value } as never;
+      assert.deepEqual(gptSovitsListed(saved), [], `${field} ${value}`);
+    }
+  assert.deepEqual(gptSovitsListed({} as never), []);
+});
+
+test("what the saved GPT-SoVITS settings lack is filled in, so no box says \"undefined\" and the preview's language is known", () => {
+  for (const saved of [undefined, null, {}, "x"]) assert.deepEqual(gptSovitsSaved(saved), GPTSOVITS_DEFAULTS, String(saved));
+  assert.deepEqual(gptSovitsSaved({ ...config, refAudioPath: "", old: 1 }), { ...config, refAudioPath: "" }, "what the person saved stays, an emptied box too");
+  for (const field of Object.keys(config) as (keyof GptSovitsConfig)[])
+    for (const value of [undefined, null, 5]) assert.deepEqual(gptSovitsSaved({ ...config, [field]: value }), { ...config, [field]: field === "url" ? "" : GPTSOVITS_DEFAULTS[field] }, `${field} ${value}`);
+  for (const field of ["promptLang", "textLang", "mediaType"] as const) assert.deepEqual(gptSovitsSaved({ ...config, [field]: " " }), { ...config, [field]: GPTSOVITS_DEFAULTS[field] }, `${field} of spaces only`);
+  // The same settings used as they are, without the panel's filling in.
+  for (const value of [undefined, null, 5, ""] as never[]) {
+    assert.equal(gptSovitsSampleLocale({ ...config, textLang: value, promptLang: "ko" }), "ko", String(value));
+    assert.equal(gptSovitsSampleLocale({ ...config, textLang: "auto", promptLang: value }), undefined, String(value));
+  }
+});
+
+test("settings saved with a recording but no address are not sent to the address the panel suggests", async () => {
+  const real = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    asked.push(String(url));
+    return new Response(new Uint8Array([0x4f, 0x67, 0x67, 0x53]), { status: 200 });
+  }) as typeof fetch;
+  try {
+    for (const url of [undefined, null, 9880]) {
+      const saved = gptSovitsSaved({ ...config, url });
+      await assert.rejects(gptSovitsSynthesize("Hello", saved, prosody), (error: unknown) => error instanceof GptSovitsError && error.code === "config", String(url));
+      assert.deepEqual(gptSovitsListed(saved), [], String(url));
+    }
+    // Either of the two is enough: a recording or its words.
+    for (const filled of [{ refAudioPath: "ref.wav" }, { promptText: "Ref." }]) assert.equal(gptSovitsSaved(filled).url, "", JSON.stringify(filled));
+    assert.deepEqual(asked, []);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("settings that cannot be sent are told apart from an error the server gave", async () => {
+  await assert.rejects(gptSovitsSynthesize("Hello", { ...config, refAudioPath: "" }, prosody), (error: unknown) => error instanceof GptSovitsError && error.code === "config");
+});
+
+test("the preview is in the text language, or the reference audio's when that is automatic", () => {
+  const locale = (textLang: GptSovitsConfig["textLang"], promptLang: GptSovitsConfig["promptLang"]) => gptSovitsSampleLocale({ ...config, textLang, promptLang });
+  assert.equal(locale("ko", "zh"), "ko");
+  assert.equal(locale("all_ja", "zh"), "ja");
+  assert.equal(locale("auto", "en"), "en");
+  assert.equal(locale("auto_yue", "en"), "zh-HK");
+  assert.equal(locale("auto", "auto"), undefined);
 });
 
 test("replies are sent in any language unless the person chose one", async () => {

@@ -6,10 +6,8 @@
 - GPT-SoVITS works for panel playback and background reading. OGG is the default to stay under Orca's 1 MiB panel result limit, with WAV as a fallback.
 - GPT-SoVITS has no word timings, so word highlighting, pitch and volume are not available.
 - Read chats on paired Orca environments too: name them under Settings → Remote Orca servers, and their replies are read like local ones through the Orca CLI.
-- Menus and settings follow Orca's language: English or Simplified Chinese. After changing it, open the panel again. The status bar, shortcut labels and voice errors follow it too. So does the "Speak to Me on/off" note when the voice can read Chinese (a Chinese or multilingual online voice) and Language is not set to another language; any other voice says it in English.
-- Chinese replies are read with Chinese insertions for code, tables, IDs and websites, also when they name many files or identifiers. English sentences that quote a few Chinese names keep English ones, though a very short English reply or one that quotes whole Chinese sentences may still get Chinese ones; Chinese link labels that only say "open" or "view" are skipped. A waiting reply's "From …" and how long it waited are said in the language of what is read of it (its answer, note, question or full text), judged again for the usual voice when a bot's own voice fails.
-
-
+- Menus and settings follow Orca's language: English, Simplified Chinese, Korean, Japanese, Spanish, French or German. Traditional Chinese and other languages show English. After changing it, open the panel again. The status bar, shortcut labels and voice errors follow it too. So does the "Speak to Me on/off" note when the voice can read that language (an online voice of that language or a multilingual one) and Language is not set to another language; any other voice says it in English. The voice preview is said in the voice's own language when it is one of these, and in English otherwise; a GPT-SoVITS voice's is in the text language you set, or the reference audio's when that is `auto`. When both are `auto` it is in English, and for Cantonese, `auto_yue` too, in Chinese (Simplified).
+- Chinese replies are read with Chinese insertions for code, tables, IDs and websites, also when they name many files or identifiers. English sentences that quote a few Chinese names keep English ones, though a very short English reply or one that quotes whole Chinese sentences may still get Chinese ones. A Korean, Japanese, Spanish, French or German online voice says these insertions in its own language. A multilingual voice says them in Japanese for a reply that looks written in Japanese, judged from the words around its kana, and in Korean for a plainly Korean one. A Japanese name quoted in a longer English, Korean or Chinese reply usually does not count, but a short reply with few such words, or Chinese in traditional characters, may still be taken as Japanese, and a Japanese reply full of English as English; Spanish, French and German replies keep English ones unless the voice is of that language. Chinese link labels that only say "open" or "view" are skipped. A waiting reply's "From …" and how long it waited are said in the language of what is read of it (its answer, note, question or full text), judged again for the usual voice when a bot's own voice fails.
 - SSML declares the voice's language, so Chinese voices are tagged `zh-CN`; Chinese sentences no longer get an extra English full stop.
 - Added `README.zh-CN.md`.
 
@@ -40,7 +38,6 @@
 - On Linux and Mac, the settings file in the temp folder, which holds your server's API key, can be read only by you.
 - Security reports now go to GitHub's private form.
 - README: offline voices, server voices, several chats at once, and links to our other Orca plugins.
-
 
 ## 1.4.0
 

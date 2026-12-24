@@ -67,7 +67,7 @@ export function domainOf(url: string, lang: SpeechLang = "en"): string {
   try {
     return new globalThis.URL(url).hostname.replace(/^www\./, "");
   } catch {
-    return translate(lang === "zh" ? "zh-CN" : "en", "speech.website");
+    return translate(lang, "speech.website");
   }
 }
 
@@ -105,11 +105,11 @@ export function speakable(markdown: string, rules: SpeechRules = defaultRules, s
     const oneLiner = !code.includes("\n") && code.trim().length > 0 && code.trim().length <= rules.shortCode;
     if (rules.code === "read" || (rules.code === "mention" && oneLiner)) return `${code}\n`;
     if (rules.code === "skip") return "\n";
-    return said.code++ ? `${translate(lang === "zh" ? "zh-CN" : "en", "speech.codeAgain")}\n` : `${translate(lang === "zh" ? "zh-CN" : "en", "speech.codeFirst")}\n`;
+    return said.code++ ? `${translate(lang, "speech.codeAgain")}\n` : `${translate(lang, "speech.codeFirst")}\n`;
   });
 
   if (rules.tables === "mention") {
-    text = text.replace(TABLE, () => (said.table++ ? `${translate(lang === "zh" ? "zh-CN" : "en", "speech.tableAgain")}\n` : `${translate(lang === "zh" ? "zh-CN" : "en", "speech.tableFirst")}\n`));
+    text = text.replace(TABLE, () => (said.table++ ? `${translate(lang, "speech.tableAgain")}\n` : `${translate(lang, "speech.tableFirst")}\n`));
   }
 
   const skipped = (rules.skipLines ?? []).filter(Boolean).map((words) => words.toLowerCase());
@@ -134,7 +134,7 @@ export function speakable(markdown: string, rules: SpeechRules = defaultRules, s
     }
     URL.lastIndex = 0;
     if (rules.code === "skip") return "";
-    return said.code++ ? translate(lang === "zh" ? "zh-CN" : "en", "speech.inlineAgain") : translate(lang === "zh" ? "zh-CN" : "en", "speech.inlineFirst");
+    return said.code++ ? translate(lang, "speech.inlineAgain") : translate(lang, "speech.inlineFirst");
   });
 
   // Addresses are set aside first so the path and ID rules never rewrite part of one.
@@ -150,7 +150,7 @@ export function speakable(markdown: string, rules: SpeechRules = defaultRules, s
   }
 
   if (rules.ids !== "read") {
-    text = text.replace(new RegExp(`${UUID.source}|${HEX_ID.source}`, "gi"), rules.ids === "skip" ? "" : translate(lang === "zh" ? "zh-CN" : "en", "speech.id"));
+    text = text.replace(new RegExp(`${UUID.source}|${HEX_ID.source}`, "gi"), rules.ids === "skip" ? "" : translate(lang, "speech.id"));
   }
 
   text = text.replace(/\u0000(\d+)\u0000/g, (_all, n: string) => {

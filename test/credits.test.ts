@@ -577,7 +577,8 @@ const runner = (dir: string, bare: string, git: (cwd: string, ...a: string[]) =>
  * $CREDITS_NEXT_GIT, but waits for it, so it is still the process that was written down. With that path it never
  * looks for the next git on PATH, so it never finds itself again, or a git that a bash put ahead of it. While it
  * waits, `$CREDITS_WINPIDS/<its Git Bash id>` holds its Windows process id and the Git Bash id of the git it started;
- * it removes the file once that git has ended.
+ * it removes the file once that git has ended. Once stopTree has put a file "stop" there, it starts no git any more:
+ * it looks after it has written itself down, so stopTree finds what it wrote or it finds the stop.
  * Off Windows there is no /proc/<id>/winpid, and its own id stands in for it.
  */
 const WINPID_GIT = [
@@ -585,6 +586,7 @@ const WINPID_GIT = [
   'entry="$CREDITS_WINPIDS/$$"',
   '{ read -r winpid < "/proc/$$/winpid"; } 2>/dev/null || winpid=$$',
   'echo "$winpid" > "$entry"',
+  'if [ -e "$CREDITS_WINPIDS/stop" ]; then rm -f "$entry"; exit 1; fi',
   // Started in the background so its id can be written down; its input stays this git's own.
   '"$CREDITS_NEXT_GIT" "$@" 0<&0 &',
   'echo "$!" >> "$entry"',
@@ -637,7 +639,7 @@ const start = (r: { clone: string; script: string }, env: Record<string, string>
       resolve({ code, out });
     }),
   );
-  return { child, done, output: () => out, winpids, env, closed: () => closed };
+  return { child, done, output: () => out, script: r.script, winpids, env, closed: () => closed };
 };
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -685,6 +687,7 @@ type Proc = { winpid: number; ppid: number; cmdline: string };
 /** Why a check that needs /proc is skipped here: macOS has none, so lookUp finds no process. Git Bash always has one. */
 const noProc = process.platform !== "win32" && !existsSync("/proc") ? "no /proc here, which stopTree looks up a written git in" : "";
 
+/** The processes there are for `ids`, or undefined when they could not be looked up. */
 const lookUp = (ids: number[], env: Record<string, string>) => {
   const found = new Map<number, Proc>();
   if (ids.length === 0) return found;
@@ -696,7 +699,7 @@ const lookUp = (ids: number[], env: Record<string, string>) => {
       stdio: ["ignore", "pipe", "ignore"],
     });
   } catch {
-    return found;
+    return undefined;
   }
   for (const line of text.split("\n")) {
     const [p, w, pp, ...cmd] = line.split("\t");
@@ -712,88 +715,169 @@ const lookUp = (ids: number[], env: Record<string, string>) => {
  * Git Bash has a process for it now whose Windows id is the one written and whose command line runs this run's
  * WINPID_GIT, whose folder name is made new for each run; the git it started counts only while Git Bash has it as
  * that process's child. A name alone proves nothing: whoever runs the tests may be running git, node and bash too.
- * Anything that can't be told for sure is left alone. `kill` is how a tree is ended.
+ * Anything that can't be told for sure is left alone. It looks again until nothing is left or, for two seconds, nothing
+ * new came: a git can be written down, or start the next one, between two looks. `kill` is how a tree is ended, and
+ * `endBash` ends the run's own bash. A git, and that bash above it, waits a second for what the git started to be told
+ * and ended first.
  */
-const stopWritten = async (winpids: string, env: Record<string, string>, kill: (pid: number) => void) => {
+const stopWritten = async (winpids: string, env: Record<string, string>, kill: (pid: number) => void, endBash: () => void) => {
   const mark = `/${basename(winpids)}/bin/git`;
-  const entries: { id: number; winpid: number; child?: number }[] = [];
-  let names: string[] = [];
-  try {
-    names = readdirSync(winpids).filter((name) => /^\d+$/.test(name));
-  } catch {
-    return [];
-  }
-  for (const name of names) {
-    let lines: string[] = [];
+  const written = () => {
+    const entries: { id: number; winpid: number; child?: number }[] = [];
+    let names: string[] = [];
     try {
-      lines = readFileSync(join(winpids, name), "utf8").split("\n");
+      names = readdirSync(winpids).filter((name) => /^\d+$/.test(name));
     } catch {
-      continue; // It ended and removed its file in the meantime.
+      return [];
     }
-    const winpid = Number(lines[0]);
-    const child = Number(lines[1]);
-    if (!Number.isSafeInteger(winpid) || winpid <= 0) continue;
-    entries.push({ id: Number(name), winpid, child: Number.isSafeInteger(child) && child > 0 ? child : undefined });
-  }
+    for (const name of names) {
+      let lines: string[] = [];
+      try {
+        lines = readFileSync(join(winpids, name), "utf8").split("\n");
+      } catch {
+        continue; // It ended and removed its file in the meantime.
+      }
+      const winpid = Number(lines[0]);
+      const child = Number(lines[1]);
+      if (!Number.isSafeInteger(winpid) || winpid <= 0) continue;
+      entries.push({ id: Number(name), winpid, child: Number.isSafeInteger(child) && child > 0 ? child : undefined });
+    }
+    return entries;
+  };
+  /** This run's own gits now; `waits` is one whose child is still running or not written down yet. */
   const ours = () => {
+    const entries = written();
     const now = lookUp(entries.flatMap((e) => (e.child === undefined ? [e.id] : [e.id, e.child])), env);
-    const targets: { winpid: number; what: string }[] = [];
+    if (!now) return undefined;
+    const targets: { winpid: number; what: string; waits: boolean }[] = [];
     for (const e of entries) {
       const self = now.get(e.id);
       if (!self || self.winpid !== e.winpid || !self.cmdline.includes(mark)) continue;
-      const child = e.child === undefined ? undefined : now.get(e.child);
-      // Its child first: once this git has ended, nothing ties that one to this run any more.
-      if (child && child.ppid === e.id) targets.push({ winpid: child.winpid, what: child.cmdline });
-      targets.push({ winpid: self.winpid, what: self.cmdline });
+      const found = e.child === undefined ? undefined : now.get(e.child);
+      const child = found?.ppid === e.id ? found : undefined;
+      if (child) targets.push({ winpid: child.winpid, what: child.cmdline, waits: false });
+      targets.push({ winpid: self.winpid, what: self.cmdline, waits: e.child === undefined || child !== undefined });
     }
     return targets;
   };
-  for (const target of ours()) kill(target.winpid);
-  let left = ours();
-  for (let i = 0; i < 10 && left.length > 0; i++) {
+  const killed = new Set<number>();
+  let bashEnded = false;
+  for (let look = 0, same = 0; ; look++, same++) {
+    const targets = ours();
+    for (const { winpid, waits } of targets ?? []) {
+      // Its child first: once this git has ended, nothing ties that one to this run any more.
+      if (killed.has(winpid) || (waits && look < 5)) continue;
+      killed.add(winpid);
+      kill(winpid);
+      same = 0;
+    }
+    if (!bashEnded && (look >= 5 || (targets && !targets.some((target) => target.waits)))) {
+      bashEnded = true;
+      endBash();
+    }
+    if (targets?.length === 0) return [];
+    if (same >= 10) return targets?.map((target) => `${target.winpid} (${target.what})`) ?? [`what is written down in ${winpids}, which could not be looked up`];
     await pause(200);
-    left = ours();
   }
-  return left.map((target) => `${target.winpid} (${target.what})`);
+};
+
+/** The process ids of every bash on Windows whose command line has $env:CREDITS_SCRIPT. */
+const FORKS =
+  "Get-CimInstance Win32_Process -Filter 'Name=''bash.exe''' | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:CREDITS_SCRIPT) } | ForEach-Object { $_.ProcessId }";
+
+/**
+ * Ends every bash on Windows whose command line has `script`, and gives back those still running. A subshell is a fork
+ * of the run's bash with that same command line, and `script` is in a folder made new for each test, so nothing else
+ * has it. taskkill /t misses a fork made while it was ending bash; that fork can be left half made, unknown to Git Bash,
+ * holding the run's pipes for good. A look that does not answer within `timeout` ms is given up, and said so, as
+ * PowerShell or WMI can hang.
+ */
+const stopForks = async (script: string, kill: (pid: number) => void, { query = FORKS, timeout = 30_000 } = {}) => {
+  for (let look = 0; ; look++) {
+    let forks: number[];
+    try {
+      const found = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", query], {
+        encoding: "utf8",
+        env: { ...process.env, CREDITS_SCRIPT: script },
+        timeout,
+      });
+      forks = found.split(/\s+/).filter(Boolean).map(Number);
+    } catch (error) {
+      return [`the forks of bash ${script}, which could not be looked up: ${(error as Error).message}`];
+    }
+    if (forks.length === 0) return [];
+    if (look >= 10) return forks.map((pid) => `${pid} (bash ${script})`);
+    for (const pid of forks) kill(pid);
+    await pause(200);
+  }
 };
 
 /**
  * Ends a run that has not ended and every process under it: killing bash alone leaves its git and the processes git
  * started. A run that has ended, with every pipe of it closed, is left alone, so no id it wrote down is used once it
  * may be another process's. On Windows each git the run wrote down that is still its own is ended with its tree too,
- * also after bash itself has ended. Gives back what is still running afterwards, as far as it can tell.
+ * also after bash itself has ended, and then every fork of that bash. Gives back what is still running afterwards, as
+ * far as it can tell.
  */
 const stopTree = async (
-  run: { child: ReturnType<typeof spawn>; closed: () => boolean; winpids?: string; env: Record<string, string> },
+  run: { child: ReturnType<typeof spawn>; closed: () => boolean; script?: string; winpids?: string; env: Record<string, string> },
   kill: (pid: number) => void = killTree,
 ) => {
   if (run.closed()) return [];
-  const { child } = run;
-  if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) kill(child.pid);
-  return run.winpids ? await stopWritten(run.winpids, run.env, kill) : [];
+  const { child, script, winpids } = run;
+  const endBash = () => {
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) kill(child.pid);
+  };
+  let left: string[] = [];
+  if (winpids === undefined) endBash();
+  else {
+    writeFileSync(join(winpids, "stop"), "");
+    left = await stopWritten(winpids, run.env, kill, endBash);
+  }
+  if (process.platform === "win32" && script !== undefined) left.push(...(await stopForks(script, kill)));
+  return left;
 };
 
 /**
- * Runs a workflow script and waits for it, at most `ms`. A run that takes longer, as when git hangs, is ended with
- * every process under it, and the test fails with what the run printed so far. `started` gets the run's process;
- * `wrap` and `kill` are passed on to start and stopTree.
+ * Tells when a run counts as hung. It is asked again and again with what shows how far the run got, and answers why the
+ * run is to be stopped: that stayed the same for `idle` ms, or `total` ms went by in all. A slow computer needs
+ * minutes for what takes seconds elsewhere, so only a run that gets no further is hung. '' while it may go on.
+ */
+const limits = ({ idle = 60_000, total = 300_000 } = {}, now = Date.now) => {
+  const started = now();
+  let moved = started;
+  let last = "";
+  return (progress: string) => {
+    const at = now();
+    if (progress !== last) [last, moved] = [progress, at];
+    return at - moved >= idle ? `got no further for ${idle / 1000} s` : at - started >= total ? `did not end within ${total / 1000} s` : "";
+  };
+};
+
+/**
+ * Runs a workflow script and waits for it, as long as it gets on (see limits): what it prints shows how far it got. A run
+ * that does not, as when git hangs, is ended with every process under it, and the test fails with what the run printed
+ * so far. A test whose run is made to hang gives `hangs`: once `since` says it does, it has `ms` left. `started` gets
+ * the run's process; `wrap` and `kill` are passed on to start and stopTree.
  */
 const runBounded = async (
   r: { clone: string; script: string },
   env: Record<string, string>,
-  ms: number,
-  started: (child: ReturnType<typeof spawn>) => void = () => {},
-  { wrap, kill }: { wrap?: boolean; kill?: (pid: number) => void } = {},
+  { hangs, started, wrap, kill }: { hangs?: { ms: number; since: () => boolean }; started?: (child: ReturnType<typeof spawn>) => void; wrap?: boolean; kill?: (pid: number) => void } = {},
 ) => {
   const run = start(r, env, wrap);
-  started(run.child);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, ms, null)));
-  try {
-    const result = await Promise.race([run.done, late]);
+  started?.(run.child);
+  const late = limits();
+  let hung: number | undefined;
+  for (;;) {
+    const result = await Promise.race([run.done, pause(50).then(() => null)]);
     if (result) return result;
+    if (hangs && hung === undefined && hangs.since()) hung = Date.now();
+    const why = hangs && hung !== undefined && Date.now() - hung >= hangs.ms ? `did not end within ${hangs.ms / 1000} s` : late(run.output());
+    if (!why) continue;
     const left = await stopTree(run, kill);
-    const ended = await Promise.race([run.done.then(() => true), pause(10_000).then(() => false)]);
+    for (let i = 0; i < 100 && !run.closed(); i++) await pause(100);
+    const ended = run.closed();
     if (!ended) {
       // Its pipes would keep this test process open until whatever still holds them ends.
       run.child.stdout?.destroy();
@@ -801,9 +885,7 @@ const runBounded = async (
       run.child.unref();
     }
     const still = left.length > 0 ? `; still running: ${left.join(", ")}` : "";
-    assert.fail(`the run did not end within ${ms / 1000} s${ended ? "" : ", nor once it was stopped"}${still}:\n${run.output()}`);
-  } finally {
-    clearTimeout(timer);
+    assert.fail(`the run ${why}${ended ? "" : ", nor did it end once it was stopped"}${still}:\n${run.output()}`);
   }
 };
 
@@ -896,9 +978,13 @@ test("six credits runs that start from the same main all get into the READMEs", 
       });
     });
     const waiting = (n: number) => existsSync(join(gate, `wait.${n}`));
-    const deadline = Date.now() + 60_000;
-    const inTime = (what: string) => assert.ok(Date.now() < deadline, `timed out ${what}: ${JSON.stringify([...results])}`);
     let rounds = 0;
+    let pushes = 0;
+    const late = limits();
+    const inTime = (what: string) => {
+      const why = late([rounds, pushes, exited.size, ...runs.map((run) => run.output().length)].join());
+      assert.ok(!why, `the runs ${why}, ${what}: ${JSON.stringify([...results])}\n${runs.map((run) => run.output()).join("\n")}`);
+    };
     while (exited.size < numbers.length) {
       inTime("waiting for the runs to reach the gate");
       const going = numbers.filter((n) => !exited.has(n));
@@ -915,6 +1001,7 @@ test("six credits runs that start from the same main all get into the READMEs", 
           await pause(5);
         }
         rmSync(join(gate, `done.${n}`), { force: true });
+        pushes++;
       }
       // Let the turned-away runs reach the gate again, or finish.
       await pause(20);
@@ -963,7 +1050,7 @@ test("the credits run fails with an error when every push is refused", async (t)
     writeFileSync(join(bare, "hooks/pre-receive"), "#!/bin/sh\necho refused >&2\nexit 1\n");
     chmodSync(join(bare, "hooks/pre-receive"), 0o755);
     const r = runner(dir, bare, git, NEW);
-    const { code, out } = await runBounded(r, { ...r.env, PATH: path }, 60_000);
+    const { code, out } = await runBounded(r, { ...r.env, PATH: path });
     assert.equal(code, 1, out);
     assert.match(out, /::error::could not push the credits after \d+ tries/);
     for (const file of Object.keys(READMES)) assert.ok(!git(dir, "--git-dir", bare, "show", `main:${file}`).includes(`(${url(NEW)})`));
@@ -1006,7 +1093,7 @@ test("a credits run gets in although a push and the fetch after it fail once", a
     const r = runner(dir, bare, git, NEW);
     const env = { ...r.env, PATH: `${join(dir, "bin")}${delimiter}${path}`, REAL_GIT: realGit, CREDITS_FLAKY: join(dir, "flaky") };
     // GitHub turns the push away, then is down for a moment when the run fetches the new main.
-    const { code, out } = await runBounded(r, { ...env, FLAKY_PUSH: "1", FLAKY_FETCH: "1" }, 60_000);
+    const { code, out } = await runBounded(r, { ...env, FLAKY_PUSH: "1", FLAKY_FETCH: "1" });
     assert.equal(code, 0, out);
     assert.match(out, /flaky git: fetch failed/);
     for (const file of Object.keys(READMES)) assert.equal(git(dir, "--git-dir", bare, "show", `main:${file}`).split(`(${url(NEW)})`).length, 2, file);
@@ -1029,7 +1116,7 @@ test("a credits run whose fetch keeps failing stops after its tries with an erro
     mkdirSync(join(dir, "flaky"));
     const r = runner(dir, bare, git, NEW);
     const env = { ...r.env, PATH: `${join(dir, "bin")}${delimiter}${path}`, REAL_GIT: realGit, CREDITS_FLAKY: join(dir, "flaky") };
-    const { code, out } = await runBounded(r, { ...env, FLAKY_PUSH: "all", FLAKY_FETCH: "all" }, 60_000);
+    const { code, out } = await runBounded(r, { ...env, FLAKY_PUSH: "all", FLAKY_FETCH: "all" });
     assert.equal(code, 1, out);
     assert.match(out, /::error::could not push the credits after 10 tries/);
     assert.equal(readFileSync(join(dir, "flaky", "fetch"), "utf8").trim(), "9"); // Once after each try but the last.
@@ -1060,7 +1147,9 @@ test("a credits run whose git hangs ends the test with the reason and leaves no 
     const r = runner(dir, bare, git, NEW);
     const env = { ...r.env, PATH: `${bin}${delimiter}${path}`, REAL_GIT: realGit, HANG_PID: join(dir, "hang.pid") };
     let child: ReturnType<typeof spawn> | undefined;
-    await assert.rejects(runBounded(r, env, 3000, (c) => (child = c)), /the run did not end within 3 s:\n/);
+    // The 3 s count from the push on, however long the run took to get there. The file is there before its line is.
+    const since = () => existsSync(env.HANG_PID) && /^\d+\s*\n/.test(readFileSync(env.HANG_PID, "utf8"));
+    await assert.rejects(runBounded(r, env, { hangs: { ms: 3000, since }, started: (c) => (child = c) }), /the run did not end within 3 s:\n/);
     assert.ok(child && (child.exitCode !== null || child.signalCode !== null), "bash is still running");
     // On Windows the push wrote its Windows process id, which is what Node can look up.
     const hung = Number(readFileSync(join(dir, "hang.pid"), "utf8"));
@@ -1077,6 +1166,85 @@ test("a credits run whose git hangs ends the test with the reason and leaves no 
   } finally {
     removeDir(t, dir);
   }
+});
+
+test("a run counts as hung only once it got no further for a while, or took too long in all", () => {
+  let now = 0;
+  const late = limits({ idle: 60_000, total: 300_000 }, () => now);
+  // Slow, but every 50 s it is further on.
+  for (; now < 250_000; now += 50_000) assert.equal(late(`try ${now}`), "");
+  assert.equal(late("last try"), "");
+  now += 49_999;
+  assert.equal(late("still going"), "");
+  now += 1;
+  assert.equal(late("still going, on and on"), "did not end within 300 s");
+  const stuck = limits({ idle: 60_000, total: 300_000 }, () => now);
+  assert.equal(stuck("push"), "");
+  now += 60_000;
+  assert.equal(stuck("push"), "got no further for 60 s");
+});
+
+test("a git that a run starts while it is being stopped does not run", async (t) => {
+  const path = nodePath();
+  if (!bashGit(path)) {
+    t.skip("no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-stop-"));
+  try {
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "git"), '#!/usr/bin/env bash\n: > "$GIT_RAN"\n');
+    chmodSync(join(bin, "git"), 0o755);
+    // Its git comes only once the run is being stopped, from a process that is not ended with the bash that is. It gives
+    // up after a minute or so without a push, should the stop never come.
+    const gate = 'for i in {1..600}; do [ -e "$CREDITS_WINPIDS/stop" ] && exec git push; sleep 0.1; done';
+    writeFileSync(join(dir, "run.sh"), `(echo ready; ${gate}) &\nwait\n`);
+    const run = start({ clone: dir, script: join(dir, "run.sh") }, { ...cleanEnv(), PATH: `${bin}${delimiter}${path}`, GIT_RAN: join(dir, "ran") }, true);
+    const late = limits();
+    while (!run.output().includes("ready") && !late("")) await pause(20);
+    // Without its script stopTree leaves the subshell running, so only the stop file can keep its git from running.
+    assert.deepEqual(await stopTree({ ...run, script: undefined }, (pid) => void process.kill(pid, "SIGKILL")), []);
+    for (let i = 0; i < 600 && !run.closed(); i++) await pause(100);
+    assert.ok(run.closed(), "what the run started did not end");
+    assert.ok(!existsSync(join(dir, "ran")), "a git ran after the run was stopped");
+  } finally {
+    removeDir(t, dir);
+  }
+});
+
+test("stopTree on Windows ends a fork of the run's bash that taskkill /t missed", async (t) => {
+  const path = nodePath();
+  if (process.platform !== "win32" || !bashGit(path)) {
+    t.skip(process.platform !== "win32" ? "only Windows has taskkill, which can miss a fork" : "no bash here");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "credits-stop-"));
+  try {
+    // A subshell that stays, holding the run's pipes; it ends by itself should the test fail.
+    writeFileSync(join(dir, "run.sh"), "(echo forked; end=$((SECONDS + 30)); while [ $SECONDS -lt $end ]; do :; done)\n:\n");
+    const run = start({ clone: dir, script: join(dir, "run.sh") }, { ...cleanEnv(), PATH: path });
+    const late = limits();
+    while (!run.output().includes("forked") && !late("")) await pause(20);
+    // As when taskkill /t ends bash while it forks: only the bash it saw is ended.
+    const onlyThat = (pid: number) => void execFileSync("taskkill", ["/pid", String(pid), "/f"], { stdio: "ignore" });
+    assert.deepEqual(await stopTree(run, onlyThat), []);
+    for (let i = 0; i < 100 && !run.closed(); i++) await pause(100);
+    assert.ok(run.closed(), "a fork of the run's bash did not end");
+  } finally {
+    removeDir(t, dir);
+  }
+});
+
+test("a look for forks that does not come back is given up, with the reason", async (t) => {
+  if (process.platform !== "win32") {
+    t.skip("only Windows looks for forks, with PowerShell");
+    return;
+  }
+  // As when PowerShell or WMI hangs: the look itself never answers.
+  const left = await stopForks("no-such-script", () => {}, { query: "Start-Sleep 60", timeout: 2000 });
+  assert.equal(left.length, 1, left.join(", "));
+  assert.match(left[0]!, /could not be looked up: .*ETIMEDOUT/);
 });
 
 /**
@@ -1131,7 +1299,7 @@ test("a run that ended is not stopped again, so no process id it wrote down is u
     const r = { clone: dir, script: join(dir, "run.sh") };
     const env = { ...cleanEnv(), PATH: path };
     // A run that goes through WINPID_GIT, as on Windows, and ends as it should.
-    const { code, out } = await runBounded(r, env, 60_000, undefined, { wrap: true, kill });
+    const { code, out } = await runBounded(r, env, { wrap: true, kill });
     assert.equal(code, 0, out);
     assert.match(out, /git version/);
     assert.deepEqual(kills, [], "stopTree ended a process after the run had ended");
@@ -1228,7 +1396,7 @@ test("a run's fake git is called through WINPID_GIT although PATH finds Git's bi
     chmodSync(join(bin, "git"), 0o755);
     writeFileSync(join(dir, "run.sh"), "git --version\n");
     const env = { ...cleanEnv(), PATH: `${bin}${delimiter}${dirname(front)}${delimiter}${nodePath()}` };
-    const { code, out } = await runBounded({ clone: dir, script: join(dir, "run.sh") }, env, 60_000, undefined, { wrap: true });
+    const { code, out } = await runBounded({ clone: dir, script: join(dir, "run.sh") }, env, { wrap: true });
     assert.equal(code, 0, out);
     assert.match(out, /^fake git, 1 written$/m);
   } finally {
@@ -1286,7 +1454,7 @@ test("the tests' git and runs never reach the repository a hook runs them in, or
     mkdirSync(work);
     const { bare, git } = origin(work);
     const r = runner(work, bare, git, NEW);
-    const { code, out } = await runBounded(r, { ...r.env, PATH: path }, 60_000);
+    const { code, out } = await runBounded(r, { ...r.env, PATH: path });
     assert.equal(code, 0, out);
     assert.ok(git(work, "--git-dir", bare, "show", "main:README.md").includes(`(${url(NEW)})`));
     sandbox((sandboxDir, run, put) => {
@@ -1387,7 +1555,7 @@ test("a credits run started by hand reads the pull request through gh", async (t
     const gh = fakeGh(t, join(dir, "bin"), join(dir, "gh"), path);
     writeFileSync(join(dir, "gh", "pr.json"), JSON.stringify(api(NEW, "By hand", "espetro", ["documentation"])));
     const env = { ...r.env, GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_EVENT_PATH: join(dir, "missing.json"), PATH: `${join(dir, "bin")}${delimiter}${path}`, FAKE_GH: join(dir, "gh") };
-    const { code, out } = await runBounded(r, env, 60_000);
+    const { code, out } = await runBounded(r, env);
     assert.equal(code, 0, out);
     assert.deepEqual(gh.calls(), [`api repos/${REPO}/pulls/${NEW}`]);
     const text = git(dir, "--git-dir", bare, "show", "main:README.md");
@@ -1436,7 +1604,7 @@ test("the release credits workflow edits the notes only when they need it and he
       writeFileSync(join(state, "prs.json"), JSON.stringify(prs));
       views.forEach((body, i) => writeFileSync(join(state, `view.${i + 1}.json`), JSON.stringify({ body })));
       const env = { ...cleanEnv(), PATH: `${join(dir, "bin")}${delimiter}${path}`, FAKE_GH: state, TAG: tag, RUNNER_TEMP: temp, GITHUB_REPOSITORY: REPO, GITHUB_REPOSITORY_OWNER: OWNER };
-      const result = await runBounded({ clone: work, script }, env, 60_000);
+      const result = await runBounded({ clone: work, script }, env);
       const edited = join(state, "edited.md");
       return { ...result, calls: gh.calls(), edited: existsSync(edited) ? readFileSync(edited, "utf8") : null };
     };
