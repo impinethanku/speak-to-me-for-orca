@@ -38,45 +38,64 @@ export const separators = (locale: Locale) =>
 
 /** The marks that end a value's own sentence or lead on to more: they give way to what the sentence around it puts there. */
 const GIVES_WAY = /[\s.．。｡:：;；,，、､]/;
+/** What opens the brackets that each of these ends. */
+const PAIRS: Record<string, string> = { ")": "(", "]": "[", "}": "{", "）": "（", "`": "`" };
 /**
  * Where `value` has a mark that closes Markdown emphasis: one with an opening mark of its kind before it. The "*" of
- * `*.*` or `v1.*` closes nothing. In one pass, as a title can be long.
+ * `*.*` or `v1.*` closes nothing, and neither does one whose opening mark stands in brackets or backticks that ended
+ * before it, as in `f(*args).*`, or in another title: `starts` is where the titles of a list after its first begin.
+ * In one pass, as a title can be long.
  */
-function closing(value: string): Set<number> {
+function closing(value: string, starts: number[]): Set<number> {
   const closes = new Set<number>();
-  const open = new Map<string, number>();
-  for (const { 0: run, index } of value.matchAll(/([*_~])\1*/g)) {
+  // Where the marks of each kind, and the brackets, that are still open stand.
+  const open = new Map<string, number[]>();
+  const brackets = new Map<string, number[]>();
+  const push = (to: Map<string, number[]>, kind: string, index: number) => void (to.get(kind)?.push(index) ?? to.set(kind, [index]));
+  let title = 0;
+  for (const { 0: run, index } of value.matchAll(/([*_~])\1*|[()[\]{}（）`]/g)) {
+    for (; title < starts.length && starts[title]! <= index; title++) {
+      open.clear();
+      brackets.clear();
+    }
     const mark = run[0]!;
+    if (!/[*_~]/.test(mark)) {
+      const from = brackets.get(PAIRS[mark] ?? "")?.pop();
+      if (from === undefined) push(brackets, mark, index);
+      else for (const marks of open.values()) while (marks.length && marks.at(-1)! > from) marks.pop();
+      continue;
+    }
     // Three are one and two at once, as in `**Fix *this***`.
     const kinds = run.length === 3 ? [mark, mark + mark] : run.length < 3 ? [run] : [];
     const before = value[index - 1] ?? " ";
     const next = value[index + run.length] ?? " ";
     const ends = !/\s/.test(before) && (!/[\p{P}\p{S}]/u.test(before) || /[\s\p{P}\p{S}]/u.test(next)) && !(mark === "_" && /[\p{L}\p{N}]/u.test(next));
-    if (ends && kinds.length && kinds.every((kind) => open.get(kind))) {
-      for (const kind of kinds) open.set(kind, open.get(kind)! - 1);
+    if (ends && kinds.length && kinds.every((kind) => open.get(kind)?.length)) {
+      for (const kind of kinds) open.get(kind)!.pop();
       for (let i = 0; i < run.length; i++) closes.add(index + i);
       continue;
     }
     // One right before a "/" or a single "." starts a file pattern: `*.log`, `~/.config`.
     const pattern = run.length === 1 && (next === "/" || (next === "." && value[index + 2] !== "."));
-    const starts = !/\s/.test(next) && (!/[\p{P}\p{S}]/u.test(next) || /[\s\p{P}\p{S}]/u.test(before)) && !(mark === "_" && /[\p{L}\p{N}]/u.test(before));
-    if (starts && !pattern) for (const kind of kinds) open.set(kind, (open.get(kind) ?? 0) + 1);
+    const begins = !/\s/.test(next) && (!/[\p{P}\p{S}]/u.test(next) || /[\s\p{P}\p{S}]/u.test(before)) && !(mark === "_" && /[\p{L}\p{N}]/u.test(before));
+    if (begins && !pattern) for (const kind of kinds) push(open, kind, index);
   }
   return closes;
 }
 
-/** `value` without the marks that close its emphasis. */
-export function unemphasized(value: string): string {
-  const closes = closing(value);
+/** `value` without the marks that close its emphasis. `starts` as for closing. */
+export function unemphasized(value: string, starts: number[] = []): string {
+  const closes = closing(value, starts);
   return value.split("").filter((_, i) => !closes.has(i)).join("");
 }
 
 /**
  * `value` without such marks at its end, or as it is when it is nothing else. Emphasis that closes there stays, and gives up
  * the marks inside it the same way. One at a time: a pattern for them all takes minutes on a long run of spaces that ends in a letter.
+ * `starts` as for closing.
  */
-export function unmarked(value: string): string {
-  const closes = closing(value);
+export function unmarked(value: string, starts: number[] = []): string {
+  const closes = closing(value, starts);
   let end = value.length;
   let kept = "";
   for (; end > 0; end--) {
@@ -89,6 +108,12 @@ export function unmarked(value: string): string {
 
 /** Titles in one line, with one mark between two of them. The last one keeps its own. */
 export const titleList = (locale: Locale, titles: string[]): string => titles.map((title, i) => (i < titles.length - 1 ? unmarked(title) : title)).join(separators(locale).semicolon);
+
+/** Where each title after the first begins in titleList's line. */
+export const titleStarts = (locale: Locale, titles: string[]): number[] => {
+  let at = 0;
+  return titles.slice(0, -1).map((title) => (at += unmarked(title).length + separators(locale).semicolon.length));
+};
 
 /**
  * An error a person sees, in the status bar or the panel. Its message is the English text, as the log

@@ -100,6 +100,12 @@ test("the status bar puts one mark between two titles that wait, in every langua
   assert.deepEqual(said.map((tip) => tip!.slice(tip!.indexOf("Ship it"))), ["Ship it; Really?; Done.", "Ship it；Really?；Done。", "Ship it; Really?; Done.", "Ship it；Really?；Done。", "Ship it; Really?; Done.", "Ship it\u00a0; Really?\u00a0; Done.", "Ship it; Really?; Done."]);
 });
 
+test("a star in one waiting title does not pair with a star in the next, in every language", async () => {
+  const said = await whileReading("Fix it", "Fix *args", "**Ship it.**", "Delete a.*");
+  const lists = ["Fix *args; **Ship it**; Delete a.*.", "Fix *args；**Ship it**；Delete a.*。"];
+  assert.deepEqual(said.map((tip) => tip!.slice(tip!.indexOf("Fix *args"))), [lists[0], lists[1], lists[0], lists[1], lists[0], lists[0]!.replaceAll("; ", "\u00a0; "), lists[0]]);
+});
+
 test("the status bar puts nothing after the \"…\" of a title cut short, in every language", async () => {
   assert.deepEqual(await whileReading("Fix the login page of the shop", "Ship the new version today"), [
     "Reading Fix the login page o… Click to open the chat. Next: Ship the new version…",

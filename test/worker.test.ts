@@ -162,6 +162,11 @@ test("a mark a value ends on is not followed by a second one, in every language"
     ["Rename **/*.* to a.*.", "Rename **/*.* to a.*", true],
     ["rm a.__", "rm a.__", true],
     ["v1.~", "v1.~", true],
+    // The opening mark stands in brackets or code that ended before.
+    ["Fix (*ptr) in foo.*", "Fix (*ptr) in foo.*", true],
+    ["f(*args).*", "f(*args).*", true],
+    ["Move `*args` to a.*.", "Move `*args` to a.*", true],
+    ["*Fix f(x) now.*", "*Fix f(x) now*", true],
     // Brackets are a part of the sentence, which still ends after them.
     ["Fix it (etc.)", "Fix it (etc.)", true],
     ["Fix it", "Fix it", true],

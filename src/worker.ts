@@ -23,7 +23,7 @@ import * as bg from "./background.ts";
 import { botFolder, bots } from "./bots.ts";
 import { FILE as KEYS_FILE, setShortcut, shortcuts } from "./shortcuts.ts";
 import { label } from "./keys.ts";
-import { errorIn, separators, ShownError, titleList, translate, unemphasized, unmarked, type Locale, type MessageKey, type Params } from "./i18n.ts";
+import { errorIn, separators, ShownError, titleList, titleStarts, translate, unemphasized, unmarked, type Locale, type MessageKey, type Params } from "./i18n.ts";
 import { fit, TEXT_MAX, TIP_MAX } from "./fit.ts";
 import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
 import { offlineSynthesize, offlineVoices } from "./engines.ts";
@@ -447,7 +447,7 @@ const activate: Activate = (orca) => {
     // With several sessions talking at once the depth says how much is still waiting, and the tooltip
     // names what is next, so nothing arrives out of nowhere.
     const depth = waitingCount > 0 ? ` +${waitingCount}` : "";
-    const nextUp = waiting.length ? `${gap}${closed(locale, "status.next", "list", titleList(locale, waiting))}` : "";
+    const nextUp = waiting.length ? `${gap}${closed(locale, "status.next", "list", titleList(locale, waiting), titleStarts(locale, waiting))}` : "";
     void orca.host
       .call("statusBar.update", named ? { id: "reading", visible: true, text: `${named}${depth}`, tone: "warning", tooltip: fit(`${closed(locale, "status.reading", "name", named)}${nextUp}`, TIP_MAX) } : { id: "reading", visible: false })
       .catch(() => {});
@@ -490,14 +490,15 @@ const NARROW = /[!-~«»‹›]$/;
  * A tooltip with `value` in it, whose sentence may end right after. An error or a title can end in a mark of its own,
  * and one is enough: a full stop, colon or comma gives way to the sentence's stop, and after any mark that stays
  * the sentence adds none. An error can be as long as a server makes it; more than a tooltip holds is never shown.
+ * For a list of titles, `starts` is where each after the first begins (titleStarts).
  */
-export function closed(locale: Locale, key: MessageKey, name: string, value: string): string {
-  const said = unmarked(fit(value, TIP_MAX));
+export function closed(locale: Locale, key: MessageKey, name: string, value: string, starts: number[] = []): string {
+  const said = unmarked(fit(value, TIP_MAX), starts);
   const sentence = translate(locale, key);
   const slot = `{${name}}`;
   const { end, gap } = tipMarks(locale);
   const space = !gap && NARROW.test(said) && !sentence.endsWith(slot + end) ? " " : "";
-  return (ENDS.test(unemphasized(said)) ? sentence.replace(slot + end, slot + space) : sentence).replace(slot, () => said);
+  return (ENDS.test(unemphasized(said, starts)) ? sentence.replace(slot + end, slot + space) : sentence).replace(slot, () => said);
 }
 
 export default activate;
