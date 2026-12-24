@@ -415,12 +415,13 @@ async function customSynthesize(text: string, prosody: Prosody, signal?: AbortSi
   if (!template) throw new ShownError("errors.customCommandMissing");
   const name = prosody.voice.slice(CUSTOM.length);
   const out = scratch("wav");
+  // Each value is given by a function, so a "$&" in it is not read as a pattern of replaceAll's.
   const fill = (arg: string) =>
     arg
-      .replaceAll("{out}", out)
-      .replaceAll("{voice}", name)
-      .replaceAll("{rate}", prosody.rate)
-      .replaceAll("{text}", text);
+      .replaceAll("{out}", () => out)
+      .replaceAll("{voice}", () => name)
+      .replaceAll("{rate}", () => prosody.rate)
+      .replaceAll("{text}", () => text);
   const args = template.map(fill);
   try {
     if (template.some((arg) => arg.includes("{out}"))) {

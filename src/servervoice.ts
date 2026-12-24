@@ -82,7 +82,7 @@ export async function serverSynthesize(text: string, prosody: Prosody, signal?: 
     // An address fetch refuses is in its error as a whole, with the user name and password written in it. Either can
     // hold any character, so all up to the last "@" goes: a host whose path has an "@" is lost rather than a password shown.
     const url = speechUrl(config.url).toWellFormed();
-    if (error instanceof TypeError && error.message.includes(url)) throw new TypeError(error.message.replaceAll(url, url.replace(/^([a-z][\w+.-]*:\/\/)?.*@/is, "$1")));
+    if (error instanceof TypeError && error.message.includes(url)) throw new TypeError(error.message.replaceAll(url, () => url.replace(/^([a-z][\w+.-]*:\/\/)?.*@/is, "$1")));
     throw error;
   } finally {
     clearTimeout(timeout);
