@@ -19,10 +19,11 @@ test("no test loads the settings store before it has folders of its own", () => 
     assert.ok(!staticImports(file).some((next) => reaches(next)), `${name} imports it statically`);
     for (const m of text.matchAll(/await import\(\s*[`"](\.\.\/src\/[\w./-]+\.ts)/g)) {
       if (!reaches(resolve(here, m[1]!))) continue;
+      // Set, not only read: each of these names is assigned, not merely mentioned.
       // At the top level: a folder set inside another test is put back when that test ends.
       // The data folder, and the temp folder under each name: the old settings are looked for in tmpdir().
       for (const variable of ["ORCA_USER_DATA_PATH", "TEMP", "TMP", "TMPDIR"]) {
-        const set = new RegExp(`^(?!\\s)[^\\n]*process\\.env\\.${variable}\\b|process\\.env\\.${variable} = [^\\n]*folder;[^}]*$`, "m");
+        const set = new RegExp(`^(?!\\s)[^\\n]*process\\.env\\.${variable} = |process\\.env\\.${variable} = [^\\n]*folder;[^}]*$`, "m");
         assert.match(text.slice(0, m.index), set, `${name} loads ${m[1]} without its own ${variable}`);
       }
       break;

@@ -450,9 +450,10 @@ summary,
   row-gap: 8px;
 }
 
-/* Its own width, so it stays beside the name and notes instead of stretching across the panel. */
+/* Its own width, at the right end, also when it has to take a line of its own. */
 .update .button {
   width: auto;
+  margin-left: auto;
 }
 
 .update b {
