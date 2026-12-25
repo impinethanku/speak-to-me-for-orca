@@ -58,7 +58,7 @@ test("a question already answered or cancelled is not among the reply's question
 const look = "Look around: find what is waiting on your owner and suggest up to 5 next steps for their Suggestions list.\n\nOrca started this background run. This run only reads.";
 const tidy = "Tidy-up: tidy your memory using your chats since your last tidy-up. Orca started this background run.";
 
-type Sent = { text: string; from?: object; typedBy?: object; answer?: string };
+type Sent = { text: string; from?: object; typedBy?: object; origin?: string; answer?: string };
 
 /**
  * A data folder as Orca keeps it, removed after the test: each chat's messages with an answer each,
@@ -89,8 +89,8 @@ async function orcaData(t: TestContext, chats: { id: string; folder?: string; se
       db.prepare("INSERT INTO agent_session_records VALUES (?, ?)").run(chat.id, JSON.stringify({ location: { workspaceId: `repo::${chat.folder ?? "/elsewhere"}` } }));
       db.prepare("INSERT INTO journal_chat_state VALUES (?, 'e', 1, ?)").run(chat.id, 1_000_000 - i);
       const row = (kind: string, role: string | null, prose: number, payload: object, prompt = 0) => add.run(chat.id, `i${++n}`, kind, role, prose, JSON.stringify(payload), n, prompt);
-      for (const { text, from, typedBy, answer = "Here it is." } of chat.sent) {
-        row("message", "user", 0, { observedAt: 1_000 + n, body: { blocks: [{ type: "text", text }], from, typedBy } }, 1);
+      for (const { text, from, typedBy, origin, answer = "Here it is." } of chat.sent) {
+        row("message", "user", 0, { observedAt: 1_000 + n, body: { blocks: [{ type: "text", text }], from, typedBy, origin } }, 1);
         row("message", "assistant", 1, { body: { blocks: [{ type: "text", text: answer }] } });
         row("turn", null, 0, { body: { state: "completed" } });
       }
@@ -198,4 +198,34 @@ test("without a folder from Orca, a Mac's data folder is the one in Application 
     if (ORCA_USER_DATA_PATH !== undefined) process.env.ORCA_USER_DATA_PATH = ORCA_USER_DATA_PATH;
     if (ORCA_USER_DATA !== undefined) process.env.ORCA_USER_DATA = ORCA_USER_DATA;
   }
+});
+
+// The reader stops when the person has written since it began: `lastAsked` is what it goes by.
+test("a message arriving while a reply is read stops it only when the person sent it", async (t) => {
+  const cases: [name: string, sent: Sent, stops: boolean][] = [
+    ["an automation", { text: "Check the board", origin: "automation-run" }, false],
+    ["carrying on after a restart", { text: "Continue where you left off", origin: "restart-continuation" }, false],
+    ["another bot's mail", { text: "Here is the report.", from: { id: "bot:helper" } }, false],
+    ["the person at the computer", { text: "Stop, do this", typedBy: { by: "host" } }, true],
+    ["the person on the phone", { text: "Stop, do this", typedBy: { by: "device" } }, true],
+    ["the person on Telegram", { text: "Stop, do this", origin: "connector" }, true],
+    ["a message with no mark at all, as in a group room", { text: "Stop, do this" }, true],
+  ];
+  await orcaData(t, cases.map(([name, sent]) => ({ id: name, sent: [{ text: "Go", typedBy: { by: "host" } }, sent] })));
+  const { lastAsked, replies } = await import("../src/sources/chat.ts");
+  for (const [name, , stops] of cases) {
+    const began = (await replies(name, "e"))[0]!.at;
+    assert.equal((await lastAsked(name)) > began, stops, name);
+  }
+});
+
+test("an automation does not count as the person writing, and marks no chat as a run of Orca's own", async (t) => {
+  const automation = { text: "Check the board", origin: "automation-run" };
+  await orcaData(t, [{ id: "A", folder: "/bot", sent: [automation] }, { id: "R", folder: "/bot", sent: [{ text: tidy }, automation] }, { id: "P", folder: "/bot", sent: [{ text: "Go" }, automation] }], { folder: "/bot" });
+  const { conversations } = await import("../src/sources/chat.ts");
+  const { current, publicShape } = await import("../src/worker.ts");
+  const listed = await conversations();
+  assert.deepEqual(listed.map((c) => [c.id, c.askedAt > 0, c.background === true]), [["chat:A", false, false], ["chat:R", false, false], ["chat:P", true, false]]);
+  // The chat the person wrote in is guessed, not the one an automation wrote in last.
+  assert.deepEqual(await current(listed.map(publicShape)), { id: "chat:P", how: "folder" });
 });
