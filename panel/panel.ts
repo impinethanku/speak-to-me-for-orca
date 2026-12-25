@@ -13,7 +13,7 @@ import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import { latestReply, type Conversation, type Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
-import { noticeFor, showNotice } from "../src/notice.ts";
+import { noticeFor } from "../src/notice.ts";
 import type { Update } from "../src/update.ts";
 import { genderName, localeOf, sampleFor, titleList, translate, type MessageKey, type Params } from "../src/i18n.ts";
 import { ago as agoIn } from "../src/ago.ts";
@@ -736,23 +736,28 @@ async function listConversations(force = false) {
 }
 
 let pulsing = false;
-/** The newer release the notice is about. A closed version stays closed. */
+/** The newer release, or null: none with the notice turned off. */
 let newest: Update | null = null;
-/** Held here too: with storage that cannot be written, a closed notice would come back with the next pulse. */
-let closedVersion = load<string | null>("updateClosed", null);
+/** The version the settings have already shown: the gear has no dot for it. Held here too, for storage that cannot be written. */
+let seenVersion = load<string | null>("updateSeen", null);
 function renderNotice(update: unknown) {
-  newest = settings.updateNotice ? noticeFor(update, closedVersion) : null;
-  showNotice($("update"), $("update-name"), newest ? t("update.new", { version: newest.version }) : null);
+  newest = settings.updateNotice ? noticeFor(update) : null;
+  $("update").hidden = !newest;
+  if (newest) $("update-name").textContent = t("update.new", { version: newest.version });
+  // It is at the top of the settings: open there, on a screen, it has been seen.
+  if (newest && newest.version !== seenVersion && !$("view-settings").hidden && !document.hidden) save("updateSeen", (seenVersion = newest.version));
+  const dot = !!newest && newest.version !== seenVersion;
+  const gear = $("open-settings");
+  const label = dot ? t("update.settings", { version: newest!.version }) : t("settings.title");
+  gear.classList.toggle("has-update", dot);
+  gear.title = label;
+  gear.setAttribute("aria-label", label);
 }
 $("whats-new").hidden = $("open-page").hidden = !orca.shell;
 for (const [id, link] of [["whats-new", "url"], ["open-page", "page"]] as const)
   $(id).addEventListener("click", () => {
     if (newest) orca.shell?.openExternal(newest[link]).catch((error) => setStatus(t("update.openFailed", { error: errorText(error) }), true));
   });
-$("close-notice").addEventListener("click", () => {
-  if (newest) save("updateClosed", (closedVersion = newest.version));
-  $("update").hidden = true;
-});
 /** Asked for while one was under way: settings may have changed since it was sent. */
 let pulseAgain = false;
 /** The error the last pulse put in the status line; the next one that works takes it away. */
@@ -856,6 +861,7 @@ $("open-settings").addEventListener("click", () => {
   $("close-settings").focus();
   loadBots();
   loadShortcuts();
+  renderNotice(newest);
 });
 $("close-settings").addEventListener("click", () => {
   showView("replies");

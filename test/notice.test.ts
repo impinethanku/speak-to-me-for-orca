@@ -1,33 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { noticeFor, showNotice } from "../src/notice.ts";
+import { noticeFor } from "../src/notice.ts";
 
-test("a newer release shows until its own notice is closed; a later one shows again", () => {
+const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+
+test("only a release with a version and its notes is shown", () => {
   const u = { version: "1.2.0", url: "https://github.com/x" };
-  assert.deepEqual(noticeFor(u, null), u);
-  assert.equal(noticeFor(u, "1.2.0"), null);
-  assert.deepEqual(noticeFor(u, "1.1.0"), u);
-  for (const odd of [null, undefined, {}, "1.2.0"]) assert.equal(noticeFor(odd, null), null);
+  assert.deepEqual(noticeFor(u), u);
+  for (const odd of [null, undefined, {}, "1.2.0", { version: "1.2.0" }]) assert.equal(noticeFor(odd), null);
 });
 
-test("the notice area is written only when it changes", () => {
-  let writes = 0;
-  const box = new Proxy({ hidden: true }, { set: (o, k, v) => (writes++, Reflect.set(o, k, v)) });
-  const name = new Proxy({ textContent: "" as string | null }, { set: (o, k, v) => (writes++, Reflect.set(o, k, v)) });
-  showNotice(box, name, "New version 2.0.0");
-  showNotice(box, name, "New version 2.0.0");
-  assert.equal(writes, 2);
-  showNotice(box, name, null);
-  showNotice(box, name, null);
-  assert.equal(writes, 3);
-  assert.equal(box.hidden, true);
-});
-
-test("the panel sends the setting, shows what the pulse brings, and keeps a closed notice closed", () => {
-  const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8");
+test("the panel sends the setting and marks the gear until the settings have shown the version", () => {
+  const panel = read("panel/panel.ts");
   assert.match(panel, /prefs: \{[^}]*updateNotice: settings\.updateNotice/);
   assert.match(panel, /renderNotice\((\w+\.)?update\)/);
   assert.match(panel, /"updateNotice"\)\.addEventListener\("change"[\s\S]{0,80}setSettings\(\{ updateNotice/);
-  assert.match(panel, /"close-notice"\)\.addEventListener[\s\S]{0,80}save\("updateClosed", \(closedVersion = newest\.version\)\)/);
+  assert.match(panel, /newest = settings\.updateNotice \? noticeFor\(update\) : null/);
+  assert.match(panel, /!\$\("view-settings"\)\.hidden && !document\.hidden\) save\("updateSeen", \(seenVersion = newest\.version\)\)/);
+  assert.match(panel, /classList\.toggle\("has-update", dot\)/);
+  assert.match(panel, /"open-settings"\)\.addEventListener\("click"[\s\S]{0,200}renderNotice\(newest\)/);
+});
+
+test("the release is shown first in the settings, with nothing over the panel and nothing to close", () => {
+  const html = read("panel/index.html");
+  assert.match(html, /id="view-settings"[\s\S]*?<\/header>\s*<div id="update" class="group update" hidden>/);
+  assert.doesNotMatch(html, /close-notice/);
 });
