@@ -712,7 +712,8 @@ for (const [name, exe, code, problem, locale = "en"] of [
       answer("1");
       await run(5);
       const ended = async () => {
-        for (let i = 0; i < 100 && background.readingNow(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+        // Up to 30 seconds: a Windows runner can take over 5 to start and end a program it sees for the first time.
+        for (let i = 0; i < 600 && background.readingNow(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
       };
       await ended();
       // It ended before any sound, so it is tried twice more.
