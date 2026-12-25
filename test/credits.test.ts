@@ -127,6 +127,18 @@ test("addPullRequest finds an author's line in any letter case and keeps what wa
   assert.ok(longer.includes(`${readmeLine(P15)}\n${readmeLine(pr(22, "T", "zed-2"))}`), longer);
 });
 
+test("addPullRequest puts the number with the author's credit links, not with a link written after them", () => {
+  // Inline code, or prose, that looks like a credit link is what a person wrote.
+  for (const after of [` \`${link(99)}\``, ` (not ${link(99)})`]) {
+    const body = `${LEAD}\n\n${readmeLine(P14)}${after}`;
+    assert.equal(addPullRequest(readme(body), entry(pr(21, "T")), EN), readme(`${LEAD}\n\n${readmeLine(P14, 21)}${after}`));
+    // A pull request named only there is not credited yet, and is added once.
+    const out = addPullRequest(readme(body), entry(pr(99, "T")), EN);
+    assert.equal(out, readme(`${LEAD}\n\n${readmeLine(P14, 99)}${after}`));
+    assert.equal(addPullRequest(out, entry(pr(99, "T")), EN), out);
+  }
+});
+
 test("addPullRequest keeps hand edits to the list and only appends", () => {
   const list = `- **Feat** [Hand written](https://github.com/x/y/pull/3) by @abby (thanks!)\n- a note someone added`;
   const body = `Built on Whalesong.\n\n${LEAD}\n\n${list}\n\nClosing words.`;
@@ -218,6 +230,20 @@ test("addToRelease has one line for each author and leaves a list of titles as i
   assert.equal(addToRelease(old, [entry(P14)]), old);
   const added = addToRelease(old, [entry(P14), more, entry(pr(22, "T"))]);
   assert.equal(added, `${old}\n${releaseLine(pr(21, "T"), 22)}`);
+});
+
+test("addToRelease changes and looks only in the Contributors list itself", () => {
+  const list = `**Contributors**\n${releaseLine(P15)}\n\n- @friend: thanks for the idea`;
+  // A line of nothing but numbers by the same author, in a section after the list.
+  for (const next of ["## Fixes", "**Fixes**", "Fixed in this release:"]) {
+    const rest = `\n\n${next}\n\n${releaseLine(P14)}\n`;
+    const out = addToRelease(`${list}${rest}`, [entry(pr(21, "T"))]);
+    assert.equal(out, `${list}\n${releaseLine(pr(21, "T"))}${rest}`);
+    // A link there is not a credit.
+    const added = addToRelease(out, [entry(P14)]);
+    assert.equal(added, `${list}\n${releaseLine(pr(21, "T"), 14)}${rest}`);
+    assert.equal(addToRelease(added, [entry(P14), entry(pr(21, "T"))]), added);
+  }
 });
 
 test("addToRelease ignores a Contributors heading inside a code fence", () => {
