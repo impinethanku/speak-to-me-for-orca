@@ -1,15 +1,16 @@
 // Credits for merged pull requests, in the README and in release notes.
 //   node scripts/credits.mjs readme  --pr-json <file> --owner <owner> --repo <owner/name>
 //   node scripts/credits.mjs release --tag <tag> --prs <file> --body <file> --out <file> --owner <owner> --repo <owner/name>
-// `readme` adds one list line per merged pull request to the Credits section of
-// every file in READMES. `release` adds a "Contributors" list to release
-// notes, with each pull request that list doesn't have yet, even one the notes
-// link to elsewhere. Both skip bots and the repository owner, and running either
-// again for the same pull request changes nothing.
+// `readme` adds a merged pull request's number to its author's list line in the
+// Credits section of every file in READMES, or a line for an author who has none.
+// `release` does the same in a "Contributors" list in release notes, with each
+// pull request that section doesn't link yet, even one the notes link to elsewhere.
+// Both skip bots and the repository owner, and running either again for the same
+// pull request changes nothing. A link written as code does not count as one.
 //
-// Pull request titles are text written by strangers. They only ever reach this
-// script as data (a JSON file, never a shell word), and every title is cleaned
-// and Markdown-escaped before it is written anywhere.
+// Only a pull request's number and its author's user name are written, and the
+// name only after it is checked to be a GitHub user name. Pull request data
+// reaches this script as a JSON file, never as a shell word.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -24,7 +25,6 @@ export const READMES = {
 }
 
 export const RELEASE_HEADING = '**Contributors**'
-const MAX_TITLE = 200
 // GitHub user names: letters, digits and single hyphens, up to 39 characters.
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
@@ -39,47 +39,8 @@ export function skipReason(login, type, owner) {
   return ''
 }
 
-/** Feat, Fix, Docs or '' from a pull request's label names. */
-export function tagFor(labels) {
-  const names = new Set(labels.map((n) => String(n).toLowerCase()))
-  if (names.has('enhancement')) return 'Feat'
-  if (names.has('bug')) return 'Fix'
-  if (names.has('documentation')) return 'Docs'
-  return ''
-}
-
-/**
- * A pull request title as one line of safe Markdown link text: control,
- * zero-width and direction characters become spaces, runs of white space
- * collapse, the length is capped, and every character Markdown or HTML could
- * act on gets a backslash (a title cannot close the link, start a tag, add a
- * table cell, or mention anyone).
- */
-export function cleanTitle(title, number) {
-  let t = String(title ?? '')
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  const chars = [...t]
-  if (chars.length > MAX_TITLE) t = chars.slice(0, MAX_TITLE - 1).join('').trimEnd() + '…'
-  if (!t) return `Pull request #${number}`
-  return t.replace(/[\\`*_[\]()<>|~&@#$]/g, '\\$&')
-}
-
 const pullUrl = (repo, number) => `https://github.com/${repo}/pull/${number}`
-const profile = (login) => `[@${login}](https://github.com/${login})`
-
-/** One README list line: `- **Feat** [Title](url) by [@login](...)`. */
-export function readmeLine(pr, repo) {
-  const tag = tagFor(pr.labels)
-  const text = `[${cleanTitle(pr.title, pr.number)}](${pullUrl(repo, pr.number)}) by ${profile(pr.login)}`
-  return `- ${tag ? `**${tag}** ` : ''}${text}`
-}
-
-/** One release-notes list line: `- @login: [Title](url) (#14)`. */
-export function releaseLine(pr, repo) {
-  return `- @${pr.login}: [${cleanTitle(pr.title, pr.number)}](${pullUrl(repo, pr.number)}) (#${pr.number})`
-}
+const pullLink = (url, number) => `[#${number}](${url})`
 
 /** Marks lines that sit inside a closed code fence (from `from` on). */
 function fenced(lines, from) {
@@ -96,6 +57,39 @@ function fenced(lines, from) {
   return mask
 }
 
+const isItem = (line) => /^\s*[-*+] /.test(line)
+
+const nextFilled = (lines, from, end) => {
+  let k = from
+  while (k < end && lines[k].trim() === '') k++
+  return k
+}
+
+/** Where the list whose first item is lines[first] ends (blank lines between items are fine). */
+function listEnd(lines, first, end) {
+  let k = first
+  let last = first
+  while (k < end && isItem(lines[k])) {
+    while (k < end && lines[k].trim() !== '') k++
+    last = k
+    k = nextFilled(lines, k, end)
+  }
+  return last
+}
+
+// Inline code: a run of backticks up to the next run of the same length, in the
+// same paragraph, list item, quote or table row.
+const CODE_SPAN = /(?<![`\\])(`+)(?!`)(?:(?!\n[ \t]*(?:\n|[-*+] |\d+[.)] |[>|#]))[\s\S])*?(?<!`)\1(?!`)/g
+
+/** Whether lines[from] up to lines[to] show a link to `url`, which one written as code is not. */
+const links = (lines, from, to, fence, url) =>
+  lines
+    .slice(from, to)
+    .map((l, i) => (fence[from + i] ? '' : l))
+    .join('\n')
+    .replace(CODE_SPAN, '')
+    .includes(`(${url})`)
+
 /**
  * Puts `line` at the end of the list that follows lines[head] (blank lines
  * between items are fine). When no list follows, as when a person wrote a
@@ -103,25 +97,14 @@ function fenced(lines, from) {
  * was written stays where it is. Lines already there are kept as they are.
  */
 function appendToList(lines, head, end, line) {
-  const next = (from) => {
-    let k = from
-    while (k < end && lines[k].trim() === '') k++
-    return k
-  }
-  const isItem = (k) => k < end && /^\s*[-*+] /.test(lines[k])
-  let k = next(head + 1)
-  if (isItem(k)) {
-    let last = k
-    while (isItem(k)) {
-      while (k < end && lines[k].trim() !== '') k++
-      last = k
-      k = next(k)
-    }
-    lines.splice(last, 0, line)
+  const k = nextFilled(lines, head + 1, end)
+  if (k < end && isItem(lines[k])) {
+    lines.splice(listEnd(lines, k, end), 0, line)
   } else {
     let last = end
     while (last > head + 1 && lines[last - 1].trim() === '') last--
-    lines.splice(last, 0, '', line)
+    // Without a blank line, a bold title right after would read as part of the new item.
+    lines.splice(last, 0, '', line, ...(last === end && end < lines.length ? [''] : []))
   }
 }
 
@@ -129,16 +112,20 @@ const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const eolOf = (text) => (text.includes('\r\n') ? '\r\n' : '\n')
 
+// The pull request links that follow an author's name. What comes after them,
+// links included, is what a person wrote.
+const CREDITS = /^(?:\s*,?\s*\[#\d+\]\([^)\s]*\/pull\/\d+\))*/
+
 /**
- * Returns `text` with a list line for one pull request under the Credits
- * heading. The lead-in and list are created at the end of the section the
- * first time; after that the line goes to the end of the list, so hand edits
- * are kept and the order is the order of merging. A list that already links a
- * pull request of this repository is that list, however its lead-in was
- * reworded. A pull request whose link is already in the section is not added
- * again.
+ * Returns `text` with one pull request under the Credits heading: its number
+ * goes after the numbers on its author's line, and an author without a line
+ * gets one at the end of the list, so authors are in the order of their first
+ * merge. The lead-in and list are created at the end of the section the first
+ * time. Hand edits are kept. A list that already links a pull request of this
+ * repository is that list, however its lead-in was reworded. A pull request
+ * the section already links, on any line, is not added again.
  */
-export function addPullRequest(text, { url, line }, { heading, lead }) {
+export function addPullRequest(text, { url, login, number }, { heading, lead }) {
   const eol = eolOf(text)
   const lines = text.split(/\r?\n/)
   const start = lines.findIndex((l) => l.trimEnd() === heading)
@@ -148,8 +135,19 @@ export function addPullRequest(text, { url, line }, { heading, lead }) {
   if (end < 0) end = lines.length
 
   const inSection = (i) => i > start && i < end && !inFence[i]
-  if (lines.some((l, i) => inSection(i) && l.includes(`(${url})`))) return text
+  if (links(lines, start + 1, end, inFence, url)) return text
+  // `login` passed skipReason, so it holds nothing a pattern would act on.
+  const theirs = new RegExp(`^\\s*[-*+] \\[@${login}\\]\\(https://github\\.com/${login}\\):`, 'i')
+  const own = lines.findIndex((l, i) => inSection(i) && theirs.test(l))
+  if (own >= 0) {
+    const name = lines[own].match(theirs)[0].length
+    const credits = lines[own].slice(name).match(CREDITS)[0]
+    const at = name + credits.length
+    lines[own] = `${lines[own].slice(0, at)}${credits ? ',' : ''} ${pullLink(url, number)}${lines[own].slice(at)}`
+    return lines.join(eol)
+  }
 
+  const line = `- [@${login}](https://github.com/${login}): ${pullLink(url, number)}`
   // A link to any pull request of this repository: the url without its number.
   const pulls = new RegExp(`\\]\\(${escapeRegExp(url.replace(/\d+$/, ''))}\\d+\\)`)
   const listed = lines.findLastIndex((l, i) => inSection(i) && /^\s*[-*+] /.test(l) && pulls.test(l))
@@ -168,10 +166,15 @@ export function addPullRequest(text, { url, line }, { heading, lead }) {
 
 /**
  * Returns release notes with the given pull requests listed under
- * **Contributors**, at the very end. The existing text is never changed; a
- * pull request already in that list is skipped, while a link to it elsewhere
- * in the notes, as on a line of what changed, does not count; with nothing to
- * add the body is returned as it came.
+ * **Contributors**, at the very end, one line for each author. A pull request
+ * linked after that heading, before the next `#` or `##` heading, is skipped: a
+ * person may have grouped the list under smaller or bold titles. A link before
+ * it, as on a line of what changed, does not count. Lines are only added or
+ * changed before the first line that is all bold, which may start another
+ * section. With nothing to add the body is returned as it came. A number is
+ * added to a line only when the line holds
+ * nothing but numbers: every other line, such as one that names a title, is left
+ * as written, and its author gets a new line.
  */
 export function addToRelease(body, items) {
   const eol = eolOf(body)
@@ -181,17 +184,44 @@ export function addToRelease(body, items) {
   lines.forEach((l, i) => {
     if (!inFence[i] && l.trim() === RELEASE_HEADING) head = i
   })
-  const listed = (url) => head >= 0 && lines.some((l, i) => i > head && !inFence[i] && l.includes(`(${url})`))
+  // Links are looked for up to the next heading, and lines are changed only up to `end`, a bold title before it.
+  const section = () => {
+    const fence = fenced(lines, 0)
+    const until = (pattern) => {
+      const at = lines.findIndex((l, i) => i > head && !fence[i] && pattern.test(l))
+      return at < 0 ? lines.length : at
+    }
+    const heading = until(/^#{1,2} /)
+    return { fence, heading, end: Math.min(heading, until(/^\s{0,3}(\*\*|__)(?:(?!\1).)+\1\s*$/)) }
+  }
+  const listed = (url) => {
+    if (head < 0) return false
+    const { fence, heading } = section()
+    return links(lines, head + 1, heading, fence, url)
+  }
   const fresh = items.filter(({ url }) => !listed(url))
   if (fresh.length === 0) return body
 
-  if (head >= 0) {
-    for (const { line } of fresh) appendToList(lines, head, lines.length, line)
-    return lines.join(eol)
+  if (head < 0) {
+    // One line for each author, in the order of their first pull request here.
+    const authors = new Map()
+    for (const item of fresh) authors.set(item.login, [...(authors.get(item.login) ?? []), pullLink(item.url, item.number)])
+    const added = [RELEASE_HEADING, ...[...authors].map(([login, theirs]) => `- @${login}: ${theirs.join(', ')}`)].join(eol)
+    if (body.trim() === '') return added
+    return body + (/\n$/.test(body) ? eol : eol + eol) + added
   }
-  const section = [RELEASE_HEADING, ...fresh.map((f) => f.line)].join(eol)
-  if (body.trim() === '') return section
-  return body + (/\n$/.test(body) ? eol : eol + eol) + section
+  for (const { url, login, number } of fresh) {
+    const theirs = new RegExp(`^- @${login}: \\[#\\d+\\]\\([^)\\s]+\\)(, \\[#\\d+\\]\\([^)\\s]+\\))*\\s*$`, 'i')
+    const { fence, end } = section()
+    const own = lines.findLastIndex((l, i) => i > head && i < end && !fence[i] && theirs.test(l))
+    if (own >= 0) lines[own] = `${lines[own].trimEnd()}, ${pullLink(url, number)}`
+    else {
+      // The section's first list, also when a sentence or a subheading comes before it.
+      const first = lines.findIndex((l, i) => i > head && i < end && !fence[i] && isItem(l))
+      appendToList(lines, first < 0 ? head : first - 1, end, `- @${login}: ${pullLink(url, number)}`)
+    }
+  }
+  return lines.join(eol)
 }
 
 /** The fields this script uses from a pull request (event payload or REST API object). */
@@ -201,10 +231,8 @@ export function readPr(json) {
   if (!Number.isSafeInteger(number) || number < 1) throw new Error('pull request number missing')
   return {
     number,
-    title: typeof pr.title === 'string' ? pr.title : '',
     login: pr.user?.login ?? '',
     type: pr.user?.type,
-    labels: (pr.labels ?? []).map((l) => l?.name).filter((n) => typeof n === 'string'),
     merged: pr.merged === true || (pr.merged === undefined && !!pr.merged_at),
     base: pr.base?.ref,
     mergedAt: pr.merged_at ?? '',
@@ -248,7 +276,7 @@ function runReadme(values, root) {
     console.log(`skipped #${pr.number} by ${pr.login || '(none)'}: ${reason}`)
     return
   }
-  const entry = { url: pullUrl(values.repo, pr.number), line: readmeLine(pr, values.repo) }
+  const entry = { url: pullUrl(values.repo, pr.number), login: pr.login, number: pr.number }
   // Work out every file before writing any, so a missing heading leaves them all untouched.
   const changes = Object.entries(READMES).map(([file, place]) => {
     const path = join(root, file)
@@ -274,7 +302,7 @@ function runRelease(values, root) {
     .filter((p) => p.merged && p.base === 'main' && p.mergeSha && shas.has(p.mergeSha))
     .filter((p) => !skipReason(p.login, p.type, values.owner))
     .sort((a, b) => a.mergedAt.localeCompare(b.mergedAt) || a.number - b.number)
-    .map((p) => ({ url: pullUrl(values.repo, p.number), line: releaseLine(p, values.repo) }))
+    .map((p) => ({ url: pullUrl(values.repo, p.number), login: p.login, number: p.number }))
   const body = readFileSync(values.body, 'utf8')
   const next = addToRelease(body, items)
   writeFileSync(values.out, next)

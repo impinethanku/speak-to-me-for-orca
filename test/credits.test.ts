@@ -9,12 +9,8 @@ import {
   READMES,
   addPullRequest,
   addToRelease,
-  cleanTitle,
   readPr,
-  readmeLine,
-  releaseLine,
   skipReason,
-  tagFor,
 } from "../scripts/credits.mjs";
 
 const REPO = "impinethanku/speak-to-me-for-orca";
@@ -24,7 +20,11 @@ const KO = READMES["README.ko.md"];
 const ZH = READMES["README.zh-CN.md"];
 const url = (n: number) => `https://github.com/${REPO}/pull/${n}`;
 const pr = (n: number, title: string, login = "espetro", labels: string[] = ["enhancement"]) => ({ number: n, title, login, labels });
-const entry = (p: ReturnType<typeof pr>) => ({ url: url(p.number), line: readmeLine(p, REPO) });
+const entry = (p: ReturnType<typeof pr>) => ({ url: url(p.number), login: p.login, number: p.number });
+const link = (n: number) => `[#${n}](${url(n)})`;
+// A line for one author, with their pull requests: in a README and in release notes.
+const readmeLine = (p: ReturnType<typeof pr>, ...more: number[]) => `- [@${p.login}](https://github.com/${p.login}): ${[p.number, ...more].map(link).join(", ")}`;
+const releaseLine = (p: ReturnType<typeof pr>, ...more: number[]) => `- @${p.login}: ${[p.number, ...more].map(link).join(", ")}`;
 const P14 = pr(14, "Offline voices on every OS");
 const P15 = pr(15, "Stop the player when the panel closes", "zed", ["bug"]);
 const readme = (body: string) => `# Title\n\n## Feedback\n\nIssues welcome.\n\n## Credits\n\n${body}\n`;
@@ -48,26 +48,6 @@ test("skipReason credits people and skips bots, the owner and odd names", () => 
   assert.equal(skipReason("a--b", "User", OWNER), "not a GitHub user name");
 });
 
-test("tagFor maps labels to Feat, Fix and Docs, with Feat winning over Fix", () => {
-  assert.equal(tagFor(["enhancement"]), "Feat");
-  assert.equal(tagFor(["bug"]), "Fix");
-  assert.equal(tagFor(["documentation"]), "Docs");
-  assert.equal(tagFor(["Bug", "Enhancement"]), "Feat");
-  assert.equal(tagFor(["bug", "documentation"]), "Fix");
-  assert.equal(tagFor(["question", "good first issue"]), "");
-  assert.equal(tagFor([]), "");
-});
-
-test("readmeLine and releaseLine have the agreed shape", () => {
-  assert.equal(
-    readmeLine(P14, REPO),
-    `- **Feat** [Offline voices on every OS](${url(14)}) by [@espetro](https://github.com/espetro)`,
-  );
-  assert.equal(readmeLine(P15, REPO), `- **Fix** [Stop the player when the panel closes](${url(15)}) by [@zed](https://github.com/zed)`);
-  assert.equal(readmeLine(pr(16, "Typo", "abby", []), REPO), `- [Typo](${url(16)}) by [@abby](https://github.com/abby)`);
-  assert.equal(releaseLine(P14, REPO), `- @espetro: [Offline voices on every OS](${url(14)}) (#14)`);
-});
-
 const HOSTILE = [
   "](https://evil.example) click",
   "[x](javascript:alert(1))",
@@ -76,47 +56,14 @@ const HOSTILE = [
   "a | b | c",
   "`rm -rf ~` $(whoami) ${{ secrets.GITHUB_TOKEN }} \"; echo pwned; \"",
   "thanks @impinethanku and @everyone, see #1",
-  "line one\nline two\r\n- **Fix** [fake](https://evil.example) by [@someone](https://github.com/someone)",
+  "line one\nline two\r\n- [@someone](https://evil.example): [#2](https://evil.example)",
   "## heading\n```\nfence",
   "rtl \u202etxt.exe zero\u200bwidth",
-  "![img](https://evil.example/x.png)",
-  "*bold* _it_ ~~gone~~ $math$ &amp; &#64;",
 ];
-
-test("cleanTitle keeps one plain line and escapes what Markdown or HTML would act on", () => {
-  assert.equal(cleanTitle("Offline voices on every OS", 14), "Offline voices on every OS");
-  assert.equal(cleanTitle("  two\n\nlines\t here  ", 1), "two lines here");
-  assert.equal(cleanTitle("", 9), "Pull request #9");
-  assert.equal(cleanTitle("\u200b\n", 9), "Pull request #9");
-  assert.equal(cleanTitle("a".repeat(500), 1).length, 200);
-  assert.ok(cleanTitle("a".repeat(500), 1).endsWith("…"));
-  for (const title of HOSTILE) {
-    const out = cleanTitle(title, 1);
-    assert.ok(!/[\r\n\u200b\u202e]/.test(out), JSON.stringify(out));
-    // Every special character is preceded by a backslash that is not itself escaped.
-    const bare = out.replace(/\\[\\`*_[\]()<>|~&@#$]/g, "");
-    assert.ok(!/[\\`*_[\]()<>|~&@#$]/.test(bare), `${JSON.stringify(title)} -> ${out}`);
-  }
-});
-
-test("hostile titles stay inside one link on one list line", () => {
-  for (const title of HOSTILE) {
-    const line = readmeLine(pr(14, title), REPO);
-    assert.ok(!line.includes("\n"));
-    // Unescaped, the line holds exactly the two links the shape has.
-    const plain = line.replace(/\\./g, "");
-    assert.equal(plain.match(/\]\(/g)?.length, 2, line);
-    assert.equal(plain.match(/\[/g)?.length, 2, line);
-    assert.ok(!plain.includes("<") && !plain.includes("|") && !plain.includes("`"), line);
-    const rel = releaseLine(pr(14, title), REPO).replace(/\\./g, "");
-    assert.equal(rel.match(/\]\(/g)?.length, 1, rel);
-    assert.ok(!rel.slice(1).includes("@") || rel.startsWith("- @espetro: ["), rel);
-  }
-});
 
 test("addPullRequest starts the lead-in and list at the end of the Credits section", () => {
   const out = addPullRequest(readme("Built on Whalesong."), entry(P14), EN);
-  assert.equal(out, readme(`Built on Whalesong.\n\n${LEAD}\n\n${readmeLine(P14, REPO)}`));
+  assert.equal(out, readme(`Built on Whalesong.\n\n${LEAD}\n\n${readmeLine(P14)}`));
 });
 
 test("addPullRequest appends in merge order and lists a pull request once", () => {
@@ -125,12 +72,13 @@ test("addPullRequest appends in merge order and lists a pull request once", () =
   const late = pr(20, "Later one", "abby", ["documentation"]);
   out = addPullRequest(out, entry(late), EN);
   assert.equal(addPullRequest(out, entry(P14), EN), out);
-  // The same author with a new pull request is a new line.
+  // A new pull request by someone listed goes after their numbers; the order of the authors stays.
   const again = addPullRequest(out, entry(pr(21, "More from espetro")), EN);
-  assert.equal(again.match(/\(https:\/\/github\.com\/espetro\)/g)?.length, 2);
+  assert.equal(again, out.replace(readmeLine(P14), readmeLine(P14, 21)));
+  assert.equal(addPullRequest(again, entry(pr(21, "More from espetro")), EN), again);
   assert.equal(
     out,
-    readme(`Built on Whalesong.\n\n${LEAD}\n\n${[P14, P15, late].map((p) => readmeLine(p, REPO)).join("\n")}`),
+    readme(`Built on Whalesong.\n\n${LEAD}\n\n${[P14, P15, late].map((p) => readmeLine(p)).join("\n")}`),
   );
   assert.equal(out.split(LEAD).length, 2);
   // #14 does not hide #140.
@@ -142,7 +90,7 @@ test("addPullRequest writes the Korean lead-in with the same title and leaves la
   const out = addPullRequest(text, entry(P14), KO);
   assert.equal(
     out,
-    `## 만든 사람들\n\nWhalesong을 바탕으로 만들었습니다.\n\n풀 리퀘스트를 보내 주신 분들께도 감사드립니다:\n\n${readmeLine(P14, REPO)}\n\n## 다음\n\n그대로.\n`,
+    `## 만든 사람들\n\nWhalesong을 바탕으로 만들었습니다.\n\n풀 리퀘스트를 보내 주신 분들께도 감사드립니다:\n\n${readmeLine(P14)}\n\n## 다음\n\n그대로.\n`,
   );
   assert.equal(addPullRequest(out, entry(P14), KO), out);
 });
@@ -152,7 +100,7 @@ test("addPullRequest writes the Chinese lead-in with the same title and leaves l
   const out = addPullRequest(text, entry(P14), ZH);
   assert.equal(
     out,
-    `## 致谢\n\n基于 Whalesong 构建。\n\n也感谢每一位提交 pull request 的人：\n\n${readmeLine(P14, REPO)}\n\n## 下一节\n\n保持不变。\n`,
+    `## 致谢\n\n基于 Whalesong 构建。\n\n也感谢每一位提交 pull request 的人：\n\n${readmeLine(P14)}\n\n## 下一节\n\n保持不变。\n`,
   );
   assert.equal(addPullRequest(out, entry(P14), ZH), out);
 });
@@ -170,53 +118,100 @@ test("addPullRequest keeps CRLF files CRLF and refuses a missing heading", () =>
   assert.throws(() => addPullRequest("# Nothing here\n", entry(P14), EN), /heading not found/);
 });
 
+test("addPullRequest finds an author's line in any letter case and keeps what was written after the numbers", () => {
+  const body = `${LEAD}\n\n${readmeLine(P14)} (thank you!)\n${readmeLine(P15)}`;
+  const out = addPullRequest(readme(body), entry(pr(21, "T", "Espetro")), EN);
+  assert.equal(out, readme(`${LEAD}\n\n${readmeLine(P14, 21)} (thank you!)\n${readmeLine(P15)}`));
+  // A user name that another one begins with is a different person.
+  const longer = addPullRequest(out, entry(pr(22, "T", "zed-2")), EN);
+  assert.ok(longer.includes(`${readmeLine(P15)}\n${readmeLine(pr(22, "T", "zed-2"))}`), longer);
+});
+
+test("addPullRequest puts the number with the author's credit links, not with what was written after them", () => {
+  // Inline code, or prose, that looks like a credit link is what a person wrote.
+  for (const after of [` \`${link(99)}\``, ` (not ${link(99)})`]) {
+    const body = `${LEAD}\n\n${readmeLine(P14)}${after}`;
+    assert.equal(addPullRequest(readme(body), entry(pr(21, "T")), EN), readme(`${LEAD}\n\n${readmeLine(P14, 21)}${after}`));
+  }
+});
+
+test("addPullRequest does not count a link written as code, and adds that pull request once", () => {
+  for (const after of [` \`${link(99)}\``, ` \`\`an example: ${link(99)}\`\``, `\n\n\`\`\`md\n${link(99)}\n\`\`\``]) {
+    // On the author's own line or elsewhere in the section, and for an author with a line or without one.
+    const body = `${LEAD}\n\n${readmeLine(P14)}${after}`;
+    for (const item of [entry(pr(99, "T")), entry(pr(99, "T", "zed"))]) {
+      const out = addPullRequest(readme(body), item, EN);
+      assert.notEqual(out, readme(body), after);
+      assert.equal(addPullRequest(out, item, EN), out, after);
+    }
+  }
+});
+
+test("addPullRequest leaves a pull request the section already links, however the lines were changed by hand", () => {
+  const start = `- [@espetro](https://github.com/espetro): `;
+  for (const list of [
+    `${start}${link(14)} and ${link(15)}`,
+    `${start}${link(14)}; ${link(15)}`,
+    `${start}${link(14)} (first!), ${link(15)}`,
+    `${start}**${link(14)}**, ${link(15)}`,
+    `${start}${link(14)},\n  ${link(15)}`,
+    `${start}${link(14)}\n${start}${link(15)}`,
+  ]) {
+    const text = readme(`${LEAD}\n\n${list}`);
+    for (const n of [14, 15]) assert.equal(addPullRequest(text, entry(pr(n, "T")), EN), text, list);
+    const out = addPullRequest(text, entry(pr(21, "T")), EN);
+    assert.notEqual(out, text, list);
+    assert.equal(addPullRequest(out, entry(pr(21, "T")), EN), out, list);
+  }
+});
+
 test("addPullRequest keeps hand edits to the list and only appends", () => {
   const list = `- **Feat** [Hand written](https://github.com/x/y/pull/3) by @abby (thanks!)\n- a note someone added`;
   const body = `Built on Whalesong.\n\n${LEAD}\n\n${list}\n\nClosing words.`;
   const out = addPullRequest(readme(body), entry(P14), EN);
-  assert.equal(out, readme(`Built on Whalesong.\n\n${LEAD}\n\n${list}\n${readmeLine(P14, REPO)}\n\nClosing words.`));
+  assert.equal(out, readme(`Built on Whalesong.\n\n${LEAD}\n\n${list}\n${readmeLine(P14)}\n\nClosing words.`));
 });
 
 test("addPullRequest fills a lead-in that has no list yet", () => {
   assert.equal(
     addPullRequest(readme(LEAD), entry(P14), EN),
-    readme(`${LEAD}\n\n${readmeLine(P14, REPO)}`),
+    readme(`${LEAD}\n\n${readmeLine(P14)}`),
   );
 });
 
 test("addPullRequest follows a lead-in a person reworded and a list with blank lines between items", () => {
   const reworded = `${LEAD} (huge thanks!)\n\n- first by hand\n\n- second by hand\n\nClosing words.`;
   const out = addPullRequest(readme(reworded), entry(P14), EN);
-  assert.equal(out, readme(`${LEAD} (huge thanks!)\n\n- first by hand\n\n- second by hand\n${readmeLine(P14, REPO)}\n\nClosing words.`));
+  assert.equal(out, readme(`${LEAD} (huge thanks!)\n\n- first by hand\n\n- second by hand\n${readmeLine(P14)}\n\nClosing words.`));
   assert.equal(out.split(LEAD).length, 2);
 });
 
 test("addPullRequest adds to the list of this repository's pull requests when the lead-in was rewritten", () => {
-  const list = `${readmeLine(P14, REPO)}\n- **Docs** [By hand](${url(3)}) by @abby`;
+  const list = `${readmeLine(P14)}\n- **Docs** [By hand](${url(3)}) by @abby`;
   const body = `Built on Whalesong.\n\nThanks to everyone who sent a pull request:\n\n${list}\n\nClosing words.`;
   const out = addPullRequest(readme(body), entry(P15), EN);
   assert.equal(
     out,
-    readme(`Built on Whalesong.\n\nThanks to everyone who sent a pull request:\n\n${list}\n${readmeLine(P15, REPO)}\n\nClosing words.`),
+    readme(`Built on Whalesong.\n\nThanks to everyone who sent a pull request:\n\n${list}\n${readmeLine(P15)}\n\nClosing words.`),
   );
   assert.ok(!out.includes(LEAD));
   // The same for the Korean README, with the lead-in gone altogether.
-  const ko = `## 만든 사람들\n\nWhalesong을 바탕으로 만들었습니다.\n\n${readmeLine(P14, REPO)}\n\n## 다음\n`;
-  assert.equal(addPullRequest(ko, entry(P15), KO), `## 만든 사람들\n\nWhalesong을 바탕으로 만들었습니다.\n\n${readmeLine(P14, REPO)}\n${readmeLine(P15, REPO)}\n\n## 다음\n`);
+  const ko = `## 만든 사람들\n\nWhalesong을 바탕으로 만들었습니다.\n\n${readmeLine(P14)}\n\n## 다음\n`;
+  assert.equal(addPullRequest(ko, entry(P15), KO), `## 만든 사람들\n\nWhalesong을 바탕으로 만들었습니다.\n\n${readmeLine(P14)}\n${readmeLine(P15)}\n\n## 다음\n`);
   // A list of another repository's pull requests, or an example in a code fence, is not that list.
   const other = `Thanks to everyone who sent a pull request:\n\n- [Elsewhere](https://github.com/x/y/pull/3) by @abby`;
-  assert.equal(addPullRequest(readme(other), entry(P15), EN), readme(`${other}\n\n${LEAD}\n\n${readmeLine(P15, REPO)}`));
-  const example = `Like this:\n\n\`\`\`md\n${readmeLine(P14, REPO)}\n\`\`\``;
-  assert.equal(addPullRequest(readme(example), entry(P15), EN), readme(`${example}\n\n${LEAD}\n\n${readmeLine(P15, REPO)}`));
+  assert.equal(addPullRequest(readme(other), entry(P15), EN), readme(`${other}\n\n${LEAD}\n\n${readmeLine(P15)}`));
+  const example = `Like this:\n\n\`\`\`md\n${readmeLine(P14)}\n\`\`\``;
+  assert.equal(addPullRequest(readme(example), entry(P15), EN), readme(`${example}\n\n${LEAD}\n\n${readmeLine(P15)}`));
 });
 
 test("addPullRequest and addToRelease put the list after a sentence someone wrote under the lead-in or heading", () => {
   const out = addPullRequest(readme(`${LEAD}\nA sentence of my own.`), entry(P14), EN);
-  assert.equal(out, readme(`${LEAD}\nA sentence of my own.\n\n${readmeLine(P14, REPO)}`));
-  const item = { url: url(14), line: releaseLine(P14, REPO) };
+  assert.equal(out, readme(`${LEAD}\nA sentence of my own.\n\n${readmeLine(P14)}`));
+  const item = entry(P14);
   assert.equal(
     addToRelease("Notes\n\n**Contributors**\nThanks to everyone who helped!\n", [item]),
-    `Notes\n\n**Contributors**\nThanks to everyone who helped!\n\n${item.line}\n`,
+    `Notes\n\n**Contributors**\nThanks to everyone who helped!\n\n${releaseLine(P14)}\n`,
   );
 });
 
@@ -224,46 +219,126 @@ test("addPullRequest ignores headings and example lines inside code fences", () 
   const text = "## Credits\n\nText.\n\n```md\n## not a section\n```\n\n## Next\n";
   assert.equal(
     addPullRequest(text, entry(P14), EN),
-    `## Credits\n\nText.\n\n\`\`\`md\n## not a section\n\`\`\`\n\n${LEAD}\n\n${readmeLine(P14, REPO)}\n\n## Next\n`,
+    `## Credits\n\nText.\n\n\`\`\`md\n## not a section\n\`\`\`\n\n${LEAD}\n\n${readmeLine(P14)}\n\n## Next\n`,
   );
-  const example = `## Credits\n\n\`\`\`md\n${LEAD}\n${readmeLine(P14, REPO)}\n\`\`\`\n`;
+  const example = `## Credits\n\n\`\`\`md\n${LEAD}\n${readmeLine(P14)}\n\`\`\`\n`;
   const out = addPullRequest(example, entry(P14), EN);
-  assert.equal(out, `${example}\n${LEAD}\n\n${readmeLine(P14, REPO)}\n`);
+  assert.equal(out, `${example}\n${LEAD}\n\n${readmeLine(P14)}\n`);
   const unclosed = addPullRequest("## Credits\n\n```\n\n## Next\n\nTail.\n", entry(P14), EN);
-  assert.ok(unclosed.startsWith(`## Credits\n\n\`\`\`\n\n${LEAD}\n\n${readmeLine(P14, REPO)}\n\n## Next\n`));
+  assert.ok(unclosed.startsWith(`## Credits\n\n\`\`\`\n\n${LEAD}\n\n${readmeLine(P14)}\n\n## Next\n`));
 });
 
 test("addToRelease adds a Contributors list at the bottom and nothing twice", () => {
-  const items = [14, 15].map((n) => ({ url: url(n), line: releaseLine(n === 14 ? P14 : P15, REPO) }));
+  const items = [P14, P15].map(entry);
   const body = "## 1.5.0\n\n- Something new\n";
   const out = addToRelease(body, items);
-  assert.equal(out, `${body}\n**Contributors**\n${items[0].line}\n${items[1].line}`);
+  assert.equal(out, `${body}\n**Contributors**\n${releaseLine(P14)}\n${releaseLine(P15)}`);
   assert.equal(addToRelease(out, items), out);
   assert.equal(addToRelease(body, []), body);
-  assert.equal(addToRelease("", items.slice(0, 1)), `**Contributors**\n${items[0].line}`);
+  assert.equal(addToRelease("", items.slice(0, 1)), `**Contributors**\n${releaseLine(P14)}`);
   // No newline at the end of the body.
-  assert.equal(addToRelease("Notes", items.slice(0, 1)), `Notes\n\n**Contributors**\n${items[0].line}`);
+  assert.equal(addToRelease("Notes", items.slice(0, 1)), `Notes\n\n**Contributors**\n${releaseLine(P14)}`);
   // Only the missing one is added to an existing list, hand edits stay.
-  const hand = `${body}\n**Contributors**\n${items[0].line}\n- @friend: thanks for the idea\n`;
-  assert.equal(addToRelease(hand, items), `${body}\n**Contributors**\n${items[0].line}\n- @friend: thanks for the idea\n${items[1].line}\n`);
-  assert.equal(addToRelease("a\r\nb\r\n", items.slice(0, 1)), `a\r\nb\r\n\r\n**Contributors**\r\n${items[0].line}`);
+  const hand = `${body}\n**Contributors**\n${releaseLine(P14)}\n- @friend: thanks for the idea\n`;
+  assert.equal(addToRelease(hand, items), `${body}\n**Contributors**\n${releaseLine(P14)}\n- @friend: thanks for the idea\n${releaseLine(P15)}\n`);
+  assert.equal(addToRelease("a\r\nb\r\n", items.slice(0, 1)), `a\r\nb\r\n\r\n**Contributors**\r\n${releaseLine(P14)}`);
+});
+
+test("addToRelease has one line for each author and leaves a list of titles as it was written", () => {
+  const more = entry(pr(21, "T"));
+  assert.equal(addToRelease("Notes", [entry(P14), entry(P15), more]), `Notes\n\n**Contributors**\n${releaseLine(P14, 21)}\n${releaseLine(P15)}`);
+  // Added later, the number goes on the author's line.
+  const listed = `**Contributors**\n${releaseLine(P14)}\n${releaseLine(P15)}\n`;
+  assert.equal(addToRelease(listed, [more]), `**Contributors**\n${releaseLine(P14, 21)}\n${releaseLine(P15)}\n`);
+  // A line that names titles, as older notes do, stays as it is: its pull request counts as listed and a new
+  // one of the same author gets a line of its own, which the next one then joins.
+  const old = `**Contributors**\n- @espetro: [Offline voices](${url(14)}) (#14)`;
+  assert.equal(addToRelease(old, [entry(P14)]), old);
+  const added = addToRelease(old, [entry(P14), more, entry(pr(22, "T"))]);
+  assert.equal(added, `${old}\n${releaseLine(pr(21, "T"), 22)}`);
+});
+
+test("addToRelease changes no line after the Contributors list, and looks no further than the next heading", () => {
+  const list = `**Contributors**\n${releaseLine(P15)}\n\n- @friend: thanks for the idea`;
+  // A line of nothing but numbers by the same author, in a section after the list.
+  for (const next of ["## Fixes", "**Fixes**"]) {
+    const rest = `\n\n${next}\n\n${releaseLine(P14)}\n`;
+    const out = addToRelease(`${list}${rest}`, [entry(pr(21, "T"))]);
+    assert.equal(out, `${list}\n${releaseLine(pr(21, "T"))}${rest}`);
+    // A link under the next heading is not one in the Contributors section. One under a bold title may be.
+    const added = addToRelease(out, [entry(P14)]);
+    assert.equal(added, next === "**Fixes**" ? out : `${list}\n${releaseLine(pr(21, "T"), 14)}${rest}`);
+    assert.equal(addToRelease(added, [entry(P14), entry(pr(21, "T"))]), added);
+  }
+});
+
+test("addToRelease looks through the whole Contributors section, subheadings and several lists included", () => {
+  for (const body of [
+    `**Contributors**\n\n### Code\n\n${releaseLine(P14)}\n\n### Docs\n\n${releaseLine(P15)}\n`,
+    `**Contributors**\n\n${releaseLine(P14)}\n\nDocs:\n\n${releaseLine(P15)}\n`,
+    `**Contributors**\n\n${releaseLine(P14)}\n\n  More about it.\n\n${releaseLine(P15)}\n`,
+    `**Contributors**\nThanks to ${link(14)} and ${link(15)}!\n`,
+    `**Contributors**\n\n**Code**\n\n${releaseLine(P14)}\n\n**Docs**\n\n${releaseLine(P15)}\n`,
+    `**Contributors**\n${releaseLine(P14)}\n\n**Thank you all!**\n\n${releaseLine(P15)}\n`,
+    // A backtick with no partner hides nothing in the next item, row or quote.
+    `**Contributors**\n1. a \` key\n2. ${link(14)} ${link(15)} \`\n`,
+    `**Contributors**\n- a \` key\n- ${link(14)} ${link(15)} \`\n`,
+    `**Contributors**\n> a \` key\n> ${link(14)} ${link(15)} \`\n`,
+  ]) {
+    assert.equal(addToRelease(body, [entry(P14), entry(P15)]), body);
+    const out = addToRelease(body, [entry(P14), entry(P15), entry(pr(22, "T", "abby"))]);
+    assert.equal(out.split(link(22)).length, 2, out);
+    for (const n of [14, 15]) assert.equal(out.split(link(n)).length, 2, out);
+    assert.equal(addToRelease(out, [entry(P14), entry(P15), entry(pr(22, "T", "abby"))]), out);
+  }
+});
+
+test("addToRelease adds a new author to the first list, also after a sentence or a subheading", () => {
+  for (const intro of ["Thanks to:", "### Code"]) {
+    const body = `**Contributors**\n\n${intro}\n\n${releaseLine(P14)}\n`;
+    assert.equal(addToRelease(body, [entry(P15)]), `${body}${releaseLine(P15)}\n`);
+  }
+});
+
+test("addToRelease does not use the list of a bold title after an empty Contributors section", () => {
+  for (const gap of ["\n\n", "\n"]) {
+    const rest = `**Notes**\n\n${releaseLine(P14)}\n`;
+    const out = addToRelease(`**Contributors**${gap}${rest}`, [entry(pr(21, "T"))]);
+    assert.equal(out, `**Contributors**\n\n${releaseLine(pr(21, "T"))}\n\n${rest}`);
+    assert.equal(addToRelease(out, [entry(pr(21, "T"))]), out);
+  }
+});
+
+test("addToRelease keeps a new line inside an empty Contributors section that a heading follows", () => {
+  const rest = `\n\n## Fixes\n\n${releaseLine(P14)}\n`;
+  const out = addToRelease(`**Contributors**${rest}`, [entry(pr(21, "T"))]);
+  assert.equal(out, `**Contributors**\n\n${releaseLine(pr(21, "T"))}${rest}`);
+  assert.equal(addToRelease(out, [entry(pr(21, "T"))]), out);
+});
+
+test("addToRelease does not count a link written as code", () => {
+  for (const code of [`\`${link(14)}\``, `\`\`\`md\n${releaseLine(P14)}\n\`\`\``]) {
+    const out = addToRelease(`**Contributors**\n\n${code}\n`, [entry(P14)]);
+    assert.equal(out.split(link(14)).length, 3, out);
+    assert.equal(addToRelease(out, [entry(P14)]), out);
+  }
 });
 
 test("addToRelease ignores a Contributors heading inside a code fence", () => {
   const body = "Use:\n```md\n**Contributors**\n```\n";
-  const item = { url: url(14), line: releaseLine(P14, REPO) };
-  assert.equal(addToRelease(body, [item]), `${body}\n**Contributors**\n${item.line}`);
+  const item = entry(P14);
+  assert.equal(addToRelease(body, [item]), `${body}\n**Contributors**\n${releaseLine(P14)}`);
 });
 
 test("addToRelease lists a pull request that the notes link to on another line", () => {
-  const items = [14, 15].map((n) => ({ url: url(n), line: releaseLine(n === 14 ? P14 : P15, REPO) }));
+  const items = [P14, P15].map(entry);
   const body = `## 1.5.0\n\n- Offline voices ([#14](${url(14)}))\n`;
   const out = addToRelease(body, items);
-  assert.equal(out, `${body}\n**Contributors**\n${items[0].line}\n${items[1].line}`);
+  assert.equal(out, `${body}\n**Contributors**\n${releaseLine(P14)}\n${releaseLine(P15)}`);
   assert.equal(addToRelease(out, items), out);
   // Every pull request linked from the notes: the list still comes.
   const linked = `${body}- Stop the player ([#15](${url(15)}))\n`;
-  assert.equal(addToRelease(linked, items), `${linked}\n**Contributors**\n${items[0].line}\n${items[1].line}`);
+  assert.equal(addToRelease(linked, items), `${linked}\n**Contributors**\n${releaseLine(P14)}\n${releaseLine(P15)}`);
 });
 
 test("readPr reads an event payload and an API object the same way", () => {
@@ -326,13 +401,13 @@ const api = (n: number, title: string, login: string, labels: string[], extra: R
 test("the real READMEs list each pull request once, in merge order, through the command line", () => {
   sandbox((dir, run, put) => {
     const go = (p: unknown, name = "pr.json") => run("readme", "--pr-json", put(name, p), "--owner", OWNER, "--repo", REPO);
-    const first = pr(NEW, P14.title, "espetro", ["enhancement"]);
+    const first = pr(NEW, P14.title, "newcomer", ["enhancement"]);
     const second = pr(NEW + 1, P15.title, "zed", ["bug"]);
-    assert.match(go({ action: "closed", pull_request: api(NEW, P14.title, "espetro", ["enhancement"]) }), /README\.md: added/);
+    assert.match(go({ action: "closed", pull_request: api(NEW, P14.title, "newcomer", ["enhancement"]) }), /README\.md: added/);
     assert.match(go(api(NEW + 1, P15.title, "zed", ["bug"])), /README\.md: added/);
     const read = () => Object.keys(READMES).map((f) => readFileSync(join(dir, f), "utf8"));
     const once = read();
-    assert.match(go(api(NEW, P14.title, "espetro", ["enhancement"])), /already listed/);
+    assert.match(go(api(NEW, P14.title, "newcomer", ["enhancement"])), /already listed/);
     // Bots, the owner, unmerged and other-branch pull requests change nothing.
     assert.match(go(api(30, "Bump", "dependabot[bot]", [], { user: { login: "dependabot[bot]", type: "Bot" } })), /skipped/);
     assert.match(go(api(31, "Mine", OWNER, [])), /skipped/);
@@ -347,11 +422,24 @@ test("the real READMEs list each pull request once, in merge order, through the 
       const real = readFileSync(join(import.meta.dirname, "..", file), "utf8");
       const listed = (t: string) =>
         t.slice(t.indexOf(`\n${heading}\n`) + heading.length + 1).split(/\n#{1,2} /)[0].split("\n").filter((l) => l.startsWith("- "));
-      assert.deepEqual(listed(text), [...listed(real), readmeLine(first, REPO), readmeLine(second, REPO)]);
-      assert.ok(section.trimEnd().endsWith(`\n${readmeLine(first, REPO)}\n${readmeLine(second, REPO)}`), section.slice(-400));
+      assert.deepEqual(listed(text), [...listed(real), readmeLine(first), readmeLine(second)]);
+      assert.ok(section.trimEnd().endsWith(`\n${readmeLine(first)}\n${readmeLine(second)}`), section.slice(-400));
       for (const n of [NEW, NEW + 1]) assert.equal(text.split(`(${url(n)})`).length, 2, `${file} lists #${n} once`);
       assert.ok(section.includes(`\n\n${READMES[file as keyof typeof READMES].lead}\n\n`));
       assert.equal(text.split(READMES[file as keyof typeof READMES].lead).length, 2, file);
+    }
+  });
+});
+
+test("someone the real READMEs already list gets the number on their line", () => {
+  sandbox((dir, run, put) => {
+    const lineOf = (text: string) => text.split(/\r?\n/).find((l) => l.startsWith("- [@espetro]("));
+    const before = Object.keys(READMES).map((f) => readFileSync(join(dir, f), "utf8"));
+    run("readme", "--pr-json", put("pr.json", api(NEW, "T", "espetro", [])), "--owner", OWNER, "--repo", REPO);
+    for (const [i, file] of Object.keys(READMES).entries()) {
+      const line = lineOf(before[i]);
+      assert.ok(line, `${file} lists espetro`);
+      assert.equal(readFileSync(join(dir, file), "utf8"), before[i].replace(line, `${line}, ${link(NEW)}`), file);
     }
   });
 });
@@ -405,19 +493,19 @@ test("the command line works when started through a symbolic link to its folder"
   });
 });
 
-test("hostile titles through the command line add one clean line to each README", () => {
+test("nothing a pull request says is written, through the command line", () => {
   sandbox((dir, run, put) => {
     for (const [i, title] of HOSTILE.entries()) {
-      run("readme", "--pr-json", put("pr.json", api(NEW + i, title, "espetro", ["bug"])), "--owner", OWNER, "--repo", REPO);
+      run("readme", "--pr-json", put("pr.json", api(NEW + i, title, "newcomer", [title])), "--owner", OWNER, "--repo", REPO);
     }
-    const ours = HOSTILE.map((_, i) => `(${url(NEW + i)})`);
+    const line = readmeLine(pr(NEW, "", "newcomer"), ...HOSTILE.slice(1).map((_, i) => NEW + 1 + i));
     for (const file of Object.keys(READMES)) {
-      const added = readFileSync(join(dir, file), "utf8").split("\n").filter((l) => l.startsWith("- ") && ours.some((u) => l.includes(u)));
-      assert.equal(added.length, HOSTILE.length);
-      for (const l of added) assert.match(l, /^- \*\*Fix\*\* \[.*\]\(https:\/\/github\.com\/impinethanku\/speak-to-me-for-orca\/pull\/\d+\) by \[@espetro\]\(https:\/\/github\.com\/espetro\)$/);
+      const before = readFileSync(join(import.meta.dirname, "..", file), "utf8");
+      const after = readFileSync(join(dir, file), "utf8");
+      // Exactly one line more, holding the user name and the numbers.
+      const old = new Set(before.split(/\r?\n/));
+      assert.deepEqual(after.split(/\r?\n/).filter((l) => !old.has(l)), [line], file);
     }
-    const tags = (t: string) => t.match(/(^|[^\\])<img/g)?.length ?? 0;
-    assert.equal(tags(readFileSync(join(dir, "README.md"), "utf8")), tags(readFileSync(join(import.meta.dirname, "../README.md"), "utf8")));
     assert.throws(() => run("readme", "--pr-json", put("pr.json", api(5, "T", "espetro", [])), "--owner", OWNER, "--repo", "bad repo"), /repository name/);
   });
 });
@@ -460,7 +548,7 @@ test("release notes list outside pull requests merged since the previous tag, on
     put("prs.json", prs);
     assert.match(go(bodyFile, "new.md"), /updated \(3 outside/);
     // #10 was merged after v1.0.0 and before the release candidate; a final release counts from the last final release.
-    const expected = `${notes}\n**Contributors**\n${releaseLine(pr(10, "Old one", "abby", []), REPO)}\n${releaseLine(P14, REPO)}\n${releaseLine(P15, REPO)}`;
+    const expected = `${notes}\n**Contributors**\n${releaseLine(pr(10, "Old one", "abby", []))}\n${releaseLine(P14)}\n${releaseLine(P15)}`;
     assert.equal(readFileSync(join(dir, "new.md"), "utf8"), expected);
     // Running it on its own output changes nothing.
     assert.match(go(join(dir, "new.md"), "again.md"), /unchanged/);
@@ -1553,13 +1641,13 @@ test("a credits run started by hand reads the pull request through gh", async (t
     const { bare, git } = origin(dir);
     const r = runner(dir, bare, git, NEW);
     const gh = fakeGh(t, join(dir, "bin"), join(dir, "gh"), path);
-    writeFileSync(join(dir, "gh", "pr.json"), JSON.stringify(api(NEW, "By hand", "espetro", ["documentation"])));
+    writeFileSync(join(dir, "gh", "pr.json"), JSON.stringify(api(NEW, "By hand", "newcomer", ["documentation"])));
     const env = { ...r.env, GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_EVENT_PATH: join(dir, "missing.json"), PATH: `${join(dir, "bin")}${delimiter}${path}`, FAKE_GH: join(dir, "gh") };
     const { code, out } = await runBounded(r, env);
     assert.equal(code, 0, out);
     assert.deepEqual(gh.calls(), [`api repos/${REPO}/pulls/${NEW}`]);
     const text = git(dir, "--git-dir", bare, "show", "main:README.md");
-    assert.ok(text.includes(readmeLine(pr(NEW, "By hand", "espetro", ["documentation"]), REPO)), text.slice(-600));
+    assert.ok(text.includes(readmeLine(pr(NEW, "By hand", "newcomer", ["documentation"]))), text.slice(-600));
   } finally {
     removeDir(t, dir);
   }
@@ -1592,7 +1680,7 @@ test("the release credits workflow edits the notes only when they need it and he
     const sha15 = commit("Stop the player (#15)");
     git("tag", "-a", "v1.1.0", "-m", "release");
     const prs = [[api(14, P14.title, "espetro", ["enhancement"], { merge_commit_sha: sha14 }), api(15, P15.title, "zed", ["bug"], { merge_commit_sha: sha15 })]];
-    const list = `**Contributors**\n${releaseLine(P14, REPO)}\n${releaseLine(P15, REPO)}`;
+    const list = `**Contributors**\n${releaseLine(P14)}\n${releaseLine(P15)}`;
     const script = join(dir, "release.sh");
     writeFileSync(script, workflowRun("release-credits.yml", "List contributors in the release notes"));
 

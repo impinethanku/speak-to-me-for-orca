@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/853a3833-e805-4354-b223-b188cc09b556
 
 책상에서 떨어져 있어도 에이전트가 하는 말을 이어폰으로 듣고 싶었습니다. Speak to Me는 최근 활동한 Orca 채팅 최대 40개에서 새 답이 오면 소리 내어 읽어 줍니다. 사이드바를 닫아도 계속 읽습니다.
 
-한국어와 중국어 답은 각각 한국어와 중국어로 읽습니다. 메뉴와 설정은 Orca의 언어를 따라 영어, 중국어 간체, 한국어, 일본어, 스페인어, 프랑스어, 독일어 중 하나로 표시됩니다.
+한국어와 중국어 답은 각각 한국어와 중국어로 읽습니다. 누구의 답인지 알리는 말처럼 Speak to Me가 덧붙이는 짧은 말은 중국어 답에서는 중국어로 나옵니다. 다국어가 아닌 한국어, 일본어, 스페인어, 프랑스어, 독일어 목소리는 이 말을 자기 언어로 하고, 다국어 목소리는 한국어나 일본어 답에도 그 언어로 합니다. 메뉴와 설정은 Orca의 언어를 따라 영어, 중국어 간체, 한국어, 일본어, 스페인어, 프랑스어, 독일어 중 하나로 표시됩니다. 번체 중국어를 비롯한 다른 언어에서는 영어로 나옵니다.
 
 Windows, Mac, Linux에서 쓸 수 있습니다. Microsoft 온라인 목소리는 셋 다에서 되고, 읽을 글이 Microsoft로 전송됩니다. 인터넷 없이 쓰는 목소리는 셋 다에 있습니다. Windows와 macOS에 들어 있는 목소리, Linux의 `espeak-ng`와 `flite`, 따로 설치하는 `pocket-tts`나 `sherpa-onnx` 모델, `SPEAK_TO_ME_TTS_CMD`에 지정한 명령을 쓸 수 있습니다.
 
@@ -177,8 +177,8 @@ Orca 1.4.248 이상이 필요합니다. Windows 11, macOS 15, Ubuntu 26.04에서
    ```
 
 2. GPT-SoVITS 서버에 참조 오디오 파일을 두고 그 서버에서의 경로를 적어 둡니다.
-3. 설정 → 목소리 → GPT-SoVITS에서 서버 주소, 참조 음성 경로, 참조 음성의 글과 언어, 읽을 글의 언어를 넣습니다.
-4. 목소리 목록에서 GPT-SoVITS를 고르고 스피커(**이 목소리 듣기**)를 눌러 들어 봅니다.
+3. 설정 → 목소리 → GPT-SoVITS에서 서버 주소, 참조 음성 경로, 참조 음성의 글과 언어, 읽을 글의 언어를 넣습니다. 오디오 형식은 OGG(기본), WAV, AAC 중에서 고릅니다.
+4. 서버 주소, 참조 음성 경로, 참조 음성의 글을 채우면 목소리 목록에 GPT-SoVITS가 나옵니다. 이것을 고르고 스피커(**이 목소리 듣기**)를 눌러 들어 봅니다.
 
 참조 음성 경로는 Orca를 실행하는 컴퓨터가 아니라 GPT-SoVITS 서버의 경로입니다. GPT-SoVITS에는 단어 시간 정보가 없어 읽는 단어 표시, 높낮이, 음량은 지원하지 않습니다. 속도는 서버의 speed factor로 바뀝니다. 읽을 글은 설정한 서버로 전송됩니다. API에는 인증이 없으니 믿을 수 있는 네트워크에서만 쓰세요.
 
@@ -279,13 +279,5 @@ Speak to Me는 Adam Sadler의 [Whalesong](https://github.com/adamski93/whalesong
 
 풀 리퀘스트를 보내 주신 분들께도 감사드립니다:
 
-- **Feat** [Offline voices on every OS, resilient playback and storage](https://github.com/impinethanku/speak-to-me-for-orca/pull/14) by [@espetro](https://github.com/espetro)
-- **Feat** [Add a language setting for online voices](https://github.com/impinethanku/speak-to-me-for-orca/pull/15) by [@espetro](https://github.com/espetro)
-- **Feat** [Read replies and questions, not play-by-play](https://github.com/impinethanku/speak-to-me-for-orca/pull/16) by [@espetro](https://github.com/espetro)
-- **Feat** [Add voices from an OpenAI-compatible TTS server](https://github.com/impinethanku/speak-to-me-for-orca/pull/17) by [@espetro](https://github.com/espetro)
-- **Feat** [Read several sessions with attention cues, and measure voices](https://github.com/impinethanku/speak-to-me-for-orca/pull/18) by [@espetro](https://github.com/espetro)
-- [Fix "replies answered with a non-JSON value" in Orca chats](https://github.com/impinethanku/speak-to-me-for-orca/pull/25) by [@zelohon](https://github.com/zelohon)
-- [feat: add Simplified Chinese \(zh-CN\) i18n](https://github.com/impinethanku/speak-to-me-for-orca/pull/19) by [@zelohon](https://github.com/zelohon)
-- [feat: add GPT-SoVITS speech provider](https://github.com/impinethanku/speak-to-me-for-orca/pull/20) by [@zelohon](https://github.com/zelohon)
-- [feat: read replies from paired Orca servers](https://github.com/impinethanku/speak-to-me-for-orca/pull/21) by [@zelohon](https://github.com/zelohon)
-- [fix: keep the settings out of the temp folder](https://github.com/impinethanku/speak-to-me-for-orca/pull/29) by [@zelohon](https://github.com/zelohon)
+- [@espetro](https://github.com/espetro): [#14](https://github.com/impinethanku/speak-to-me-for-orca/pull/14), [#15](https://github.com/impinethanku/speak-to-me-for-orca/pull/15), [#16](https://github.com/impinethanku/speak-to-me-for-orca/pull/16), [#17](https://github.com/impinethanku/speak-to-me-for-orca/pull/17), [#18](https://github.com/impinethanku/speak-to-me-for-orca/pull/18)
+- [@zelohon](https://github.com/zelohon): [#19](https://github.com/impinethanku/speak-to-me-for-orca/pull/19), [#20](https://github.com/impinethanku/speak-to-me-for-orca/pull/20), [#21](https://github.com/impinethanku/speak-to-me-for-orca/pull/21), [#25](https://github.com/impinethanku/speak-to-me-for-orca/pull/25), [#29](https://github.com/impinethanku/speak-to-me-for-orca/pull/29)

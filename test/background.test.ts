@@ -1819,9 +1819,11 @@ test("a spoken note is dropped when its speech takes over 3 seconds, and skippin
   const settle = async () => {
     for (let k = 0; k < 20; k++) await new Promise((resolve) => setImmediate(resolve));
   };
-  // Turning reading on removes a file first, which takes more than a few turns of the event loop.
+  // Turning reading on removes a file first, which takes more than a few turns of the event loop: the
+  // wait is real time, not a number of turns. Date and setTimeout are mocked here, performance is not.
   const asked = async (count: number) => {
-    for (let k = 0; k < 2_000 && signals.length < count; k++) await new Promise((resolve) => setImmediate(resolve));
+    const giveUp = performance.now() + 30_000;
+    while (signals.length < count && performance.now() < giveUp) await new Promise((resolve) => setImmediate(resolve));
     assert.equal(signals.length, count);
   };
   try {
