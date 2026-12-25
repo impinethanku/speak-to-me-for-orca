@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { query, type Row } from "../sqlite.ts";
-import { isSilent, oneLine, pathOf, placeOf, summarize, type Conversation, type Reply, type Step } from "../replies.ts";
+import { BACKGROUND_RUN_OPENINGS, isBackgroundRun, isSilent, oneLine, pathOf, placeOf, summarize, type Conversation, type Reply, type Step } from "../replies.ts";
 
 /** Orca's data folder. On Windows it is %APPDATA%\\orca and on a Mac ~/Library/Application Support/orca, not ~/.config/orca. */
 export const orcaDir = () =>
@@ -44,6 +44,14 @@ const parse = <T>(json: unknown): T | undefined => {
 
 export type ChatConversation = Conversation & { epoch: string; nativeIds: string[]; home?: string };
 
+/** `isBackgroundRun` for a user message's row, so SQL can leave the runs out of "when did the person last write". */
+const runPrompt = (row: string) => {
+  const first = `(SELECT json_extract(b.value, '$.text') FROM json_each(${row}.payload_json, '$.body.blocks') b
+      WHERE json_extract(b.value, '$.type') = 'text' AND json_extract(b.value, '$.text') <> '' ORDER BY b.key LIMIT 1)`;
+  const opens = BACKGROUND_RUN_OPENINGS.map((o) => `substr(${first}, 1, ${o.length}) = '${o.replaceAll("'", "''")}'`);
+  return `(json_extract(${row}.payload_json, '$.body.typedBy') IS NULL AND COALESCE(${opens.join(" OR ")}, 0))`;
+};
+
 /** Chats that have at least one reply, most recently active first. */
 export async function conversations(limit = 40): Promise<ChatConversation[]> {
   const rows = await query(
@@ -51,7 +59,10 @@ export async function conversations(limit = 40): Promise<ChatConversation[]> {
     `SELECT r.session_id, r.record_json, s.epoch, s.last_activity_at,
             (SELECT MAX(json_extract(u.payload_json, '$.observedAt')) FROM journal_items u
               WHERE u.session_id = r.session_id AND u.epoch = s.epoch AND u.hidden = 0 AND u.prompt = 1
-                AND json_extract(u.payload_json, '$.body.from') IS NULL) AS asked_at
+                AND json_extract(u.payload_json, '$.body.from') IS NULL AND NOT ${runPrompt("u")}) AS asked_at,
+            EXISTS (SELECT 1 FROM journal_items p
+                     WHERE p.session_id = r.session_id AND p.epoch = s.epoch AND p.hidden = 0 AND p.prompt = 1
+                       AND ${runPrompt("p")}) AS ran
        FROM agent_session_records r JOIN journal_chat_state s USING (session_id)
       WHERE s.epoch IS NOT NULL
         AND EXISTS (SELECT 1 FROM journal_items i
@@ -74,6 +85,7 @@ export async function conversations(limit = 40): Promise<ChatConversation[]> {
       path: pathOf(record.location?.workspaceId),
       updatedAt: Number(row.last_activity_at) || 0,
       askedAt: Number(row.asked_at) || 0,
+      ...(Number(row.ran) && !row.asked_at ? { background: true } : {}),
       epoch: String(row.epoch),
       nativeIds,
       home: typeof (record as { launchDirectory?: unknown }).launchDirectory === "string" ? (record as { launchDirectory: string }).launchDirectory : undefined,
@@ -88,6 +100,7 @@ type Payload = {
     state?: string;
     blocks?: { type?: string; text?: string }[];
     from?: unknown;
+    typedBy?: unknown;
     question?: string;
     questions?: { question?: string }[];
   };
@@ -132,20 +145,21 @@ export async function replies(sessionId: string, epoch: string, limit = 30): Pro
   );
   rows.reverse();
 
-  type Draft = { id: string; at: number; prompt: string; fromAgent: boolean; steps: Step[]; turnState?: string; interrupts: string[]; interruptIds: string[] };
+  type Draft = { id: string; at: number; prompt: string; fromAgent: boolean; background: boolean; steps: Step[]; turnState?: string; interrupts: string[]; interruptIds: string[] };
   const drafts: Draft[] = [];
   let draft: Draft | undefined;
   for (const row of rows) {
     const payload = parse<Payload>(row.payload_json);
     if (row.kind === "message" && row.message_role === "user") {
+      const text = textOf(payload);
       const fromAgent = payload?.body?.from != null;
-      draft = { id: String(row.item_id), at: payload?.observedAt ?? 0, prompt: oneLine(textOf(payload)), fromAgent, steps: [], interrupts: [], interruptIds: [] };
+      draft = { id: String(row.item_id), at: payload?.observedAt ?? 0, prompt: oneLine(text), fromAgent, background: isBackgroundRun(text, payload?.body?.typedBy), steps: [], interrupts: [], interruptIds: [] };
       drafts.push(draft);
       continue;
     }
     if (!draft) {
       // The window starts mid-turn: keep its replies under an unnamed prompt.
-      draft = { id: `${sessionId}:head`, at: payload?.observedAt ?? 0, prompt: "", fromAgent: false, steps: [], interrupts: [], interruptIds: [] };
+      draft = { id: `${sessionId}:head`, at: payload?.observedAt ?? 0, prompt: "", fromAgent: false, background: false, steps: [], interrupts: [], interruptIds: [] };
       drafts.push(draft);
     }
     if (row.kind === "turn") draft.turnState = payload?.body?.state ?? String(row.lifecycle_state ?? "");
@@ -178,18 +192,18 @@ export async function replies(sessionId: string, epoch: string, limit = 30): Pro
       // Notes written while working: text that a tool call came after, so it won't grow any more.
       const lastTool = d.steps.findLastIndex((s) => s.kind === "tool");
       const notes = d.steps.slice(0, Math.max(0, lastTool)).flatMap((s) => (s.kind === "text" && s.text.trim() ? [s.text.trim()] : []));
-      return { id: `chat:${sessionId}:${d.id}`, conversationId: `chat:${sessionId}`, at: d.at, prompt: d.prompt, fromAgent: d.fromAgent, answer, full, done, idle, ready, notes, interrupts: d.interrupts.length ? d.interrupts : undefined, interruptIds: d.interrupts.length ? d.interruptIds : undefined };
+      return { id: `chat:${sessionId}:${d.id}`, conversationId: `chat:${sessionId}`, at: d.at, prompt: d.prompt, fromAgent: d.fromAgent, ...(d.background ? { background: true } : {}), answer, full, done, idle, ready, notes, interrupts: d.interrupts.length ? d.interrupts : undefined, interruptIds: d.interrupts.length ? d.interruptIds : undefined };
     })
     .filter((r) => !isSilent(r.answer));
 }
 
-/** When the person last wrote in a chat (agent mail excluded), in ms; 0 if never. */
+/** When the person last wrote in a chat (agent mail and Orca's own runs excluded), in ms; 0 if never. */
 export async function lastAsked(sessionId: string): Promise<number> {
   const [row] = await query(
     chatDb(),
-    `SELECT MAX(json_extract(payload_json, '$.observedAt')) AS at FROM journal_items
-      WHERE session_id = ? AND hidden = 0 AND kind = 'message' AND message_role = 'user'
-        AND json_extract(payload_json, '$.body.from') IS NULL`,
+    `SELECT MAX(json_extract(u.payload_json, '$.observedAt')) AS at FROM journal_items u
+      WHERE u.session_id = ? AND u.hidden = 0 AND u.kind = 'message' AND u.message_role = 'user'
+        AND json_extract(u.payload_json, '$.body.from') IS NULL AND NOT ${runPrompt("u")}`,
     [sessionId],
   );
   return Number(row?.at) || 0;

@@ -1092,3 +1092,20 @@ test("the same question and answer as before a server was taken out is read when
     () => wanted,
   );
 });
+
+test("a paired server's tidy-up and look around are marked as runs, and keep the ids they had", async () => {
+  const { createHash } = await import("node:crypto");
+  const runs = [
+    "Tidy-up: tidy your memory using your chats since your last tidy-up.",
+    "Look around: find what is waiting on your owner and suggest up to 5 next steps.",
+  ];
+  const sent = [...runs, "Tidy-up: 책상 정리해 줘"];
+  const entries = sent.flatMap((text) => [{ kind: "message", role: "user", text }, { kind: "message", role: "assistant", text: "Done." }]);
+  const replies = toReplies(chat, read(entries));
+  assert.deepEqual(replies.map((r) => r.background === true), [true, true, false]);
+  assert.deepEqual(
+    replies.map((r) => r.id),
+    sent.map((text) => `${chat.id}:${createHash("sha256").update(`${text}\0Done.`).digest("hex").slice(0, 16)}`),
+  );
+  assert.equal(latestReplies(chat, read(entries.slice(0, 2)))[0].background, true);
+});

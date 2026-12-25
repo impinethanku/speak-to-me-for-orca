@@ -712,7 +712,8 @@ for (const [name, exe, code, problem, locale = "en"] of [
       answer("1");
       await run(5);
       const ended = async () => {
-        for (let i = 0; i < 100 && background.readingNow(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+        // Up to 30 seconds: a Windows runner can take over 5 to start and end a program it sees for the first time.
+        for (let i = 0; i < 600 && background.readingNow(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
       };
       await ended();
       // It ended before any sound, so it is tried twice more.
@@ -2132,3 +2133,56 @@ test("a reply still being written is read when it is done after a listing that f
     await run(8);
     assert.deepEqual(spoken.slice(1), ["From Paired. Next."]);
   }));
+
+test("the person's reply, note and question are read; an agent's and a run Orca started itself are not", async () => {
+  const working = { ready: false, done: false, idle: false, answer: "", full: "" };
+  const turns: [kind: string, turn: Partial<Reply>, heard: RegExp][] = [
+    ["answer", { answer: "The answer." }, /The answer\./],
+    ["note", { ...working, notes: ["Halfway there."] }, /Halfway there\./],
+    ["question", { ...working, interrupts: ["Shall I go on?"] }, /Shall I go on\?/],
+  ];
+  const senders: [name: string, from: Partial<Reply>, read: boolean][] = [
+    ["the person", {}, true],
+    ["another agent", { fromAgent: true }, false],
+    ["Orca itself", { background: true }, false],
+  ];
+  let n = 0;
+  for (const [name, from, read] of senders) {
+    for (const [kind, turn, heard] of turns) {
+      const id = `WHO${++n}`;
+      // The chat is listed once before the turn arrives: what it held on first sight is history, never read.
+      await oneChat(id, 90_000_000 + n * 100_000, async ({ run, answer, spoken }) => {
+        await run(2);
+        answer({ ...reply(id, "1"), ...turn, ...from });
+        await run(9);
+        if (!read) return assert.deepEqual(spoken, [], `${name}, ${kind}`);
+        assert.equal(spoken.length, 1, `${name}, ${kind}`);
+        assert.match(spoken[0], heard);
+      });
+    }
+  }
+});
+
+test("the shortcut reads the person's latest reply past a run's, and a run's when the chat holds nothing else", async () => {
+  const mine = { ...reply("LR", "1"), answer: "Mine.", full: "Mine." };
+  const runs = { ...reply("LR", "2"), answer: "The run's.", full: "The run's.", background: true };
+  for (const [n, list, heard] of [[1, [mine, runs], /Mine\./], [2, [{ ...runs, id: "chat:LR2:2" }], /The run's\./]] as const) {
+    await oneChat(n === 1 ? "LR" : "LR2", 95_000_000 + n * 100_000, async ({ run, answer, spoken }) => {
+      // There on first sight, so nothing is read until it is asked for.
+      for (const r of list) answer(r);
+      await run(2);
+      assert.deepEqual(spoken, []);
+      await background.readLatest();
+      await run(2);
+      assert.equal(spoken.length, 1);
+      assert.match(spoken[0], heard);
+    });
+  }
+});
+
+test("the panel picks the latest reply the same way, and does not show a run's prompt as the person's words", async () => {
+  const { readFileSync } = await import("node:fs");
+  const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8");
+  assert.match(panel, /function playLatest\(\) \{[^}]*latestReply\(replies, \(r\) => r\.done\)/);
+  assert.match(panel, /reply\.prompt && !reply\.background \? t\("replies\.you"/);
+});

@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { botFolder } from "./bots.ts";
 import { orcaDir } from "./sources/chat.ts";
 import { createPlayer, playOnce, PlayerError, type AudioFormat, type Player } from "./player.ts";
-import type { Reply } from "./replies.ts";
+import { latestReply, type Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
 import { speechLangOf, splitSentences, type SpeechLang } from "./text.ts";
 import { remoteParts } from "./sources/remote.ts";
@@ -709,7 +709,7 @@ async function tick() {
         const notes = r.notes ?? [];
         if (notes.length > had) {
           notesQueued.set(r.id, notes.length);
-          if (!old && !r.fromAgent && !settled.has(r.id) && (prefs.notes ?? true))
+          if (!old && !r.fromAgent && !r.background && !settled.has(r.id) && (prefs.notes ?? true))
             for (const note of notes.slice(had)) queue.push({ reply: r, chat, at: 0, since: Date.now(), note });
         }
         // A question is the agent waiting on the person: it is read even when the reply already was,
@@ -723,13 +723,13 @@ async function tick() {
             if (hadI.has(key)) return;
             hadI.add(key);
             const interrupt = interrupts[i];
-            if (!old && !r.fromAgent && !r.answer.includes(interrupt)) queue.push({ reply: r, chat, at: 0, since: Date.now(), interrupt, interruptKey: key });
+            if (!old && !r.fromAgent && !r.background && !r.answer.includes(interrupt)) queue.push({ reply: r, chat, at: 0, since: Date.now(), interrupt, interruptKey: key });
           });
         }
         if (!isReady(r) || settled.has(r.id)) continue;
         settled.add(r.id);
-        // Only replies to the person: a bot answering another agent's mail is not read out.
-        if (old || r.fromAgent) continue;
+        // Only replies to the person: a bot answering another agent's mail is not read out, and neither is a run Orca started itself.
+        if (old || r.fromAgent || r.background) continue;
         const at = queue.findIndex((q) => q.chat.id === chat.id && !q.note && !q.interrupt);
         if (at >= 0) queue.splice(at, 1);
         queue.push({ reply: r, chat, at: Date.now(), since: Date.now() });
@@ -847,7 +847,7 @@ export async function readLatest() {
   const { conversationId } = await deps.pulse(prefs.wanted);
   if (!conversationId) return;
   const all = await deps.replies(conversationId);
-  const latest = all.findLast(isReady) ?? all.at(-1);
+  const latest = latestReply(all, isReady);
   if (!latest) return;
   // Read here, so it is not read again when its turn in the queue comes. Its notes are part of the full text only.
   const full = prefs.include === "full";

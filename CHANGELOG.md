@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a memory tidy-up Orca starts itself was read aloud like a reply to the person, from paired servers too, and on this computer the shortcut for the latest reply could pick a tidy-up or a look around. Thanks to @zelohon for finding and fixing the tidy-up.
+
 ## 1.6.0
 
 - Seven languages: menus, settings, the status bar, shortcut labels and voice errors follow Orca's language in English, Simplified Chinese, Korean, Japanese, Spanish, French and German. Any other language, Traditional Chinese included, shows English. After changing Orca's language, open the panel again.

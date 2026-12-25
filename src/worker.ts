@@ -191,7 +191,7 @@ function remoteList(): { conversations: remote.RemoteConversation[]; problems: s
 
 const remoteConversation = (id: string) => remotes.list().conversations.find((c) => c.id === id);
 
-const publicShape = ({ id, source, agent, title, place, path, updatedAt, askedAt }: Known): Conversation => ({
+export const publicShape = ({ id, source, agent, title, place, path, updatedAt, askedAt, background }: Known & { background?: boolean }): Conversation => ({
   id,
   source,
   agent,
@@ -200,6 +200,7 @@ const publicShape = ({ id, source, agent, title, place, path, updatedAt, askedAt
   path,
   updatedAt,
   askedAt,
+  ...(background ? { background } : {}),
 });
 
 async function list(force = false) {
@@ -271,6 +272,7 @@ export function latestAsked(conversations: Conversation[]): Conversation | undef
 /**
  * The conversation on screen in Orca: the focused chat tab; else, for a terminal or other tab, the
  * conversation last typed into in that workspace's folder; else the one last typed into anywhere.
+ * A chat only Orca's own runs wrote in is not guessed while there is another one.
  * `how` says which, so the panel can be honest about a guess.
  */
 export async function current(conversations: Conversation[]): Promise<{ id: string | null; how: "tab" | "folder" | "latest" | "empty-chat" }> {
@@ -281,11 +283,12 @@ export async function current(conversations: Conversation[]): Promise<{ id: stri
     // A chat with no reply yet is not listed; show it as empty rather than another chat.
     return { id: null, how: "empty-chat" };
   }
+  const own = conversations.filter((c) => !c.background);
   if (f?.path) {
-    const here = latestAsked(conversations.filter((c) => c.path === f.path));
+    const here = latestAsked(own.filter((c) => c.path === f.path));
     if (here) return { id: here.id, how: "folder" };
   }
-  return { id: latestAsked(conversations)?.id ?? null, how: "latest" };
+  return { id: latestAsked(own.length ? own : conversations)?.id ?? null, how: "latest" };
 }
 
 /** `current` follows the conversation on screen; any other value is a conversation id to stay on. */
