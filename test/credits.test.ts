@@ -127,15 +127,41 @@ test("addPullRequest finds an author's line in any letter case and keeps what wa
   assert.ok(longer.includes(`${readmeLine(P15)}\n${readmeLine(pr(22, "T", "zed-2"))}`), longer);
 });
 
-test("addPullRequest puts the number with the author's credit links, not with a link written after them", () => {
+test("addPullRequest puts the number with the author's credit links, not with what was written after them", () => {
   // Inline code, or prose, that looks like a credit link is what a person wrote.
   for (const after of [` \`${link(99)}\``, ` (not ${link(99)})`]) {
     const body = `${LEAD}\n\n${readmeLine(P14)}${after}`;
     assert.equal(addPullRequest(readme(body), entry(pr(21, "T")), EN), readme(`${LEAD}\n\n${readmeLine(P14, 21)}${after}`));
-    // A pull request named only there is not credited yet, and is added once.
-    const out = addPullRequest(readme(body), entry(pr(99, "T")), EN);
-    assert.equal(out, readme(`${LEAD}\n\n${readmeLine(P14, 99)}${after}`));
-    assert.equal(addPullRequest(out, entry(pr(99, "T")), EN), out);
+  }
+});
+
+test("addPullRequest does not count a link written as code, and adds that pull request once", () => {
+  for (const after of [` \`${link(99)}\``, ` \`\`an example: ${link(99)}\`\``, `\n\n\`\`\`md\n${link(99)}\n\`\`\``]) {
+    // On the author's own line or elsewhere in the section, and for an author with a line or without one.
+    const body = `${LEAD}\n\n${readmeLine(P14)}${after}`;
+    for (const item of [entry(pr(99, "T")), entry(pr(99, "T", "zed"))]) {
+      const out = addPullRequest(readme(body), item, EN);
+      assert.notEqual(out, readme(body), after);
+      assert.equal(addPullRequest(out, item, EN), out, after);
+    }
+  }
+});
+
+test("addPullRequest leaves a pull request the section already links, however the lines were changed by hand", () => {
+  const start = `- [@espetro](https://github.com/espetro): `;
+  for (const list of [
+    `${start}${link(14)} and ${link(15)}`,
+    `${start}${link(14)}; ${link(15)}`,
+    `${start}${link(14)} (first!), ${link(15)}`,
+    `${start}**${link(14)}**, ${link(15)}`,
+    `${start}${link(14)},\n  ${link(15)}`,
+    `${start}${link(14)}\n${start}${link(15)}`,
+  ]) {
+    const text = readme(`${LEAD}\n\n${list}`);
+    for (const n of [14, 15]) assert.equal(addPullRequest(text, entry(pr(n, "T")), EN), text, list);
+    const out = addPullRequest(text, entry(pr(21, "T")), EN);
+    assert.notEqual(out, text, list);
+    assert.equal(addPullRequest(out, entry(pr(21, "T")), EN), out, list);
   }
 });
 
@@ -235,14 +261,53 @@ test("addToRelease has one line for each author and leaves a list of titles as i
 test("addToRelease changes and looks only in the Contributors list itself", () => {
   const list = `**Contributors**\n${releaseLine(P15)}\n\n- @friend: thanks for the idea`;
   // A line of nothing but numbers by the same author, in a section after the list.
-  for (const next of ["## Fixes", "**Fixes**", "Fixed in this release:"]) {
+  for (const next of ["## Fixes", "**Fixes**"]) {
     const rest = `\n\n${next}\n\n${releaseLine(P14)}\n`;
     const out = addToRelease(`${list}${rest}`, [entry(pr(21, "T"))]);
     assert.equal(out, `${list}\n${releaseLine(pr(21, "T"))}${rest}`);
-    // A link there is not a credit.
+    // A link there is not one in the Contributors section.
     const added = addToRelease(out, [entry(P14)]);
     assert.equal(added, `${list}\n${releaseLine(pr(21, "T"), 14)}${rest}`);
     assert.equal(addToRelease(added, [entry(P14), entry(pr(21, "T"))]), added);
+  }
+});
+
+test("addToRelease looks through the whole Contributors section, subheadings and several lists included", () => {
+  for (const body of [
+    `**Contributors**\n\n### Code\n\n${releaseLine(P14)}\n\n### Docs\n\n${releaseLine(P15)}\n`,
+    `**Contributors**\n\n${releaseLine(P14)}\n\nDocs:\n\n${releaseLine(P15)}\n`,
+    `**Contributors**\n\n${releaseLine(P14)}\n\n  More about it.\n\n${releaseLine(P15)}\n`,
+    `**Contributors**\nThanks to ${link(14)} and ${link(15)}!\n`,
+  ]) {
+    assert.equal(addToRelease(body, [entry(P14), entry(P15)]), body);
+    const out = addToRelease(body, [entry(P14), entry(P15), entry(pr(22, "T", "abby"))]);
+    assert.equal(out.split(link(22)).length, 2, out);
+    for (const n of [14, 15]) assert.equal(out.split(link(n)).length, 2, out);
+    assert.equal(addToRelease(out, [entry(P14), entry(P15), entry(pr(22, "T", "abby"))]), out);
+  }
+});
+
+test("addToRelease does not use the list of a bold title after an empty Contributors section", () => {
+  for (const gap of ["\n\n", "\n"]) {
+    const rest = `**Notes**\n\n${releaseLine(P14)}\n`;
+    const out = addToRelease(`**Contributors**${gap}${rest}`, [entry(pr(21, "T"))]);
+    assert.equal(out, `**Contributors**\n\n${releaseLine(pr(21, "T"))}\n\n${rest}`);
+    assert.equal(addToRelease(out, [entry(pr(21, "T"))]), out);
+  }
+});
+
+test("addToRelease keeps a new line inside an empty Contributors section that a heading follows", () => {
+  const rest = `\n\n## Fixes\n\n${releaseLine(P14)}\n`;
+  const out = addToRelease(`**Contributors**${rest}`, [entry(pr(21, "T"))]);
+  assert.equal(out, `**Contributors**\n\n${releaseLine(pr(21, "T"))}${rest}`);
+  assert.equal(addToRelease(out, [entry(pr(21, "T"))]), out);
+});
+
+test("addToRelease does not count a link written as code", () => {
+  for (const code of [`\`${link(14)}\``, `\`\`\`md\n${releaseLine(P14)}\n\`\`\``]) {
+    const out = addToRelease(`**Contributors**\n\n${code}\n`, [entry(P14)]);
+    assert.equal(out.split(link(14)).length, 3, out);
+    assert.equal(addToRelease(out, [entry(P14)]), out);
   }
 });
 
