@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.1
 
 - Fixed: a memory tidy-up Orca starts itself was read aloud like a reply to the person, from paired servers too, and on this computer the shortcut for the latest reply could pick a tidy-up or a look around. Thanks to @zelohon for finding and fixing the tidy-up.
 
