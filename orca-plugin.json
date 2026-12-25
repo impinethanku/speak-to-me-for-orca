@@ -5,7 +5,7 @@
   "id": "speak-to-me",
   "name": "Speak to Me for Orca",
 
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Hear new replies read aloud from up to 40 recently active Orca chats, even with the sidebar closed. Edge's online voices, offline voices on Windows, Mac and Linux, or your own TTS server or a GPT-SoVITS server. Based on Whalesong.",
 
   "repository": "https://github.com/impinethanku/speak-to-me-for-orca",
