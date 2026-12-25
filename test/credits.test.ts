@@ -108,7 +108,13 @@ test("addPullRequest writes the Chinese lead-in with the same title and leaves l
 test("every README in the repository gets credits, and they all list the same pull requests", () => {
   const root = join(import.meta.dirname, "..");
   assert.deepEqual(readdirSync(root).filter((f) => /^README.*\.md$/.test(f)).sort(), Object.keys(READMES).sort());
-  const listed = (file: string) => readFileSync(join(root, file), "utf8").split(/\r?\n/).filter((l) => l.startsWith("- ") && l.includes(`](https://github.com/${REPO}/pull/`));
+  // Each author with their numbers: what a line says about a pull request is in the README's own language.
+  const listed = (file: string) =>
+    readFileSync(join(root, file), "utf8")
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith("- ") && l.includes(`](https://github.com/${REPO}/pull/`))
+      .map((l) => [l.match(/^- \[@([^\]]+)\]/)?.[1], ...[...l.matchAll(/\[#(\d+)\]\(([^)]+)\)/g)].map((m) => `${m[1]} ${m[2]}`)]);
+  assert.ok(listed("README.md").length > 0);
   for (const file of Object.keys(READMES)) assert.deepEqual(listed(file), listed("README.md"), file);
 });
 
@@ -116,6 +122,13 @@ test("addPullRequest keeps CRLF files CRLF and refuses a missing heading", () =>
   const out = addPullRequest(readme("Built on Whalesong.").replace(/\n/g, "\r\n"), entry(P14), EN);
   assert.ok(!/[^\r]\n/.test(out));
   assert.throws(() => addPullRequest("# Nothing here\n", entry(P14), EN), /heading not found/);
+});
+
+test("addPullRequest puts the number at the end of a line that says what each pull request added", () => {
+  const told = `- [@espetro](https://github.com/espetro): offline voices (${link(14)}), reading questions aloud (${link(16)})`;
+  const out = addPullRequest(readme(`${LEAD}\n\n${told}\n${readmeLine(P15)}`), entry(pr(21, "T")), EN);
+  assert.equal(out, readme(`${LEAD}\n\n${told}, ${link(21)}\n${readmeLine(P15)}`));
+  assert.equal(addPullRequest(out, entry(pr(21, "T")), EN), out);
 });
 
 test("addPullRequest finds an author's line in any letter case and keeps what was written after the numbers", () => {
