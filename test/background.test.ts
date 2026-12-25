@@ -16,6 +16,14 @@ const reply = (chat: string, id: string): Reply => ({
 
 const prefs = { autoRead: true, wanted: "current", include: "answer", notes: true, rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never;
 
+test("a run Orca started itself is not read out", async () => {
+  await oneChat("S", 1_000_000, async ({ run, answer, spoken }) => {
+    answer({ ...reply("S", "background"), background: true });
+    await run(8);
+    assert.deepEqual(spoken, []);
+  });
+});
+
 test("only a new message in the chat being read stops the reading", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
   const run = async (seconds: number) => {

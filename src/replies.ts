@@ -31,6 +31,8 @@ export type Reply = {
   prompt: string;
   /** True when the prompt came from another agent (Orca's workers and coordinators), not the person. */
   fromAgent: boolean;
+  /** Orca chats only: a run Orca started itself, such as a memory tidy-up, not the person. */
+  background?: boolean;
   /** The answer: the agent's text after its last tool call. */
   answer: string;
   /** Everything the agent wrote in the turn, progress notes between tool calls included. */

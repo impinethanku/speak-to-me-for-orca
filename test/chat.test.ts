@@ -51,6 +51,39 @@ test("a question already answered or cancelled is not among the reply's question
   }
 });
 
+test("a run Orca started itself is marked as such, and a person's message is not", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { DatabaseSync } = (await import("node:sqlite" as string)) as typeof import("node:sqlite");
+  const dir = mkdtempSync(join(tmpdir(), "speak-to-me-chat-"));
+  const db = new DatabaseSync(join(dir, "agent-session-domain.db"));
+  db.exec(`CREATE TABLE journal_items (session_id TEXT, epoch TEXT, item_id TEXT, kind TEXT, message_role TEXT, assistant_prose INTEGER,
+    lifecycle_state TEXT, payload_json TEXT, hidden INTEGER, root INTEGER, sequence INTEGER, sequence_index INTEGER, ordinal INTEGER)`);
+  const add = db.prepare("INSERT INTO journal_items VALUES ('S', 'e', ?, ?, ?, ?, ?, ?, 0, 1, ?, 0, 0)");
+  let n = 0;
+  const row = (kind: string, role: string | null, prose: number, state: string | null, payload: object) => add.run(`i${++n}`, kind, role, prose, state, JSON.stringify(payload), n);
+  row("message", "user", 0, null, { observedAt: 1_000, body: { blocks: [{ type: "text", text: "Go" }] } });
+  row("message", "assistant", 1, null, { body: { blocks: [{ type: "text", text: "Here it is." }] } });
+  row("turn", null, 0, null, { body: { state: "completed" } });
+  row("message", "user", 0, null, { observedAt: 2_000, body: { blocks: [{ type: "text", text: "Tidy-up: tidy your memory using your chats since your last tidy-up. Orca started this background run." }] } });
+  row("message", "assistant", 1, null, { body: { blocks: [{ type: "text", text: "BEGIN MEMORY.md" }] } });
+  row("turn", null, 0, null, { body: { state: "completed" } });
+  db.close();
+  const before = process.env.ORCA_USER_DATA_PATH;
+  process.env.ORCA_USER_DATA_PATH = dir;
+  try {
+    const { replies } = await import("../src/sources/chat.ts");
+    const all = await replies("S", "e");
+    assert.equal(all.length, 2);
+    assert.equal(all[0].background, undefined, "a person's message is not a background run");
+    assert.equal(all[1].background, true, "a memory tidy-up is");
+  } finally {
+    if (before === undefined) delete process.env.ORCA_USER_DATA_PATH;
+    else process.env.ORCA_USER_DATA_PATH = before;
+  }
+});
+
 test("without a folder from Orca, a Mac's data folder is the one in Application Support", async () => {
   const { orcaDir } = await import("../src/sources/chat.ts");
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: a memory tidy-up Orca starts itself was read aloud like a reply to the person, because Orca does not mark its prompt as coming from an agent. Such a run is skipped now.
 - Fixed: the settings and the mute switch were kept in the temp folder, which Windows and other systems clean, so after a restart the plugin waited for the panel to be opened once more before it read aloud. They are kept in Orca's data folder now, and a copy left in the temp folder is moved there once.
 - Add GPT-SoVITS as a third speech provider: configure a server URL, reference audio path, prompt text and languages, then pick GPT-SoVITS from the voice list.
 - GPT-SoVITS works for panel playback and background reading. OGG is the default to stay under Orca's 1 MiB panel result limit, with WAV as a fallback.

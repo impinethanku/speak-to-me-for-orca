@@ -709,7 +709,7 @@ async function tick() {
         const notes = r.notes ?? [];
         if (notes.length > had) {
           notesQueued.set(r.id, notes.length);
-          if (!old && !r.fromAgent && !settled.has(r.id) && (prefs.notes ?? true))
+          if (!old && !r.fromAgent && !r.background && !settled.has(r.id) && (prefs.notes ?? true))
             for (const note of notes.slice(had)) queue.push({ reply: r, chat, at: 0, since: Date.now(), note });
         }
         // A question is the agent waiting on the person: it is read even when the reply already was,
@@ -723,13 +723,13 @@ async function tick() {
             if (hadI.has(key)) return;
             hadI.add(key);
             const interrupt = interrupts[i];
-            if (!old && !r.fromAgent && !r.answer.includes(interrupt)) queue.push({ reply: r, chat, at: 0, since: Date.now(), interrupt, interruptKey: key });
+            if (!old && !r.fromAgent && !r.background && !r.answer.includes(interrupt)) queue.push({ reply: r, chat, at: 0, since: Date.now(), interrupt, interruptKey: key });
           });
         }
         if (!isReady(r) || settled.has(r.id)) continue;
         settled.add(r.id);
-        // Only replies to the person: a bot answering another agent's mail is not read out.
-        if (old || r.fromAgent) continue;
+        // Only replies to the person: a bot answering another agent's mail is not read out, and neither is a run Orca started itself.
+        if (old || r.fromAgent || r.background) continue;
         const at = queue.findIndex((q) => q.chat.id === chat.id && !q.note && !q.interrupt);
         if (at >= 0) queue.splice(at, 1);
         queue.push({ reply: r, chat, at: Date.now(), since: Date.now() });
