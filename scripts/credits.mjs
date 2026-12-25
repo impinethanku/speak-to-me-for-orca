@@ -1,15 +1,16 @@
 // Credits for merged pull requests, in the README and in release notes.
 //   node scripts/credits.mjs readme  --pr-json <file> --owner <owner> --repo <owner/name>
 //   node scripts/credits.mjs release --tag <tag> --prs <file> --body <file> --out <file> --owner <owner> --repo <owner/name>
-// `readme` adds one list line per merged pull request to the Credits section of
-// every file in READMES. `release` adds a "Contributors" list to release
-// notes, with each pull request that list doesn't have yet, even one the notes
-// link to elsewhere. Both skip bots and the repository owner, and running either
-// again for the same pull request changes nothing.
+// `readme` adds a merged pull request's number to its author's list line in the
+// Credits section of every file in READMES, or a line for an author who has none.
+// `release` does the same in a "Contributors" list in release notes, with each
+// pull request that list doesn't have yet, even one the notes link to elsewhere.
+// Both skip bots and the repository owner, and running either again for the same
+// pull request changes nothing.
 //
-// Pull request titles are text written by strangers. They only ever reach this
-// script as data (a JSON file, never a shell word), and every title is cleaned
-// and Markdown-escaped before it is written anywhere.
+// Only a pull request's number and its author's user name are written, and the
+// name only after it is checked to be a GitHub user name. Pull request data
+// reaches this script as a JSON file, never as a shell word.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -24,7 +25,6 @@ export const READMES = {
 }
 
 export const RELEASE_HEADING = '**Contributors**'
-const MAX_TITLE = 200
 // GitHub user names: letters, digits and single hyphens, up to 39 characters.
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
@@ -39,47 +39,8 @@ export function skipReason(login, type, owner) {
   return ''
 }
 
-/** Feat, Fix, Docs or '' from a pull request's label names. */
-export function tagFor(labels) {
-  const names = new Set(labels.map((n) => String(n).toLowerCase()))
-  if (names.has('enhancement')) return 'Feat'
-  if (names.has('bug')) return 'Fix'
-  if (names.has('documentation')) return 'Docs'
-  return ''
-}
-
-/**
- * A pull request title as one line of safe Markdown link text: control,
- * zero-width and direction characters become spaces, runs of white space
- * collapse, the length is capped, and every character Markdown or HTML could
- * act on gets a backslash (a title cannot close the link, start a tag, add a
- * table cell, or mention anyone).
- */
-export function cleanTitle(title, number) {
-  let t = String(title ?? '')
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  const chars = [...t]
-  if (chars.length > MAX_TITLE) t = chars.slice(0, MAX_TITLE - 1).join('').trimEnd() + '…'
-  if (!t) return `Pull request #${number}`
-  return t.replace(/[\\`*_[\]()<>|~&@#$]/g, '\\$&')
-}
-
 const pullUrl = (repo, number) => `https://github.com/${repo}/pull/${number}`
-const profile = (login) => `[@${login}](https://github.com/${login})`
-
-/** One README list line: `- **Feat** [Title](url) by [@login](...)`. */
-export function readmeLine(pr, repo) {
-  const tag = tagFor(pr.labels)
-  const text = `[${cleanTitle(pr.title, pr.number)}](${pullUrl(repo, pr.number)}) by ${profile(pr.login)}`
-  return `- ${tag ? `**${tag}** ` : ''}${text}`
-}
-
-/** One release-notes list line: `- @login: [Title](url) (#14)`. */
-export function releaseLine(pr, repo) {
-  return `- @${pr.login}: [${cleanTitle(pr.title, pr.number)}](${pullUrl(repo, pr.number)}) (#${pr.number})`
-}
+const pullLink = (url, number) => `[#${number}](${url})`
 
 /** Marks lines that sit inside a closed code fence (from `from` on). */
 function fenced(lines, from) {
@@ -129,16 +90,22 @@ const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const eolOf = (text) => (text.includes('\r\n') ? '\r\n' : '\n')
 
+// The end of the last pull request link on a list line.
+const afterLastPull = (line) => {
+  const last = [...line.matchAll(/\[#\d+\]\([^)\s]*\/pull\/\d+\)/g)].pop()
+  return last ? last.index + last[0].length : line.trimEnd().length
+}
+
 /**
- * Returns `text` with a list line for one pull request under the Credits
- * heading. The lead-in and list are created at the end of the section the
- * first time; after that the line goes to the end of the list, so hand edits
- * are kept and the order is the order of merging. A list that already links a
- * pull request of this repository is that list, however its lead-in was
- * reworded. A pull request whose link is already in the section is not added
- * again.
+ * Returns `text` with one pull request under the Credits heading: its number
+ * goes after the numbers on its author's line, and an author without a line
+ * gets one at the end of the list, so authors are in the order of their first
+ * merge. The lead-in and list are created at the end of the section the first
+ * time. Hand edits are kept. A list that already links a pull request of this
+ * repository is that list, however its lead-in was reworded. A pull request
+ * whose link is already in the section is not added again.
  */
-export function addPullRequest(text, { url, line }, { heading, lead }) {
+export function addPullRequest(text, { url, login, number }, { heading, lead }) {
   const eol = eolOf(text)
   const lines = text.split(/\r?\n/)
   const start = lines.findIndex((l) => l.trimEnd() === heading)
@@ -150,6 +117,16 @@ export function addPullRequest(text, { url, line }, { heading, lead }) {
   const inSection = (i) => i > start && i < end && !inFence[i]
   if (lines.some((l, i) => inSection(i) && l.includes(`(${url})`))) return text
 
+  // `login` passed skipReason, so it holds nothing a pattern would act on.
+  const theirs = new RegExp(`^\\s*[-*+] \\[@${login}\\]\\(https://github\\.com/${login}\\):`, 'i')
+  const own = lines.findIndex((l, i) => inSection(i) && theirs.test(l))
+  if (own >= 0) {
+    const at = afterLastPull(lines[own])
+    lines[own] = `${lines[own].slice(0, at)}, ${pullLink(url, number)}${lines[own].slice(at)}`
+    return lines.join(eol)
+  }
+
+  const line = `- [@${login}](https://github.com/${login}): ${pullLink(url, number)}`
   // A link to any pull request of this repository: the url without its number.
   const pulls = new RegExp(`\\]\\(${escapeRegExp(url.replace(/\d+$/, ''))}\\d+\\)`)
   const listed = lines.findLastIndex((l, i) => inSection(i) && /^\s*[-*+] /.test(l) && pulls.test(l))
@@ -168,10 +145,12 @@ export function addPullRequest(text, { url, line }, { heading, lead }) {
 
 /**
  * Returns release notes with the given pull requests listed under
- * **Contributors**, at the very end. The existing text is never changed; a
- * pull request already in that list is skipped, while a link to it elsewhere
- * in the notes, as on a line of what changed, does not count; with nothing to
- * add the body is returned as it came.
+ * **Contributors**, at the very end, one line for each author. A pull request
+ * already in that list is skipped, while a link to it elsewhere in the notes,
+ * as on a line of what changed, does not count; with nothing to add the body is
+ * returned as it came. A number is added to a line only when the line holds
+ * nothing but numbers: every other line, such as one that names a title, is left
+ * as written, and its author gets a new line.
  */
 export function addToRelease(body, items) {
   const eol = eolOf(body)
@@ -185,13 +164,22 @@ export function addToRelease(body, items) {
   const fresh = items.filter(({ url }) => !listed(url))
   if (fresh.length === 0) return body
 
-  if (head >= 0) {
-    for (const { line } of fresh) appendToList(lines, head, lines.length, line)
-    return lines.join(eol)
+  if (head < 0) {
+    // One line for each author, in the order of their first pull request here.
+    const authors = new Map()
+    for (const item of fresh) authors.set(item.login, [...(authors.get(item.login) ?? []), pullLink(item.url, item.number)])
+    const section = [RELEASE_HEADING, ...[...authors].map(([login, links]) => `- @${login}: ${links.join(', ')}`)].join(eol)
+    if (body.trim() === '') return section
+    return body + (/\n$/.test(body) ? eol : eol + eol) + section
   }
-  const section = [RELEASE_HEADING, ...fresh.map((f) => f.line)].join(eol)
-  if (body.trim() === '') return section
-  return body + (/\n$/.test(body) ? eol : eol + eol) + section
+  for (const { url, login, number } of fresh) {
+    const theirs = new RegExp(`^- @${login}: \\[#\\d+\\]\\([^)\\s]+\\)(, \\[#\\d+\\]\\([^)\\s]+\\))*\\s*$`, 'i')
+    const fence = fenced(lines, 0)
+    const own = lines.findLastIndex((l, i) => i > head && !fence[i] && theirs.test(l))
+    if (own >= 0) lines[own] = `${lines[own].trimEnd()}, ${pullLink(url, number)}`
+    else appendToList(lines, head, lines.length, `- @${login}: ${pullLink(url, number)}`)
+  }
+  return lines.join(eol)
 }
 
 /** The fields this script uses from a pull request (event payload or REST API object). */
@@ -201,10 +189,8 @@ export function readPr(json) {
   if (!Number.isSafeInteger(number) || number < 1) throw new Error('pull request number missing')
   return {
     number,
-    title: typeof pr.title === 'string' ? pr.title : '',
     login: pr.user?.login ?? '',
     type: pr.user?.type,
-    labels: (pr.labels ?? []).map((l) => l?.name).filter((n) => typeof n === 'string'),
     merged: pr.merged === true || (pr.merged === undefined && !!pr.merged_at),
     base: pr.base?.ref,
     mergedAt: pr.merged_at ?? '',
@@ -248,7 +234,7 @@ function runReadme(values, root) {
     console.log(`skipped #${pr.number} by ${pr.login || '(none)'}: ${reason}`)
     return
   }
-  const entry = { url: pullUrl(values.repo, pr.number), line: readmeLine(pr, values.repo) }
+  const entry = { url: pullUrl(values.repo, pr.number), login: pr.login, number: pr.number }
   // Work out every file before writing any, so a missing heading leaves them all untouched.
   const changes = Object.entries(READMES).map(([file, place]) => {
     const path = join(root, file)
@@ -274,7 +260,7 @@ function runRelease(values, root) {
     .filter((p) => p.merged && p.base === 'main' && p.mergeSha && shas.has(p.mergeSha))
     .filter((p) => !skipReason(p.login, p.type, values.owner))
     .sort((a, b) => a.mergedAt.localeCompare(b.mergedAt) || a.number - b.number)
-    .map((p) => ({ url: pullUrl(values.repo, p.number), line: releaseLine(p, values.repo) }))
+    .map((p) => ({ url: pullUrl(values.repo, p.number), login: p.login, number: p.number }))
   const body = readFileSync(values.body, 'utf8')
   const next = addToRelease(body, items)
   writeFileSync(values.out, next)
