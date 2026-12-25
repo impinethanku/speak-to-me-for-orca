@@ -23,6 +23,8 @@ import { isGptSovitsVoice, type GptSovitsConfig } from "./gptsovits.ts";
 
 export type Prefs = {
   autoRead: boolean;
+  /** The notice of a newer version; on unless turned off. */
+  updateNotice?: boolean;
   /** "current", or the id of the conversation picked in the panel. */
   wanted: string;
   include: "answer" | "full";

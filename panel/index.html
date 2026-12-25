@@ -7,6 +7,13 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
+    <div id="update" class="update" role="status" hidden>
+      <div>
+        <p><b id="update-name"></b> <button id="whats-new" class="link" data-i18n="update.whatsNew">What’s new</button> <span data-i18n="update.how">Update it in Settings → Plugins.</span></p>
+        <button id="open-page" class="open-page" data-i18n="update.page">Open plugin page</button>
+      </div>
+      <button id="close-notice" class="icon-button" title="Dismiss the notice for this version" aria-label="Dismiss the notice for this version" data-i18n-title="update.close" data-i18n-aria-label="update.close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    </div>
     <section id="view-replies" class="view">
       <header>
         <label class="autoread"><span data-i18n="replies.autoread">Read new replies aloud</span><input id="autoRead" class="switch" type="checkbox" role="switch" /></label>
@@ -235,6 +242,13 @@
           <label id="anywhere-row" class="row" hidden><span data-i18n="shortcuts.anywhere">Also outside Orca</span><input id="anywhere" class="switch" type="checkbox" role="switch" /></label>
         </div>
         <p id="shortcut-note" class="help" data-i18n="shortcuts.help">A new key works after you restart Orca.<br />To use it right away, open Orca's Settings → Shortcuts and choose "Reload from disk" in the menu beside "Edit file in Orca".</p>
+      </div>
+
+      <div class="group">
+        <div class="rows">
+          <label class="row"><span data-i18n="settings.updateNotice">New version notice</span><input id="updateNotice" class="switch" type="checkbox" role="switch" aria-describedby="updateNotice-help" /></label>
+          <p id="updateNotice-help" class="help row-help" data-i18n="settings.updateNoticeHelp">Asks GitHub once a day whether a newer version is out.</p>
+        </div>
       </div>
 
       <div class="settings-foot reset"><button id="reset" class="link" data-i18n="settings.reset">Reset settings to defaults</button><button id="repo" class="link repo" title="https://github.com/impinethanku/speak-to-me-for-orca" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 2.9.8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.2-.4-1.2.1-2.6 0 0 .9-.3 2.8 1a9.6 9.6 0 0 1 5.1 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.6.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2Z"/></svg>GitHub</button></div>

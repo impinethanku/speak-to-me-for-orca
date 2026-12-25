@@ -46,6 +46,66 @@ button {
   outline-offset: 2px;
 }
 
+/* A newer release: one line over everything, with the panel's own link and close buttons. */
+.update {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 -12px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.update > div {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+}
+
+.update p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 20px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.update b {
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.update span {
+  display: block;
+  text-wrap: balance;
+  color: var(--muted);
+}
+
+.update .link {
+  margin-right: 4px;
+  color: var(--fg);
+  font: inherit;
+  text-decoration: underline;
+}
+
+.update .open-page {
+  min-height: 24px;
+  margin-top: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: none;
+  font-size: 12px;
+}
+
+.update .open-page:hover {
+  background: var(--hover);
+}
+
+.update .icon-button {
+  margin-right: -7px;
+}
+
 header {
   position: sticky;
   top: 0;

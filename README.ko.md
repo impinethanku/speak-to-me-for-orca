@@ -246,12 +246,13 @@ Speak to Me는 페어링한 Orca 서버의 채팅도 읽을 수 있습니다. �
 - **오프라인 목소리** 가운데 운영체제에 들어 있거나 위에 적은 엔진이 만드는 목소리는 글을 내 컴퓨터 밖으로 보내지 않습니다. 직접 넣은 명령은 글을 밖으로 보낼 수 있고, 서버 목소리는 글을 그 서버로 보냅니다.
 - **GPT-SoVITS 목소리**는 읽을 글을 설정한 GPT-SoVITS 서버로 보냅니다.
 - **원격 Orca 서버**는 이 컴퓨터의 Orca CLI로 읽으며, 채팅 글은 그 서버에서 옵니다.
+- **새 버전 확인**: 하루에 한 번 GitHub에 새 버전이 있는지 묻습니다. 나나 채팅에 관한 내용은 보내지 않으며, 패널 설정에서 끌 수 있습니다.
 
 <details>
 <summary><b>읽는 파일과 저장하는 파일</b></summary>
 
 - 읽는 것: Orca의 채팅 기록(Windows는 `%APPDATA%\orca`), 어느 채팅이 화면에 있는지 알기 위한 창 배치, 봇 이름이 든 `bot.json`, 터미널에서 쓰는 Claude Code와 Codex의 대화 기록 파일
-- 저장하는 것: Orca 데이터 폴더 안 `speak-to-me` 폴더의 작은 파일 두 개(패널 설정 `prefs.json`, 음소거 `muted.json`), 바꾼 단축키(Orca의 `~/.orca/keybindings.json`). TTS 서버의 API 키를 넣었다면 `prefs.json`에 들어 있습니다. 플러그인을 지워도 `speak-to-me` 폴더는 남으니 직접 지우세요. Windows는 `%APPDATA%\orca\speak-to-me`, Mac은 `~/Library/Application Support/orca/speak-to-me`, Linux는 `~/.config/orca/speak-to-me`입니다. 이는 기본 자리이며, Orca가 다른 데이터 폴더(`ORCA_USER_DATA_PATH` 또는 `ORCA_USER_DATA`)를 쓰면 그 안의 `speak-to-me` 폴더를 지우세요. 임시 폴더에 `speak-to-me-prefs.json`이 남아 있으면 그것도 지우세요. 1.5.1까지는 설정을 거기에 저장해서 API 키가 들어 있을 수 있습니다.
+- 저장하는 것: Orca 데이터 폴더 안 `speak-to-me` 폴더의 작은 파일 세 개(패널 설정 `prefs.json`, 음소거 `muted.json`, 새 버전 확인 결과 `update.json`), 바꾼 단축키(Orca의 `~/.orca/keybindings.json`). TTS 서버의 API 키를 넣었다면 `prefs.json`에 들어 있습니다. 플러그인을 지워도 `speak-to-me` 폴더는 남으니 직접 지우세요. Windows는 `%APPDATA%\orca\speak-to-me`, Mac은 `~/Library/Application Support/orca/speak-to-me`, Linux는 `~/.config/orca/speak-to-me`입니다. 이는 기본 자리이며, Orca가 다른 데이터 폴더(`ORCA_USER_DATA_PATH` 또는 `ORCA_USER_DATA`)를 쓰면 그 안의 `speak-to-me` 폴더를 지우세요. 임시 폴더에 `speak-to-me-prefs.json`이 남아 있으면 그것도 지우세요. 1.5.1까지는 설정을 거기에 저장해서 API 키가 들어 있을 수 있습니다.
 - 전체 권한은 내 계정으로 일반 프로그램처럼 실행된다는 뜻입니다. 위 파일을 읽고, 음성 서비스에 연결하고, 소리를 내는 데 씁니다(Windows와 Linux는 `ffplay`, Mac은 `afplay`. 오프라인 음성은 Windows가 PowerShell, Mac이 `say`, Linux가 `espeak-ng`나 `flite`를 쓰거나 위에 적은 다른 엔진으로 만듭니다).
 
 </details>
