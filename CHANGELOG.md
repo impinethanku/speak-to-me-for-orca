@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed: reading stopped in the middle when an automation, a webhook or Orca carrying on after a restart wrote in the chat. It now stops only when you write.
+- Fixed: reading of a chat on this computer stopped in the middle when an automation, a webhook or Orca carrying on after a restart wrote in it. Chats on paired servers can still stop when one of these writes.
 
 ## 1.6.1
 
