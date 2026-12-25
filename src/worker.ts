@@ -380,7 +380,7 @@ const activate: Activate = (orca) => {
     bg.panelPulse(visible, prefs, playing);
     // Off, GitHub is not asked; on again, it is asked right away, without holding up this answer.
     const on = prefs?.updateNotice;
-    if (typeof on === "boolean") void update.setOn(on).then((changed) => (changed && on ? update.check() : undefined));
+    if (typeof on === "boolean") void update.setOn(on).then((ask) => (ask ? update.check() : undefined)).catch(() => {});
     return { ...(await pulse(input)), muted: bg.isMuted(), waiting: bg.waitingUp(), update: await update.current() };
   });
   bg.start({

@@ -13,7 +13,7 @@ import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import { latestReply, type Conversation, type Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
-import { noticeFor } from "../src/notice.ts";
+import { noticeFor, showNotice } from "../src/notice.ts";
 import type { Update } from "../src/update.ts";
 import { genderName, localeOf, sampleFor, titleList, translate, type MessageKey, type Params } from "../src/i18n.ts";
 import { ago as agoIn } from "../src/ago.ts";
@@ -736,13 +736,13 @@ async function listConversations(force = false) {
 }
 
 let pulsing = false;
-/** Asked for while one was under way: settings may have changed since it was sent. */
 /** The newer release the notice is about. A closed version stays closed. */
 let newest: Update | null = null;
+/** Held here too: with storage that cannot be written, a closed notice would come back with the next pulse. */
+let closedVersion = load<string | null>("updateClosed", null);
 function renderNotice(update: unknown) {
-  newest = settings.updateNotice ? noticeFor(update, load<string | null>("updateClosed", null)) : null;
-  if (newest) $("update-name").textContent = t("update.new", { version: newest.version });
-  $("update").hidden = !newest;
+  newest = settings.updateNotice ? noticeFor(update, closedVersion) : null;
+  showNotice($("update"), $("update-name"), newest ? t("update.new", { version: newest.version }) : null);
 }
 $("whats-new").hidden = $("open-page").hidden = !orca.shell;
 for (const [id, link] of [["whats-new", "url"], ["open-page", "page"]] as const)
@@ -750,9 +750,10 @@ for (const [id, link] of [["whats-new", "url"], ["open-page", "page"]] as const)
     if (newest) orca.shell?.openExternal(newest[link]).catch((error) => setStatus(t("update.openFailed", { error: errorText(error) }), true));
   });
 $("close-notice").addEventListener("click", () => {
-  if (newest) save("updateClosed", newest.version);
+  if (newest) save("updateClosed", (closedVersion = newest.version));
   $("update").hidden = true;
 });
+/** Asked for while one was under way: settings may have changed since it was sent. */
 let pulseAgain = false;
 /** The error the last pulse put in the status line; the next one that works takes it away. */
 let pulseError = "";
