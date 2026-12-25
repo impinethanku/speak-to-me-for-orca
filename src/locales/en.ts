@@ -109,7 +109,7 @@ export const en = {
   "voice.githubFailed": "Could not open GitHub: {error}",
   "update.new": "New version {version}",
   "update.whatsNew": "What’s new",
-  "update.how": "Update it in Settings → Plugins.",
+  "update.how": "Update it in Settings\u00a0→\u00a0Plugins.",
   "update.close": "Dismiss the notice for this version",
   "update.page": "Open plugin page",
   "update.openFailed": "Could not open the page: {error}",

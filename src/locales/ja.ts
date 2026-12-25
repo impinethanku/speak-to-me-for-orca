@@ -111,7 +111,7 @@ export const ja: Record<MessageKey, string> = {
   "voice.githubFailed": "GitHub を開けませんでした：{error}",
   "update.new": "新しいバージョン {version}",
   "update.whatsNew": "変更点",
-  "update.how": "設定 → プラグインから更新できます。",
+  "update.how": "設定\u00a0→\u00a0プラグインから更新できます。",
   "update.close": "このバージョンの通知を閉じる",
   "update.page": "プラグインのページを開く",
   "update.openFailed": "ページを開けませんでした：{error}",

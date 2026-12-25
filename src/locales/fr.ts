@@ -111,7 +111,7 @@ export const fr: Record<MessageKey, string> = {
   "voice.githubFailed": "Impossible d'ouvrir GitHub : {error}",
   "update.new": "Nouvelle version {version}",
   "update.whatsNew": "Nouveautés",
-  "update.how": "Mettez à jour dans Paramètres → Plugins.",
+  "update.how": "Mettez à jour dans Paramètres\u00a0→\u00a0Plugins.",
   "update.close": "Fermer l’avis pour cette version",
   "update.page": "Ouvrir la page du plugin",
   "update.openFailed": "Impossible d'ouvrir la page : {error}",

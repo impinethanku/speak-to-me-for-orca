@@ -111,7 +111,7 @@ export const ko: Record<MessageKey, string> = {
   "voice.githubFailed": "GitHub를 열지 못했습니다: {error}",
   "update.new": "새 버전 {version}",
   "update.whatsNew": "바뀐 점",
-  "update.how": "업데이트는 설정 → 플러그인에서 합니다.",
+  "update.how": "업데이트는 설정\u00a0→\u00a0플러그인에서 합니다.",
   "update.close": "이 버전 알림 닫기",
   "update.page": "플러그인 페이지 열기",
   "update.openFailed": "페이지를 열지 못했습니다: {error}",

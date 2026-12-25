@@ -111,7 +111,7 @@ export const zhCN: Record<MessageKey, string> = {
   "voice.githubFailed": "无法打开 GitHub：{error}",
   "update.new": "新版本 {version}",
   "update.whatsNew": "更新内容",
-  "update.how": "可在“设置 → 插件”中更新。",
+  "update.how": "可在“设置\u00a0→\u00a0插件”中更新。",
   "update.close": "关闭此版本的提示",
   "update.page": "打开插件页面",
   "update.openFailed": "无法打开页面：{error}",
