@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { questionText } from "../src/sources/chat.ts";
 
 test("questionText reads one or several questions", () => {
@@ -51,49 +51,131 @@ test("a question already answered or cancelled is not among the reply's question
   }
 });
 
-test("only a run Orca started itself is marked as one, not a person's or a bot's message", async () => {
-  const { mkdtempSync } = await import("node:fs");
+const look = "Look around: find what is waiting on your owner and suggest up to 5 next steps for their Suggestions list.\n\nOrca started this background run. This run only reads.";
+const tidy = "Tidy-up: tidy your memory using your chats since your last tidy-up. Orca started this background run.";
+
+type Sent = { text: string; from?: object; typedBy?: object; answer?: string };
+
+/**
+ * A data folder as Orca keeps it, removed after the test: each chat's messages with an answer each,
+ * the chats most recently active first in the order given, and the tab on screen when `focus` says so.
+ */
+async function orcaData(t: TestContext, chats: { id: string; folder?: string; sent: Sent[] }[], focus?: { folder: string; tab?: string }) {
+  const { mkdirSync, mkdtempSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { DatabaseSync } = (await import("node:sqlite" as string)) as typeof import("node:sqlite");
   const dir = mkdtempSync(join(tmpdir(), "speak-to-me-chat-"));
-  const db = new DatabaseSync(join(dir, "agent-session-domain.db"));
-  db.exec(`CREATE TABLE journal_items (session_id TEXT, epoch TEXT, item_id TEXT, kind TEXT, message_role TEXT, assistant_prose INTEGER,
-    lifecycle_state TEXT, payload_json TEXT, hidden INTEGER, root INTEGER, sequence INTEGER, sequence_index INTEGER, ordinal INTEGER)`);
-  const add = db.prepare("INSERT INTO journal_items VALUES ('S', 'e', ?, ?, ?, ?, ?, ?, 0, 1, ?, 0, 0)");
-  let n = 0;
-  const row = (kind: string, role: string | null, prose: number, state: string | null, payload: object) => add.run(`i${++n}`, kind, role, prose, state, JSON.stringify(payload), n);
-  const look = "Look around: find what is waiting on your owner and suggest up to 5 next steps for their Suggestions list.\n\nOrca started this background run. This run only reads.";
-  const cases: [name: string, text: string, background: boolean, from?: object][] = [
-    ["a tidy-up of an older Orca", "Tidy-up: tidy your memory using your chats since your last tidy-up. You have no tools in this run.", true],
-    ["a tidy-up", "Tidy-up: tidy your memory using your chats since your last tidy-up. Orca started this background run.", true],
-    ["a look around", look, true],
-    ["a look around of an older Orca", look.replace("Orca started this background run. ", ""), true],
-    ["a person quoting the sentence", "Why does it say \"Orca started this background run\"?", false],
-    ["a person quoting a whole run", `What is this?\n${look}`, false],
-    ["a person's own tidy-up", "Tidy-up: 책상 정리해 줘", false],
-    ["a bot's message", "Here is the report.", false, { id: "bot:helper" }],
-  ];
-  for (const [, text, , from] of cases) {
-    row("message", "user", 0, null, { observedAt: 1_000 + n, body: { blocks: [{ type: "text", text }], from } });
-    row("message", "assistant", 1, null, { body: { blocks: [{ type: "text", text: "Here it is." }] } });
-    row("turn", null, 0, null, { body: { state: "completed" } });
-  }
-  db.close();
   const before = process.env.ORCA_USER_DATA_PATH;
-  process.env.ORCA_USER_DATA_PATH = dir;
-  try {
-    const { replies } = await import("../src/sources/chat.ts");
-    const all = await replies("S", "e");
-    assert.equal(all.length, cases.length);
-    for (const [i, [name, , background, from]] of cases.entries()) {
-      assert.equal(all[i].background === true, background, name);
-      assert.equal(all[i].fromAgent, from !== undefined, name);
-    }
-  } finally {
+  t.after(() => {
     if (before === undefined) delete process.env.ORCA_USER_DATA_PATH;
     else process.env.ORCA_USER_DATA_PATH = before;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.env.ORCA_USER_DATA_PATH = dir;
+  const db = new DatabaseSync(join(dir, "agent-session-domain.db"));
+  try {
+    db.exec(`CREATE TABLE agent_session_records (session_id TEXT, record_json TEXT);
+      CREATE TABLE journal_chat_state (session_id TEXT, epoch TEXT, last_sequence INTEGER, last_activity_at INTEGER);
+      CREATE TABLE journal_items (session_id TEXT, epoch TEXT, item_id TEXT, kind TEXT, message_role TEXT, assistant_prose INTEGER,
+      lifecycle_state TEXT, payload_json TEXT, hidden INTEGER, root INTEGER, sequence INTEGER, sequence_index INTEGER, ordinal INTEGER, prompt INTEGER)`);
+    const add = db.prepare("INSERT INTO journal_items VALUES (?, 'e', ?, ?, ?, ?, NULL, ?, 0, 1, ?, 0, 0, ?)");
+    let n = 0;
+    for (const [i, chat] of chats.entries()) {
+      db.prepare("INSERT INTO agent_session_records VALUES (?, ?)").run(chat.id, JSON.stringify({ location: { workspaceId: `repo::${chat.folder ?? "/elsewhere"}` } }));
+      db.prepare("INSERT INTO journal_chat_state VALUES (?, 'e', 1, ?)").run(chat.id, 1_000_000 - i);
+      const row = (kind: string, role: string | null, prose: number, payload: object, prompt = 0) => add.run(chat.id, `i${++n}`, kind, role, prose, JSON.stringify(payload), n, prompt);
+      for (const { text, from, typedBy, answer = "Here it is." } of chat.sent) {
+        row("message", "user", 0, { observedAt: 1_000 + n, body: { blocks: [{ type: "text", text }], from, typedBy } }, 1);
+        row("message", "assistant", 1, { body: { blocks: [{ type: "text", text: answer }] } });
+        row("turn", null, 0, { body: { state: "completed" } });
+      }
+    }
+  } finally {
+    db.close();
   }
+  if (focus) {
+    mkdirSync(join(dir, "profiles", "local-default"), { recursive: true });
+    const profile = new DatabaseSync(join(dir, "profiles", "local-default", "profile-state.db"));
+    try {
+      profile.exec("CREATE TABLE profile_state_document_parts (domain TEXT, part_key TEXT, payload TEXT)");
+      const put = profile.prepare("INSERT INTO profile_state_document_parts VALUES ('workspaceSession', ?, ?)");
+      const workspace = `repo::${focus.folder}`;
+      put.run(JSON.stringify(["activeWorktreeId"]), JSON.stringify(workspace));
+      put.run(JSON.stringify(["activeTabIdByWorktree", workspace]), JSON.stringify(focus.tab ? `structured-agent-session-${focus.tab}` : null));
+    } finally {
+      profile.close();
+    }
+  }
+}
+
+test("only a run Orca started itself is marked as one, not a person's or a bot's message", async (t) => {
+  const cases: [name: string, sent: Sent, background: boolean][] = [
+    ["a tidy-up of an older Orca", { text: "Tidy-up: tidy your memory using your chats since your last tidy-up. You have no tools in this run." }, true],
+    ["a tidy-up", { text: tidy }, true],
+    ["a look around", { text: look }, true],
+    ["a look around of an older Orca", { text: look.replace("Orca started this background run. ", "") }, true],
+    ["a person quoting the sentence", { text: 'Why does it say "Orca started this background run"?' }, false],
+    ["a person quoting a whole run", { text: `What is this?\n${look}` }, false],
+    ["a person's run prompt after a space", { text: ` ${tidy}` }, false],
+    ["a person pasting a whole run", { text: `${tidy}\nWhat is this?`, typedBy: { by: "host" } }, false],
+    ["the person's next message in a run's chat", { text: "Which lines did you move?" }, false],
+    ["a person's own tidy-up", { text: "Tidy-up: 책상 정리해 줘" }, false],
+    ["a bot's message", { text: "Here is the report.", from: { id: "bot:helper" } }, false],
+  ];
+  await orcaData(t, [{ id: "S", sent: cases.map(([, sent]) => sent) }]);
+  const { replies } = await import("../src/sources/chat.ts");
+  const all = await replies("S", "e");
+  assert.equal(all.length, cases.length);
+  for (const [i, [name, sent, background]] of cases.entries()) {
+    assert.equal(all[i].background === true, background, name);
+    assert.equal(all[i].fromAgent, sent.from !== undefined, name);
+  }
+});
+
+test("the shortcut does not guess a chat only Orca's own runs wrote in", async (t) => {
+  const run = { id: "R", folder: "/bot", sent: [{ text: tidy }] };
+  const person = { id: "P", folder: "/project", sent: [{ text: "Go" }] };
+  // The run's chat was active last.
+  await orcaData(t, [run, person], { folder: "/bot" });
+  const { conversations, lastAsked } = await import("../src/sources/chat.ts");
+  const { current, publicShape } = await import("../src/worker.ts");
+  const listed = await conversations();
+  assert.deepEqual(listed.map((c) => [c.id, c.askedAt > 0, c.background === true]), [["chat:R", false, true], ["chat:P", true, false]]);
+  assert.equal(await lastAsked("R"), 0);
+  // The focused folder holds only the run's chat: it is passed over for the person's, elsewhere.
+  assert.deepEqual(await current(listed.map(publicShape)), { id: "chat:P", how: "latest" });
+});
+
+test("in one folder the person's chat is guessed, not the run's beside it", async (t) => {
+  await orcaData(t, [{ id: "R", folder: "/bot", sent: [{ text: look }] }, { id: "P", folder: "/bot", sent: [{ text: "Go" }] }], { folder: "/bot" });
+  const { conversations } = await import("../src/sources/chat.ts");
+  const { current, publicShape } = await import("../src/worker.ts");
+  assert.deepEqual(await current((await conversations()).map(publicShape)), { id: "chat:P", how: "folder" });
+});
+
+test("a run's chat on screen, or the only chat there is, is still the one", async (t) => {
+  await orcaData(t, [{ id: "R", folder: "/bot", sent: [{ text: tidy }] }, { id: "P", sent: [{ text: "Go" }] }], { folder: "/bot", tab: "R" });
+  const { conversations } = await import("../src/sources/chat.ts");
+  const { current, publicShape } = await import("../src/worker.ts");
+  const listed = await conversations();
+  assert.deepEqual(await current(listed.map(publicShape)), { id: "chat:R", how: "tab" });
+  const { rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  rmSync(join(process.env.ORCA_USER_DATA_PATH!, "profiles"), { recursive: true });
+  assert.deepEqual(await current(listed.filter((c) => c.id === "chat:R").map(publicShape)), { id: "chat:R", how: "latest" });
+});
+
+test("a person who writes on in a run's chat has asked there, as has one who pasted a run", async (t) => {
+  await orcaData(t, [
+    { id: "R", sent: [{ text: tidy }, { text: "Which lines did you move?" }] },
+    { id: "P", sent: [{ text: tidy, typedBy: { by: "host" } }] },
+  ]);
+  const { conversations, lastAsked } = await import("../src/sources/chat.ts");
+  const listed = await conversations();
+  assert.deepEqual(listed.map((c) => [c.askedAt > 0, c.background === true]), [[true, false], [true, false]]);
+  assert.ok((await lastAsked("R")) > 0);
+  assert.ok((await lastAsked("P")) > 0);
 });
 
 test("without a folder from Orca, a Mac's data folder is the one in Application Support", async () => {

@@ -10,7 +10,7 @@
 import { align, signed, speechLangOf, splitSentences, stripMarkdown, wordAt, type Boundary, type Sentence, type Word } from "../src/text.ts";
 import { freshVoices, isApiVoice, isOfflineVoice, listedVoice, localName, mayFallBack, offeredVoices, replacementVoice, shownVoiceName, VOICES_WARNING, withModel } from "../src/voices.ts";
 import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
-import type { Conversation, Reply } from "../src/replies.ts";
+import { latestReply, type Conversation, type Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
 import { genderName, localeOf, sampleFor, titleList, translate, type MessageKey, type Params } from "../src/i18n.ts";
@@ -607,7 +607,7 @@ function makeCard(reply: Reply): HTMLElement {
 
 function fillCard(card: HTMLElement, reply: Reply) {
   const ask = card.querySelector<HTMLElement>(".ask")!;
-  ask.textContent = reply.fromAgent ? t("replies.fromAgent") : reply.prompt ? t("replies.you", { prompt: reply.prompt }) : t("replies.reply");
+  ask.textContent = reply.fromAgent ? t("replies.fromAgent") : reply.prompt && !reply.background ? t("replies.you", { prompt: reply.prompt }) : t("replies.reply");
   ask.title = reply.prompt;
   card.querySelector("time")!.textContent = ago(reply.at);
   const preview = card.querySelector<HTMLElement>(".preview")!;
@@ -676,7 +676,7 @@ function playReply(id: string) {
 
 function playLatest() {
   if (state === "playing" || state === "loading") return stop();
-  const latest = replies.findLast((r) => r.done) ?? replies.at(-1);
+  const latest = latestReply(replies, (r) => r.done);
   if (!latest) return setStatus(t("replies.noReplyToRead"));
   showView("replies");
   playReply(latest.id);

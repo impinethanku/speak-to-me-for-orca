@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { botFolder } from "./bots.ts";
 import { orcaDir } from "./sources/chat.ts";
 import { createPlayer, playOnce, PlayerError, type AudioFormat, type Player } from "./player.ts";
-import type { Reply } from "./replies.ts";
+import { latestReply, type Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
 import { speechLangOf, splitSentences, type SpeechLang } from "./text.ts";
 import { remoteParts } from "./sources/remote.ts";
@@ -847,7 +847,7 @@ export async function readLatest() {
   const { conversationId } = await deps.pulse(prefs.wanted);
   if (!conversationId) return;
   const all = await deps.replies(conversationId);
-  const latest = all.findLast(isReady) ?? all.at(-1);
+  const latest = latestReply(all, isReady);
   if (!latest) return;
   // Read here, so it is not read again when its turn in the queue comes. Its notes are part of the full text only.
   const full = prefs.include === "full";

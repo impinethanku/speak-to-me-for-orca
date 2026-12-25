@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { query, type Row } from "../sqlite.ts";
-import { isSilent, oneLine, pathOf, placeOf, summarize, type Conversation, type Reply, type Step } from "../replies.ts";
+import { BACKGROUND_RUN_OPENINGS, isBackgroundRun, isSilent, oneLine, pathOf, placeOf, summarize, type Conversation, type Reply, type Step } from "../replies.ts";
 
 /** Orca's data folder. On Windows it is %APPDATA%\\orca and on a Mac ~/Library/Application Support/orca, not ~/.config/orca. */
 export const orcaDir = () =>
@@ -44,6 +44,14 @@ const parse = <T>(json: unknown): T | undefined => {
 
 export type ChatConversation = Conversation & { epoch: string; nativeIds: string[]; home?: string };
 
+/** `isBackgroundRun` for a user message's row, so SQL can leave the runs out of "when did the person last write". */
+const runPrompt = (row: string) => {
+  const first = `(SELECT json_extract(b.value, '$.text') FROM json_each(${row}.payload_json, '$.body.blocks') b
+      WHERE json_extract(b.value, '$.type') = 'text' AND json_extract(b.value, '$.text') <> '' ORDER BY b.key LIMIT 1)`;
+  const opens = BACKGROUND_RUN_OPENINGS.map((o) => `substr(${first}, 1, ${o.length}) = '${o.replaceAll("'", "''")}'`);
+  return `(json_extract(${row}.payload_json, '$.body.typedBy') IS NULL AND COALESCE(${opens.join(" OR ")}, 0))`;
+};
+
 /** Chats that have at least one reply, most recently active first. */
 export async function conversations(limit = 40): Promise<ChatConversation[]> {
   const rows = await query(
@@ -51,7 +59,10 @@ export async function conversations(limit = 40): Promise<ChatConversation[]> {
     `SELECT r.session_id, r.record_json, s.epoch, s.last_activity_at,
             (SELECT MAX(json_extract(u.payload_json, '$.observedAt')) FROM journal_items u
               WHERE u.session_id = r.session_id AND u.epoch = s.epoch AND u.hidden = 0 AND u.prompt = 1
-                AND json_extract(u.payload_json, '$.body.from') IS NULL) AS asked_at
+                AND json_extract(u.payload_json, '$.body.from') IS NULL AND NOT ${runPrompt("u")}) AS asked_at,
+            EXISTS (SELECT 1 FROM journal_items p
+                     WHERE p.session_id = r.session_id AND p.epoch = s.epoch AND p.hidden = 0 AND p.prompt = 1
+                       AND ${runPrompt("p")}) AS ran
        FROM agent_session_records r JOIN journal_chat_state s USING (session_id)
       WHERE s.epoch IS NOT NULL
         AND EXISTS (SELECT 1 FROM journal_items i
@@ -74,6 +85,7 @@ export async function conversations(limit = 40): Promise<ChatConversation[]> {
       path: pathOf(record.location?.workspaceId),
       updatedAt: Number(row.last_activity_at) || 0,
       askedAt: Number(row.asked_at) || 0,
+      ...(Number(row.ran) && !row.asked_at ? { background: true } : {}),
       epoch: String(row.epoch),
       nativeIds,
       home: typeof (record as { launchDirectory?: unknown }).launchDirectory === "string" ? (record as { launchDirectory: string }).launchDirectory : undefined,
@@ -88,6 +100,7 @@ type Payload = {
     state?: string;
     blocks?: { type?: string; text?: string }[];
     from?: unknown;
+    typedBy?: unknown;
     question?: string;
     questions?: { question?: string }[];
   };
@@ -108,11 +121,6 @@ export function questionText(payload: Payload | undefined): string {
 
 /** The states Orca gives a question nobody waits on any more. */
 const CLOSED_QUESTION = new Set(["resolved", "cancelled"]);
-
-/** How the prompts of the runs Orca starts itself open: a memory tidy-up and a look around. */
-const BACKGROUND_RUN_OPENINGS = ["Tidy-up: tidy your memory", "Look around: find what is waiting on your owner"];
-/** Takes the message as written: a line cut short would lose words, and a person may quote one further in. */
-const isBackgroundRun = (text: string) => BACKGROUND_RUN_OPENINGS.some((opening) => text.startsWith(opening));
 
 const textOf = (payload: Payload | undefined) =>
   (payload?.body?.blocks ?? []).flatMap((b) => (b.type === "text" && b.text ? [b.text] : [])).join("\n");
@@ -145,7 +153,7 @@ export async function replies(sessionId: string, epoch: string, limit = 30): Pro
     if (row.kind === "message" && row.message_role === "user") {
       const text = textOf(payload);
       const fromAgent = payload?.body?.from != null;
-      draft = { id: String(row.item_id), at: payload?.observedAt ?? 0, prompt: oneLine(text), fromAgent, background: isBackgroundRun(text), steps: [], interrupts: [], interruptIds: [] };
+      draft = { id: String(row.item_id), at: payload?.observedAt ?? 0, prompt: oneLine(text), fromAgent, background: isBackgroundRun(text, payload?.body?.typedBy), steps: [], interrupts: [], interruptIds: [] };
       drafts.push(draft);
       continue;
     }
@@ -189,13 +197,13 @@ export async function replies(sessionId: string, epoch: string, limit = 30): Pro
     .filter((r) => !isSilent(r.answer));
 }
 
-/** When the person last wrote in a chat (agent mail excluded), in ms; 0 if never. */
+/** When the person last wrote in a chat (agent mail and Orca's own runs excluded), in ms; 0 if never. */
 export async function lastAsked(sessionId: string): Promise<number> {
   const [row] = await query(
     chatDb(),
-    `SELECT MAX(json_extract(payload_json, '$.observedAt')) AS at FROM journal_items
-      WHERE session_id = ? AND hidden = 0 AND kind = 'message' AND message_role = 'user'
-        AND json_extract(payload_json, '$.body.from') IS NULL`,
+    `SELECT MAX(json_extract(u.payload_json, '$.observedAt')) AS at FROM journal_items u
+      WHERE u.session_id = ? AND u.hidden = 0 AND u.kind = 'message' AND u.message_role = 'user'
+        AND json_extract(u.payload_json, '$.body.from') IS NULL AND NOT ${runPrompt("u")}`,
     [sessionId],
   );
   return Number(row?.at) || 0;

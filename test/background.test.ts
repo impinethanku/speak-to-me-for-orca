@@ -2161,3 +2161,27 @@ test("the person's reply, note and question are read; an agent's and a run Orca 
     }
   }
 });
+
+test("the shortcut reads the person's latest reply past a run's, and a run's when the chat holds nothing else", async () => {
+  const mine = { ...reply("LR", "1"), answer: "Mine.", full: "Mine." };
+  const runs = { ...reply("LR", "2"), answer: "The run's.", full: "The run's.", background: true };
+  for (const [n, list, heard] of [[1, [mine, runs], /Mine\./], [2, [{ ...runs, id: "chat:LR2:2" }], /The run's\./]] as const) {
+    await oneChat(n === 1 ? "LR" : "LR2", 95_000_000 + n * 100_000, async ({ run, answer, spoken }) => {
+      // There on first sight, so nothing is read until it is asked for.
+      for (const r of list) answer(r);
+      await run(2);
+      assert.deepEqual(spoken, []);
+      await background.readLatest();
+      await run(2);
+      assert.equal(spoken.length, 1);
+      assert.match(spoken[0], heard);
+    });
+  }
+});
+
+test("the panel picks the latest reply the same way, and does not show a run's prompt as the person's words", async () => {
+  const { readFileSync } = await import("node:fs");
+  const panel = readFileSync(new URL("../panel/panel.ts", import.meta.url), "utf8");
+  assert.match(panel, /function playLatest\(\) \{[^}]*latestReply\(replies, \(r\) => r\.done\)/);
+  assert.match(panel, /reply\.prompt && !reply\.background \? t\("replies\.you"/);
+});

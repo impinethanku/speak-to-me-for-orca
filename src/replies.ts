@@ -19,6 +19,8 @@ export type Conversation = {
   updatedAt: number;
   /** When the person last typed to it (ms), not counting messages from other agents. 0 = never. */
   askedAt: number;
+  /** Orca chats here: only runs Orca started itself have asked anything, never the person. */
+  background?: boolean;
 };
 
 export type Reply = {
@@ -31,7 +33,7 @@ export type Reply = {
   prompt: string;
   /** True when the prompt came from another agent (Orca's workers and coordinators), not the person. */
   fromAgent: boolean;
-  /** Orca chats only: a run Orca started itself, such as a memory tidy-up, not the person. */
+  /** Orca chats, here or on a paired server: a run Orca started itself, such as a memory tidy-up, not the person. */
   background?: boolean;
   /** The answer: the agent's text after its last tool call. */
   answer: string;
@@ -67,6 +69,23 @@ export function summarize(steps: Step[]): { answer: string; full: string } {
   const tail = steps.slice(lastTool + 1).flatMap((s) => (s.kind === "text" && s.text.trim() ? [s.text.trim()] : []));
   const answer = (tail.length ? tail : texts.slice(-1)).join("\n\n");
   return { answer, full: texts.join("\n\n") };
+}
+
+/** How the prompts of the runs Orca starts itself open: a memory tidy-up and a look around. */
+export const BACKGROUND_RUN_OPENINGS = ["Tidy-up: tidy your memory", "Look around: find what is waiting on your owner"];
+
+/**
+ * Whether a message is Orca's own run prompt, judged on the text as written, from its very start.
+ * `typedBy` is Orca's mark of who typed a message: a marked one is the person's, also when they pasted
+ * such a prompt. A paired server's entries carry no such mark, so there only the words tell.
+ */
+export const isBackgroundRun = (text: string, typedBy?: unknown) => typedBy == null && BACKGROUND_RUN_OPENINGS.some((opening) => text.startsWith(opening));
+
+/** The newest finished reply to the person, else their newest; a run's only when the chat holds nothing else. */
+export function latestReply(replies: Reply[], finished: (reply: Reply) => boolean): Reply | undefined {
+  const own = replies.filter((r) => !r.background);
+  const from = own.length ? own : replies;
+  return from.findLast(finished) ?? from.at(-1);
 }
 
 /** A prompt shown as one short line. */

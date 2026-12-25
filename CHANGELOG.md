@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed: a memory tidy-up or a look around that Orca starts itself was read aloud like a reply to the person, because Orca does not mark its prompt as coming from an agent. Such runs are skipped now.
+- Fixed: a memory tidy-up Orca starts itself was read aloud like a reply to the person, from paired servers too, and on this computer the shortcut for the latest reply could pick a tidy-up or a look around. Thanks to @zelohon for finding and fixing the tidy-up.
 
 ## 1.6.0
 

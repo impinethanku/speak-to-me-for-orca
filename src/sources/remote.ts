@@ -6,7 +6,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { oneLine, summarize, type Reply, type Step } from "../replies.ts";
+import { isBackgroundRun, oneLine, summarize, type Reply, type Step } from "../replies.ts";
 import { cli } from "../openchat.ts";
 
 const run = promisify(execFile);
@@ -178,6 +178,7 @@ export function toReplies(conversation: RemoteConversation, read: RemoteRead): R
         at: conversation.updatedAt,
         prompt: oneLine(t.prompt),
         fromAgent: false,
+        ...(isBackgroundRun(t.prompt) ? { background: true } : {}),
         answer: t.answer,
         full: t.full,
         done: t.finished,
