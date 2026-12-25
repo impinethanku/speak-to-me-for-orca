@@ -86,7 +86,7 @@ mkdirSync(join(dir, ".orca"), { recursive: true });
 const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout;
 const versionChecks: (() => void)[] = [];
 let asked = 0;
-globalThis.fetch = ((input: any, init?: any) => String(input).includes("api.github.com") ? (asked++, Promise.resolve(new Response('{"statusVersion":1,"repos":{"impinethanku/speak-to-me-for-orca":{"state":"listed","ref":"refs/tags/impinethanku/speak-to-me-for-orca/99.0.0"}}}'))) : realFetch(input, init)) as typeof fetch;
+globalThis.fetch = ((input: any, init?: any) => new URL(input instanceof Request ? input.url : input).hostname === "api.github.com" ? (asked++, Promise.resolve(new Response('{"statusVersion":1,"repos":{"impinethanku/speak-to-me-for-orca":{"state":"listed","ref":"refs/tags/impinethanku/speak-to-me-for-orca/99.0.0"}}}'))) : realFetch(input, init)) as typeof fetch;
 globalThis.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => {
   if (ms !== 30_000) return realTimeout(run, ms, ...rest);
   // Kept and not set: this file runs longer than that, and the test below runs it itself.
