@@ -9,6 +9,7 @@
   "description": "Hear new replies read aloud from up to 40 recently active Orca chats, even with the sidebar closed. Edge's online voices, offline voices on Windows, Mac and Linux, or your own TTS server or a GPT-SoVITS server. Based on Whalesong.",
 
   "repository": "https://github.com/impinethanku/speak-to-me-for-orca",
+  "icon": "docs/icon.png",
   "cover": { "path": "docs/cover.png", "alt": "Speak to Me: a large play button next to a reply being read aloud, with the current word marked" },
   "author": { "name": "impinethanku, based on Whalesong by Adam Sadler" },
   "license": "MIT",

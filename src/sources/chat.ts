@@ -52,6 +52,14 @@ const runPrompt = (row: string) => {
   return `(json_extract(${row}.payload_json, '$.body.typedBy') IS NULL AND COALESCE(${opens.join(" OR ")}, 0))`;
 };
 
+/**
+ * A user message's row that someone other than Orca or another agent sent. Orca marks in `origin` what it sends by
+ * itself: an automation, or carrying on after a restart. `connector` (Telegram and the like) is the person.
+ */
+const fromOutside = (row: string) => `json_extract(${row}.payload_json, '$.body.from') IS NULL AND NOT ${runPrompt(row)}`;
+const byPerson = (row: string) =>
+  `${fromOutside(row)} AND COALESCE(json_extract(${row}.payload_json, '$.body.origin'), '') NOT IN ('automation-run', 'restart-continuation')`;
+
 /** Chats that have at least one reply, most recently active first. */
 export async function conversations(limit = 40): Promise<ChatConversation[]> {
   const rows = await query(
@@ -59,7 +67,10 @@ export async function conversations(limit = 40): Promise<ChatConversation[]> {
     `SELECT r.session_id, r.record_json, s.epoch, s.last_activity_at,
             (SELECT MAX(json_extract(u.payload_json, '$.observedAt')) FROM journal_items u
               WHERE u.session_id = r.session_id AND u.epoch = s.epoch AND u.hidden = 0 AND u.prompt = 1
-                AND json_extract(u.payload_json, '$.body.from') IS NULL AND NOT ${runPrompt("u")}) AS asked_at,
+                AND ${byPerson("u")}) AS asked_at,
+            EXISTS (SELECT 1 FROM journal_items o
+                     WHERE o.session_id = r.session_id AND o.epoch = s.epoch AND o.hidden = 0 AND o.prompt = 1
+                       AND ${fromOutside("o")}) AS told,
             EXISTS (SELECT 1 FROM journal_items p
                      WHERE p.session_id = r.session_id AND p.epoch = s.epoch AND p.hidden = 0 AND p.prompt = 1
                        AND ${runPrompt("p")}) AS ran
@@ -85,7 +96,8 @@ export async function conversations(limit = 40): Promise<ChatConversation[]> {
       path: pathOf(record.location?.workspaceId),
       updatedAt: Number(row.last_activity_at) || 0,
       askedAt: Number(row.asked_at) || 0,
-      ...(Number(row.ran) && !row.asked_at ? { background: true } : {}),
+      // An automation's message still counts here: a chat it writes in is no more a run of Orca's own than before.
+      ...(Number(row.ran) && !Number(row.told) ? { background: true } : {}),
       epoch: String(row.epoch),
       nativeIds,
       home: typeof (record as { launchDirectory?: unknown }).launchDirectory === "string" ? (record as { launchDirectory: string }).launchDirectory : undefined,
@@ -197,13 +209,13 @@ export async function replies(sessionId: string, epoch: string, limit = 30): Pro
     .filter((r) => !isSilent(r.answer));
 }
 
-/** When the person last wrote in a chat (agent mail and Orca's own runs excluded), in ms; 0 if never. */
+/** When the person last wrote in a chat (agent mail and what Orca sends by itself excluded), in ms; 0 if never. */
 export async function lastAsked(sessionId: string): Promise<number> {
   const [row] = await query(
     chatDb(),
     `SELECT MAX(json_extract(u.payload_json, '$.observedAt')) AS at FROM journal_items u
       WHERE u.session_id = ? AND u.hidden = 0 AND u.kind = 'message' AND u.message_role = 'user'
-        AND json_extract(u.payload_json, '$.body.from') IS NULL AND NOT ${runPrompt("u")}`,
+        AND ${byPerson("u")}`,
     [sessionId],
   );
   return Number(row?.at) || 0;

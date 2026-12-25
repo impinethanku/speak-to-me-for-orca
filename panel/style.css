@@ -439,8 +439,46 @@ summary,
   border-bottom: 1px solid var(--border);
 }
 
-#view-settings header + .group {
+#view-settings header + .group,
+#update[hidden] + .group {
   padding-top: 6px;
+}
+
+/* A newer release: its name, notes and button kept close together at the top of the settings. */
+.update .row {
+  justify-content: flex-start;
+  row-gap: 8px;
+}
+
+/* Its own width, at the right end, also when it has to take a line of its own. */
+.update .button {
+  width: auto;
+  margin-left: auto;
+}
+
+.update b {
+  font-weight: 600;
+}
+
+.update .link {
+  align-self: center;
+  text-decoration: underline;
+}
+
+/* The only mark of a newer release outside the settings: a dot beside the gear's top right, not over it. */
+.has-update {
+  position: relative;
+}
+
+.has-update::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #3b82f6;
 }
 
 .reset {

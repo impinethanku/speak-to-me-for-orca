@@ -213,12 +213,13 @@ Speak to Me 也可以朗读已配对的 Orca 服务器上的会话，例如通�
 - **离线语音** 中系统自带的语音和上面的引擎会把文本留在你的电脑上。你自己的命令可能会把它发送到别处，服务器语音会把它发送到你的服务器。
 - **GPT-SoVITS 语音** 会把正在朗读的文本发送到你配置的 GPT-SoVITS 服务器。
 - **远程 Orca 服务器** 会通过本机的 Orca CLI 读取，聊天内容来自该服务器。
+- **新版本检查**：每天向 GitHub 查询一次是否有新版本。不会发送任何关于你或聊天的信息，可在面板设置中关闭。
 
 <details>
 <summary><b>它读取和保存什么</b></summary>
 
 - 它读取 Orca 的聊天数据库（Windows 上位于 `%APPDATA%\orca`）、Orca 的窗口布局（用于判断当前显示哪个聊天）、Agent 文件夹中的 `bot.json`（用于读取名称），以及 Claude Code 和 Codex 的终端会话记录文件。
-- 它把面板设置和静音开关保存为 `prefs.json` 和 `muted.json` 两个小文件，放在 Orca 数据文件夹内的 `speak-to-me` 文件夹中；你修改的快捷键保存在 Orca 自己的 `~/.orca/keybindings.json` 中。如果你填写了 TTS 服务器的 API 密钥，它保存在 `prefs.json` 里。删除插件后 `speak-to-me` 文件夹仍会保留，请自行删除：Windows 上是 `%APPDATA%\orca\speak-to-me`，Mac 上是 `~/Library/Application Support/orca/speak-to-me`，Linux 上是 `~/.config/orca/speak-to-me`。以上是默认位置；如果你的 Orca 使用其他数据文件夹（`ORCA_USER_DATA_PATH` 或 `ORCA_USER_DATA`），请删除其中的 `speak-to-me` 文件夹。如果临时文件夹中还留有 `speak-to-me-prefs.json`，也请删除：1.5.1 及更早版本把设置保存在那里，里面可能有 API 密钥。
+- 它把面板设置、静音开关和新版本检查结果保存为 `prefs.json`、`muted.json` 和 `update.json` 三个小文件，放在 Orca 数据文件夹内的 `speak-to-me` 文件夹中；你修改的快捷键保存在 Orca 自己的 `~/.orca/keybindings.json` 中。如果你填写了 TTS 服务器的 API 密钥，它保存在 `prefs.json` 里。删除插件后 `speak-to-me` 文件夹仍会保留，请自行删除：Windows 上是 `%APPDATA%\orca\speak-to-me`，Mac 上是 `~/Library/Application Support/orca/speak-to-me`，Linux 上是 `~/.config/orca/speak-to-me`。以上是默认位置；如果你的 Orca 使用其他数据文件夹（`ORCA_USER_DATA_PATH` 或 `ORCA_USER_DATA`），请删除其中的 `speak-to-me` 文件夹。如果临时文件夹中还留有 `speak-to-me-prefs.json`，也请删除：1.5.1 及更早版本把设置保存在那里，里面可能有 API 密钥。
 - 完全访问权限意味着它以你的账户作为普通程序运行。它用这些权限读取上述文件、访问语音服务、播放声音（Windows 和 Linux 上使用 `ffplay`，Mac 上使用 `afplay`），以及生成离线语音（Windows 上使用 PowerShell，Mac 上使用 `say`，Linux 上使用 `espeak-ng` 或 `flite`，或上面的其他引擎）。
 
 </details>

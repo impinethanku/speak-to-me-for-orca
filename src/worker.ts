@@ -8,8 +8,9 @@
  *   speak, voices  -> Edge neural speech (src/tts.ts)
  */
 
-import { unwatchFile, watchFile } from "node:fs";
+import { readFileSync, unwatchFile, watchFile } from "node:fs";
 import { stat } from "node:fs/promises";
+import { join } from "node:path";
 import type { Activate } from "orca/worker";
 import { close, listVoices, synthesize, type Prosody, type Voice } from "./tts.ts";
 import * as chat from "./sources/chat.ts";
@@ -26,6 +27,7 @@ import { label } from "./keys.ts";
 import { errorIn, separators, ShownError, titleList, titleStarts, translate, unemphasized, unmarked, type Locale, type MessageKey, type Params } from "./i18n.ts";
 import { fit, TEXT_MAX, TIP_MAX } from "./fit.ts";
 import { stopAnywhere, watchAnywhere } from "./globalkeys.ts";
+import { keepChecking, updates } from "./update.ts";
 import { offlineSynthesize, offlineVoices } from "./engines.ts";
 import { isApiVoice, isOfflineVoice, OFFLINE_ENGINES } from "./voices.ts";
 import { serverSynthesize, serverVoice } from "./servervoice.ts";
@@ -329,8 +331,15 @@ function guard() {
  */
 const plain = (answer: unknown): unknown => JSON.parse(JSON.stringify(answer) ?? "null");
 
+let stopChecking = () => {};
+
 const activate: Activate = (orca) => {
   guard();
+
+  // The notice of a newer release: GitHub is asked at most once a day, and the panel hears the answer with its pulse.
+  const { version } = JSON.parse(readFileSync(new URL("../orca-plugin.json", import.meta.url), "utf8")) as { version: string };
+  const update = updates({ installed: version, file: join(chat.orcaDir(), "speak-to-me", "update.json") });
+  stopChecking = keepChecking(update.check);
 
   /**
    * Every panel request is registered here, so none can answer with something the bridge refuses.
@@ -369,7 +378,10 @@ const activate: Activate = (orca) => {
   handle("pulse", async (input) => {
     const { visible = true, prefs, playing } = (input ?? {}) as { visible?: boolean; prefs?: bg.Prefs; playing?: bg.Playing };
     bg.panelPulse(visible, prefs, playing);
-    return { ...(await pulse(input)), muted: bg.isMuted(), waiting: bg.waitingUp() };
+    // Off, GitHub is not asked; on again, it is asked right away, without holding up this answer.
+    const on = prefs?.updateNotice;
+    if (typeof on === "boolean") void update.setOn(on).then((ask) => (ask ? update.check() : undefined)).catch(() => {});
+    return { ...(await pulse(input)), muted: bg.isMuted(), waiting: bg.waitingUp(), update: await update.current() };
   });
   bg.start({
     chats: async () => [...(chat.available() ? await chat.conversations() : []), ...remotes.list().conversations],
@@ -505,4 +517,4 @@ export function closed(locale: Locale, key: MessageKey, name: string, value: str
 }
 
 export default activate;
-export const deactivate = () => (unwatchFile(KEYS_FILE), stopAnywhere(), bg.stop(), close());
+export const deactivate = () => (stopChecking(), unwatchFile(KEYS_FILE), stopAnywhere(), bg.stop(), close());

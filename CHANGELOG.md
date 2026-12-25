@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.2
+
+- A dot on the settings button tells you when a newer version is in Orca's marketplace. What changed and **Update** are at the top of the settings.
+- It asks GitHub once a day and sends nothing about you or your chats. You can turn it off in the settings.
+- Speak to Me has its own icon in the marketplace.
+- Fixed: reading of a chat on this computer stopped in the middle when an automation, a webhook or Orca carrying on after a restart wrote in it. Chats on paired servers can still stop when one of these writes.
+
 ## 1.6.1
 
 - Fixed: a memory tidy-up Orca starts itself was read aloud like a reply to the person, from paired servers too, and on this computer the shortcut for the latest reply could pick a tidy-up or a look around. Thanks to @zelohon for finding and fixing the tidy-up.

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -82,7 +82,21 @@ chat("asking", "Which paper?");
 db.close();
 mkdirSync(join(dir, ".orca"), { recursive: true });
 
+// The real question about new versions is never sent from tests. The worker takes fetch and sets its timer at activate.
+const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout;
+const versionChecks: (() => void)[] = [];
+let asked = 0;
+globalThis.fetch = ((input: any, init?: any) => new URL(input instanceof Request ? input.url : input).hostname === "api.github.com" ? (asked++, Promise.resolve(new Response('{"statusVersion":1,"repos":{"impinethanku/speak-to-me-for-orca":{"state":"listed","ref":"refs/tags/impinethanku/speak-to-me-for-orca/99.0.0"}}}'))) : realFetch(input, init)) as typeof fetch;
+globalThis.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => {
+  if (ms !== 30_000) return realTimeout(run, ms, ...rest);
+  // Kept and not set: this file runs longer than that, and the test below runs it itself.
+  versionChecks.push(run);
+  return realTimeout(() => {}, 0);
+}) as typeof setTimeout;
+mkdirSync(join(dir, "speak-to-me"), { recursive: true });
+writeFileSync(join(dir, "speak-to-me", "update.json"), JSON.stringify({ checkedAt: 0, tag: "" }));
 await activate(stub as never);
+globalThis.setTimeout = realTimeout;
 after(() => deactivate());
 
 test("the check refuses what Orca's bridge refuses", () => {
@@ -136,4 +150,15 @@ test("an error meant for the person reaches the panel in its language", async ()
   await assert.rejects(Promise.resolve(speak), { message: translate("zh-CN", "errors.customCommandMissing") });
   // Any other error goes as it is.
   await assert.rejects(Promise.resolve(handlers.get("replies")!({}, { signal: new AbortController().signal })), { message: "conversationId is required" });
+});
+
+test("the new version notice is asked after the start, comes with the pulse, and goes with the setting", async () => {
+  const pulse = async (updateNotice: boolean) => ((await request("pulse", { visible: false, prefs: { updateNotice } })) as { update: { version: string } | null }).update;
+  assert.equal(await pulse(true), null);
+  assert.equal(asked, 0);
+  assert.equal(versionChecks.length, 1);
+  versionChecks[0]!();
+  for (let i = 0; i < 50 && !(await pulse(true)); i++) await new Promise((done) => setTimeout(done, 20));
+  assert.equal((await pulse(true))?.version, "99.0.0");
+  assert.equal(await pulse(false), null);
 });

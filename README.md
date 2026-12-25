@@ -211,12 +211,13 @@ The panel follows Orca's light or dark theme. Its menus and settings follow Orca
 - **Offline voices** that come with the system or the engines above keep the text on your computer. Your own command may send it elsewhere, and server voices send it to your server.
 - **GPT-SoVITS voices** send the text being read to the GPT-SoVITS server you configured.
 - **Remote Orca servers** are read with the Orca CLI on this computer; the chat text comes from that server.
+- **New versions.** Once a day Speak to Me asks GitHub whether a newer release is out. Nothing about you or your chats is sent, and the notice can be turned off in the panel's settings.
 
 <details>
 <summary><b>What it reads and saves</b></summary>
 
 - It reads Orca's chat database (in `%APPDATA%\orca` on Windows), Orca's window layout to know which chat is on screen, `bot.json` in a bot's folder for its name, and Claude Code and Codex transcript files for terminal sessions.
-- It saves your panel settings and the mute switch as two small files, `prefs.json` and `muted.json`, in a `speak-to-me` folder inside Orca's data folder, and the shortcuts you change in Orca's own `~/.orca/keybindings.json`. If you set a TTS server's API key, it is in `prefs.json`. Removing the plugin leaves that folder behind, so delete it yourself: `%APPDATA%\orca\speak-to-me` on Windows, `~/Library/Application Support/orca/speak-to-me` on a Mac, `~/.config/orca/speak-to-me` on Linux. Those are the usual places: if your Orca uses another data folder (`ORCA_USER_DATA_PATH` or `ORCA_USER_DATA`), delete the `speak-to-me` folder inside that one. Also delete `speak-to-me-prefs.json` from your temp folder if it is still there: version 1.5.1 and earlier kept the settings in it, so it may hold the API key.
+- It saves your panel settings and the mute switch and what GitHub last said about new versions as three small files, `prefs.json`, `muted.json` and `update.json`, in a `speak-to-me` folder inside Orca's data folder, and the shortcuts you change in Orca's own `~/.orca/keybindings.json`. If you set a TTS server's API key, it is in `prefs.json`. Removing the plugin leaves that folder behind, so delete it yourself: `%APPDATA%\orca\speak-to-me` on Windows, `~/Library/Application Support/orca/speak-to-me` on a Mac, `~/.config/orca/speak-to-me` on Linux. Those are the usual places: if your Orca uses another data folder (`ORCA_USER_DATA_PATH` or `ORCA_USER_DATA`), delete the `speak-to-me` folder inside that one. Also delete `speak-to-me-prefs.json` from your temp folder if it is still there: version 1.5.1 and earlier kept the settings in it, so it may hold the API key.
 - Full access means it runs as a normal program under your account. It uses that to read the files above, reach the speech service, play sound (`ffplay` on Windows and Linux, `afplay` on a Mac) and make offline speech (PowerShell on Windows, `say` on a Mac, `espeak-ng` or `flite` on Linux, or the other engines above).
 
 </details>

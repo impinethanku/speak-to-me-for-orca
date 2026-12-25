@@ -13,6 +13,8 @@ import { defaultRules, speakable, type SpeechRules } from "../src/speech.ts";
 import { latestReply, type Conversation, type Reply } from "../src/replies.ts";
 import { DEFAULTS, label as keyLabel, type Command, type GroupKey } from "../src/keys.ts";
 import { resetSettings } from "./reset.ts";
+import { noticeFor } from "../src/notice.ts";
+import type { Update } from "../src/update.ts";
 import { genderName, localeOf, sampleFor, titleList, translate, type MessageKey, type Params } from "../src/i18n.ts";
 import { ago as agoIn } from "../src/ago.ts";
 import { GPTSOVITS_DEFAULTS, gptSovitsListed, gptSovitsSampleLocale, gptSovitsSaved, isGptSovitsVoice, type GptSovitsConfig } from "../src/gptsovits.ts";
@@ -48,6 +50,8 @@ const defaults = {
   volume: 0,
   wordHighlight: true,
   autoRead: true,
+  /** The line that says a newer version is out; off, GitHub is not asked. */
+  updateNotice: true,
   notes: true,
   rules: { ...defaultRules } as SpeechRules,
   /** Bots (by folder name) and words that are not read aloud. */
@@ -732,6 +736,28 @@ async function listConversations(force = false) {
 }
 
 let pulsing = false;
+/** The newer release, or null: none with the notice turned off. */
+let newest: Update | null = null;
+/** The version the settings have already shown: the gear has no dot for it. Held here too, for storage that cannot be written. */
+let seenVersion = load<string | null>("updateSeen", null);
+function renderNotice(update: unknown) {
+  newest = settings.updateNotice ? noticeFor(update) : null;
+  $("update").hidden = !newest;
+  if (newest) $("update-name").textContent = t("update.new", { version: newest.version });
+  // It is at the top of the settings: open there, on a screen, it has been seen.
+  if (newest && newest.version !== seenVersion && !$("view-settings").hidden && !document.hidden) save("updateSeen", (seenVersion = newest.version));
+  const dot = !!newest && newest.version !== seenVersion;
+  const gear = $("open-settings");
+  const label = dot ? t("update.settings", { version: newest!.version }) : t("settings.title");
+  gear.classList.toggle("has-update", dot);
+  gear.title = label;
+  gear.setAttribute("aria-label", label);
+}
+$("whats-new").hidden = $("open-page").hidden = !orca.shell;
+for (const [id, link] of [["whats-new", "url"], ["open-page", "page"]] as const)
+  $(id).addEventListener("click", () => {
+    if (newest) orca.shell?.openExternal(newest[link]).catch((error) => setStatus(t("update.openFailed", { error: errorText(error) }), true));
+  });
 /** Asked for while one was under way: settings may have changed since it was sent. */
 let pulseAgain = false;
 /** The error the last pulse put in the status line; the next one that works takes it away. */
@@ -743,7 +769,7 @@ async function pulse() {
   pulseAgain = false;
   try {
 
-    const { conversationId, fingerprint, how, muted, bot, waiting } = await request<{ conversationId: string | null; fingerprint: string; how: string; muted?: boolean; bot?: string | null; waiting?: string[] }>("pulse", {
+    const { conversationId, fingerprint, how, muted, bot, waiting, update } = await request<{ conversationId: string | null; fingerprint: string; how: string; muted?: boolean; bot?: string | null; waiting?: string[]; update?: Update | null }>("pulse", {
       conversationId: picked ?? CURRENT,
 
       // The worker reads aloud by itself while no panel is on screen, with these settings.
@@ -761,6 +787,7 @@ async function pulse() {
         barBot: settings.barBot,
         barTitle: settings.barTitle,
         anywhere: settings.anywhere,
+        updateNotice: settings.updateNotice,
         voice: settings.voice,
         botVoices: settings.botVoices,
         ...(settings.lang ? { lang: settings.lang } : {}),
@@ -778,6 +805,7 @@ async function pulse() {
       },
     });
     if (typeof muted === "boolean") $<HTMLInputElement>("autoRead").checked = !muted;
+    renderNotice(update);
     const upnext = $("upnext");
     upnext.hidden = !waiting?.length;
     upnext.textContent = waiting?.length ? t("replies.upNext", { list: titleList(locale, waiting) }) : "";
@@ -833,6 +861,7 @@ $("open-settings").addEventListener("click", () => {
   $("close-settings").focus();
   loadBots();
   loadShortcuts();
+  renderNotice(newest);
 });
 $("close-settings").addEventListener("click", () => {
   showView("replies");
@@ -920,6 +949,7 @@ function renderSettings() {
   $<HTMLInputElement>("remote-environments").value = settings.remoteEnvironments.join(", ");
   $<HTMLInputElement>("wordHighlight").checked = settings.wordHighlight;
   for (const key of ADVANCED) $<HTMLInputElement>(key).checked = settings[key];
+  $<HTMLInputElement>("updateNotice").checked = settings.updateNotice;
   $<HTMLSelectElement>("notes").value = settings.notes ? "notes" : "answer";
   $<HTMLInputElement>("barBot").value = String(settings.barBot);
   $<HTMLInputElement>("barTitle").value = String(settings.barTitle);
@@ -985,6 +1015,10 @@ for (const key of Object.keys(sliders) as Slider[]) {
     hear();
   });
 }
+$<HTMLInputElement>("updateNotice").addEventListener("change", (e) => {
+  setSettings({ updateNotice: (e.target as HTMLInputElement).checked });
+  renderNotice(newest);
+});
 $<HTMLInputElement>("autoRead").addEventListener("change", (e) => {
   request("setMuted", { muted: !(e.target as HTMLInputElement).checked }).catch((error) => setStatus(errorText(error), true));
 });
