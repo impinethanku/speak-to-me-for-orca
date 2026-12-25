@@ -51,7 +51,7 @@ test("a question already answered or cancelled is not among the reply's question
   }
 });
 
-test("a run Orca started itself is marked as such, and a person's message is not", async () => {
+test("only a run Orca started itself is marked as one, not a person's or a bot's message", async () => {
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
@@ -63,21 +63,33 @@ test("a run Orca started itself is marked as such, and a person's message is not
   const add = db.prepare("INSERT INTO journal_items VALUES ('S', 'e', ?, ?, ?, ?, ?, ?, 0, 1, ?, 0, 0)");
   let n = 0;
   const row = (kind: string, role: string | null, prose: number, state: string | null, payload: object) => add.run(`i${++n}`, kind, role, prose, state, JSON.stringify(payload), n);
-  row("message", "user", 0, null, { observedAt: 1_000, body: { blocks: [{ type: "text", text: "Go" }] } });
-  row("message", "assistant", 1, null, { body: { blocks: [{ type: "text", text: "Here it is." }] } });
-  row("turn", null, 0, null, { body: { state: "completed" } });
-  row("message", "user", 0, null, { observedAt: 2_000, body: { blocks: [{ type: "text", text: "Tidy-up: tidy your memory using your chats since your last tidy-up. Orca started this background run." }] } });
-  row("message", "assistant", 1, null, { body: { blocks: [{ type: "text", text: "BEGIN MEMORY.md" }] } });
-  row("turn", null, 0, null, { body: { state: "completed" } });
+  const look = "Look around: find what is waiting on your owner and suggest up to 5 next steps for their Suggestions list.\n\nOrca started this background run. This run only reads.";
+  const cases: [name: string, text: string, background: boolean, from?: object][] = [
+    ["a tidy-up of an older Orca", "Tidy-up: tidy your memory using your chats since your last tidy-up. You have no tools in this run.", true],
+    ["a tidy-up", "Tidy-up: tidy your memory using your chats since your last tidy-up. Orca started this background run.", true],
+    ["a look around", look, true],
+    ["a look around of an older Orca", look.replace("Orca started this background run. ", ""), true],
+    ["a person quoting the sentence", "Why does it say \"Orca started this background run\"?", false],
+    ["a person quoting a whole run", `What is this?\n${look}`, false],
+    ["a person's own tidy-up", "Tidy-up: 책상 정리해 줘", false],
+    ["a bot's message", "Here is the report.", false, { id: "bot:helper" }],
+  ];
+  for (const [, text, , from] of cases) {
+    row("message", "user", 0, null, { observedAt: 1_000 + n, body: { blocks: [{ type: "text", text }], from } });
+    row("message", "assistant", 1, null, { body: { blocks: [{ type: "text", text: "Here it is." }] } });
+    row("turn", null, 0, null, { body: { state: "completed" } });
+  }
   db.close();
   const before = process.env.ORCA_USER_DATA_PATH;
   process.env.ORCA_USER_DATA_PATH = dir;
   try {
     const { replies } = await import("../src/sources/chat.ts");
     const all = await replies("S", "e");
-    assert.equal(all.length, 2);
-    assert.equal(all[0].background, undefined, "a person's message is not a background run");
-    assert.equal(all[1].background, true, "a memory tidy-up is");
+    assert.equal(all.length, cases.length);
+    for (const [i, [name, , background, from]] of cases.entries()) {
+      assert.equal(all[i].background === true, background, name);
+      assert.equal(all[i].fromAgent, from !== undefined, name);
+    }
   } finally {
     if (before === undefined) delete process.env.ORCA_USER_DATA_PATH;
     else process.env.ORCA_USER_DATA_PATH = before;

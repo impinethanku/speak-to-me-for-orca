@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed: a memory tidy-up Orca starts itself was read aloud like a reply to the person, because Orca does not mark its prompt as coming from an agent. Such a run is skipped now.
+- Fixed: a memory tidy-up or a look around that Orca starts itself was read aloud like a reply to the person, because Orca does not mark its prompt as coming from an agent. Such runs are skipped now.
 
 ## 1.6.0
 

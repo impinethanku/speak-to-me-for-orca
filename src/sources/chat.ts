@@ -109,8 +109,10 @@ export function questionText(payload: Payload | undefined): string {
 /** The states Orca gives a question nobody waits on any more. */
 const CLOSED_QUESTION = new Set(["resolved", "cancelled"]);
 
-/** The start of the prompt of a run Orca starts itself, such as a memory tidy-up. */
-const isBackgroundRun = (prompt: string) => prompt.startsWith("Tidy-up: ") || prompt.includes("Orca started this background run");
+/** How the prompts of the runs Orca starts itself open: a memory tidy-up and a look around. */
+const BACKGROUND_RUN_OPENINGS = ["Tidy-up: tidy your memory", "Look around: find what is waiting on your owner"];
+/** Takes the message as written: a line cut short would lose words, and a person may quote one further in. */
+const isBackgroundRun = (text: string) => BACKGROUND_RUN_OPENINGS.some((opening) => text.startsWith(opening));
 
 const textOf = (payload: Payload | undefined) =>
   (payload?.body?.blocks ?? []).flatMap((b) => (b.type === "text" && b.text ? [b.text] : [])).join("\n");
@@ -141,9 +143,9 @@ export async function replies(sessionId: string, epoch: string, limit = 30): Pro
   for (const row of rows) {
     const payload = parse<Payload>(row.payload_json);
     if (row.kind === "message" && row.message_role === "user") {
-      const prompt = oneLine(textOf(payload));
+      const text = textOf(payload);
       const fromAgent = payload?.body?.from != null;
-      draft = { id: String(row.item_id), at: payload?.observedAt ?? 0, prompt, fromAgent, background: isBackgroundRun(prompt), steps: [], interrupts: [], interruptIds: [] };
+      draft = { id: String(row.item_id), at: payload?.observedAt ?? 0, prompt: oneLine(text), fromAgent, background: isBackgroundRun(text), steps: [], interrupts: [], interruptIds: [] };
       drafts.push(draft);
       continue;
     }

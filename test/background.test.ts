@@ -16,14 +16,6 @@ const reply = (chat: string, id: string): Reply => ({
 
 const prefs = { autoRead: true, wanted: "current", include: "answer", notes: true, rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never;
 
-test("a run Orca started itself is not read out", async () => {
-  await oneChat("S", 1_000_000, async ({ run, answer, spoken }) => {
-    answer({ ...reply("S", "background"), background: true });
-    await run(8);
-    assert.deepEqual(spoken, []);
-  });
-});
-
 test("only a new message in the chat being read stops the reading", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
   const run = async (seconds: number) => {
@@ -2140,3 +2132,32 @@ test("a reply still being written is read when it is done after a listing that f
     await run(8);
     assert.deepEqual(spoken.slice(1), ["From Paired. Next."]);
   }));
+
+test("the person's reply, note and question are read; an agent's and a run Orca started itself are not", async () => {
+  const working = { ready: false, done: false, idle: false, answer: "", full: "" };
+  const turns: [kind: string, turn: Partial<Reply>, heard: RegExp][] = [
+    ["answer", { answer: "The answer." }, /The answer\./],
+    ["note", { ...working, notes: ["Halfway there."] }, /Halfway there\./],
+    ["question", { ...working, interrupts: ["Shall I go on?"] }, /Shall I go on\?/],
+  ];
+  const senders: [name: string, from: Partial<Reply>, read: boolean][] = [
+    ["the person", {}, true],
+    ["another agent", { fromAgent: true }, false],
+    ["Orca itself", { background: true }, false],
+  ];
+  let n = 0;
+  for (const [name, from, read] of senders) {
+    for (const [kind, turn, heard] of turns) {
+      const id = `WHO${++n}`;
+      // The chat is listed once before the turn arrives: what it held on first sight is history, never read.
+      await oneChat(id, 90_000_000 + n * 100_000, async ({ run, answer, spoken }) => {
+        await run(2);
+        answer({ ...reply(id, "1"), ...turn, ...from });
+        await run(9);
+        if (!read) return assert.deepEqual(spoken, [], `${name}, ${kind}`);
+        assert.equal(spoken.length, 1, `${name}, ${kind}`);
+        assert.match(spoken[0], heard);
+      });
+    }
+  }
+});
