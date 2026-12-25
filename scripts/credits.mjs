@@ -118,7 +118,8 @@ const CREDITS = /^(?:\s*,?\s*\[#\d+\]\([^)\s]*\/pull\/\d+\))*/
 
 /**
  * Returns `text` with one pull request under the Credits heading: its number
- * goes after the numbers on its author's line, and an author without a line
+ * goes after the numbers on its author's line, or at the end of a line that
+ * says what each pull request added, and an author without a line
  * gets one at the end of the list, so authors are in the order of their first
  * merge. The lead-in and list are created at the end of the section the first
  * time. Hand edits are kept. A list that already links a pull request of this
@@ -138,18 +139,22 @@ export function addPullRequest(text, { url, login, number }, { heading, lead }) 
   if (links(lines, start + 1, end, inFence, url)) return text
   // `login` passed skipReason, so it holds nothing a pattern would act on.
   const theirs = new RegExp(`^\\s*[-*+] \\[@${login}\\]\\(https://github\\.com/${login}\\):`, 'i')
+  // A link to any pull request of this repository: the url without its number.
+  const pulls = new RegExp(`\\]\\(${escapeRegExp(url.replace(/\d+$/, ''))}\\d+\\)`)
   const own = lines.findIndex((l, i) => inSection(i) && theirs.test(l))
   if (own >= 0) {
     const name = lines[own].match(theirs)[0].length
     const credits = lines[own].slice(name).match(CREDITS)[0]
+    if (!credits && pulls.test(lines[own])) {
+      lines[own] = `${lines[own].trimEnd()}, ${pullLink(url, number)}`
+      return lines.join(eol)
+    }
     const at = name + credits.length
     lines[own] = `${lines[own].slice(0, at)}${credits ? ',' : ''} ${pullLink(url, number)}${lines[own].slice(at)}`
     return lines.join(eol)
   }
 
   const line = `- [@${login}](https://github.com/${login}): ${pullLink(url, number)}`
-  // A link to any pull request of this repository: the url without its number.
-  const pulls = new RegExp(`\\]\\(${escapeRegExp(url.replace(/\d+$/, ''))}\\d+\\)`)
   const listed = lines.findLastIndex((l, i) => inSection(i) && /^\s*[-*+] /.test(l) && pulls.test(l))
   const at = lines.findIndex((l, i) => inSection(i) && l.startsWith(lead))
   if (listed >= 0) {
