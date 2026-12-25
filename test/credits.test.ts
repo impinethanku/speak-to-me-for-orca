@@ -258,16 +258,16 @@ test("addToRelease has one line for each author and leaves a list of titles as i
   assert.equal(added, `${old}\n${releaseLine(pr(21, "T"), 22)}`);
 });
 
-test("addToRelease changes and looks only in the Contributors list itself", () => {
+test("addToRelease changes no line after the Contributors list, and looks no further than the next heading", () => {
   const list = `**Contributors**\n${releaseLine(P15)}\n\n- @friend: thanks for the idea`;
   // A line of nothing but numbers by the same author, in a section after the list.
   for (const next of ["## Fixes", "**Fixes**"]) {
     const rest = `\n\n${next}\n\n${releaseLine(P14)}\n`;
     const out = addToRelease(`${list}${rest}`, [entry(pr(21, "T"))]);
     assert.equal(out, `${list}\n${releaseLine(pr(21, "T"))}${rest}`);
-    // A link there is not one in the Contributors section.
+    // A link under the next heading is not one in the Contributors section. One under a bold title may be.
     const added = addToRelease(out, [entry(P14)]);
-    assert.equal(added, `${list}\n${releaseLine(pr(21, "T"), 14)}${rest}`);
+    assert.equal(added, next === "**Fixes**" ? out : `${list}\n${releaseLine(pr(21, "T"), 14)}${rest}`);
     assert.equal(addToRelease(added, [entry(P14), entry(pr(21, "T"))]), added);
   }
 });
@@ -278,12 +278,25 @@ test("addToRelease looks through the whole Contributors section, subheadings and
     `**Contributors**\n\n${releaseLine(P14)}\n\nDocs:\n\n${releaseLine(P15)}\n`,
     `**Contributors**\n\n${releaseLine(P14)}\n\n  More about it.\n\n${releaseLine(P15)}\n`,
     `**Contributors**\nThanks to ${link(14)} and ${link(15)}!\n`,
+    `**Contributors**\n\n**Code**\n\n${releaseLine(P14)}\n\n**Docs**\n\n${releaseLine(P15)}\n`,
+    `**Contributors**\n${releaseLine(P14)}\n\n**Thank you all!**\n\n${releaseLine(P15)}\n`,
+    // A backtick with no partner hides nothing in the next item, row or quote.
+    `**Contributors**\n1. a \` key\n2. ${link(14)} ${link(15)} \`\n`,
+    `**Contributors**\n- a \` key\n- ${link(14)} ${link(15)} \`\n`,
+    `**Contributors**\n> a \` key\n> ${link(14)} ${link(15)} \`\n`,
   ]) {
     assert.equal(addToRelease(body, [entry(P14), entry(P15)]), body);
     const out = addToRelease(body, [entry(P14), entry(P15), entry(pr(22, "T", "abby"))]);
     assert.equal(out.split(link(22)).length, 2, out);
     for (const n of [14, 15]) assert.equal(out.split(link(n)).length, 2, out);
     assert.equal(addToRelease(out, [entry(P14), entry(P15), entry(pr(22, "T", "abby"))]), out);
+  }
+});
+
+test("addToRelease adds a new author to the first list, also after a sentence or a subheading", () => {
+  for (const intro of ["Thanks to:", "### Code"]) {
+    const body = `**Contributors**\n\n${intro}\n\n${releaseLine(P14)}\n`;
+    assert.equal(addToRelease(body, [entry(P15)]), `${body}${releaseLine(P15)}\n`);
   }
 });
 

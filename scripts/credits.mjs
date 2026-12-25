@@ -78,8 +78,8 @@ function listEnd(lines, first, end) {
 }
 
 // Inline code: a run of backticks up to the next run of the same length, in the
-// same paragraph or list item.
-const CODE_SPAN = /(?<![`\\])(`+)(?!`)(?:(?!\n[ \t]*(?:\n|[-*+] |#))[\s\S])*?(?<!`)\1(?!`)/g
+// same paragraph, list item, quote or table row.
+const CODE_SPAN = /(?<![`\\])(`+)(?!`)(?:(?!\n[ \t]*(?:\n|[-*+] |\d+[.)] |[>|#]))[\s\S])*?(?<!`)\1(?!`)/g
 
 /** Whether lines[from] up to lines[to] show a link to `url`, which one written as code is not. */
 const links = (lines, from, to, fence, url) =>
@@ -166,12 +166,13 @@ export function addPullRequest(text, { url, login, number }, { heading, lead }) 
 
 /**
  * Returns release notes with the given pull requests listed under
- * **Contributors**, at the very end, one line for each author. That section ends
- * before the next `#` or `##` heading or line that is all bold; smaller headings,
- * sentences and several lists are part of it, and nothing outside it is changed.
- * A pull request the section already links is skipped, while a link to it
- * elsewhere in the notes, as on a line of what changed, does not count; with
- * nothing to add the body is returned as it came. A number is added to a line only when the line holds
+ * **Contributors**, at the very end, one line for each author. A pull request
+ * linked after that heading, before the next `#` or `##` heading, is skipped: a
+ * person may have grouped the list under smaller or bold titles. A link before
+ * it, as on a line of what changed, does not count. Lines are only added or
+ * changed before the first line that is all bold, which may start another
+ * section. With nothing to add the body is returned as it came. A number is
+ * added to a line only when the line holds
  * nothing but numbers: every other line, such as one that names a title, is left
  * as written, and its author gets a new line.
  */
@@ -183,17 +184,20 @@ export function addToRelease(body, items) {
   lines.forEach((l, i) => {
     if (!inFence[i] && l.trim() === RELEASE_HEADING) head = i
   })
-  // The Contributors section is the lines after `head` up to `end`.
+  // Links are looked for up to the next heading, and lines are changed only up to `end`, a bold title before it.
   const section = () => {
     const fence = fenced(lines, 0)
-    let end = lines.findIndex((l, i) => i > head && !fence[i] && /^(#{1,2} |\s{0,3}(\*\*|__)(?:(?!\2).)+\2\s*$)/.test(l))
-    if (end < 0) end = lines.length
-    return { fence, end }
+    const until = (pattern) => {
+      const at = lines.findIndex((l, i) => i > head && !fence[i] && pattern.test(l))
+      return at < 0 ? lines.length : at
+    }
+    const heading = until(/^#{1,2} /)
+    return { fence, heading, end: Math.min(heading, until(/^\s{0,3}(\*\*|__)(?:(?!\1).)+\1\s*$/)) }
   }
   const listed = (url) => {
     if (head < 0) return false
-    const { fence, end } = section()
-    return links(lines, head + 1, end, fence, url)
+    const { fence, heading } = section()
+    return links(lines, head + 1, heading, fence, url)
   }
   const fresh = items.filter(({ url }) => !listed(url))
   if (fresh.length === 0) return body
