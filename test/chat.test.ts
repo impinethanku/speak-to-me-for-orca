@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
-import { homedir } from "node:os";
+import { mkdtempSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { questionText } from "../src/sources/chat.ts";
+
+// The worker loads background.ts, which moves old settings out of the temp folder as it loads: a folder of its own.
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = process.env.ORCA_USER_DATA_PATH = mkdtempSync(join(tmpdir(), "speak-to-me-chat-"));
 
 test("questionText reads one or several questions", () => {
   assert.equal(questionText({ body: { question: "  Which one?  " } }), "Which one?");

@@ -57,6 +57,8 @@ export function updates({ installed, file, fetch = globalThis.fetch, now = Date.
     }
   };
   let asking: Promise<void> | undefined;
+  // While a question is out, turning on again waits for its answer instead of asking once more.
+  let sending = false;
   const ask = async () => {
     await loaded;
     if (!on) {
@@ -66,6 +68,7 @@ export function updates({ installed, file, fetch = globalThis.fetch, now = Date.
     const age = now() - checkedAt;
     if (age >= 0 && age < DAY) return;
     checkedAt = now();
+    sending = true;
     await save();
     if (!on) return; // turned off while saving
     try {
@@ -88,7 +91,7 @@ export function updates({ installed, file, fetch = globalThis.fetch, now = Date.
       await loaded;
       if (want === on && off === !want) return false;
       const now = want && (off || missed);
-      if (want && off) checkedAt = 0;
+      if (want && off && !sending) checkedAt = 0;
       const changed = off === want;
       on = want;
       off = !want;
@@ -96,7 +99,7 @@ export function updates({ installed, file, fetch = globalThis.fetch, now = Date.
       if (changed) await save();
       return now;
     },
-    check: () => (asking ??= ask().finally(() => (asking = undefined))),
+    check: () => (asking ??= ask().finally(() => ((asking = undefined), (sending = false)))),
     /** The newer release, or null. The links are built here, never taken from the answer. */
     async current(): Promise<Update | null> {
       await loaded;

@@ -88,8 +88,10 @@ const versionChecks: (() => void)[] = [];
 let asked = 0;
 globalThis.fetch = ((input: any, init?: any) => String(input).includes("api.github.com") ? (asked++, Promise.resolve(new Response('{"tag_name":"v99.0.0"}'))) : realFetch(input, init)) as typeof fetch;
 globalThis.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => {
-  if (ms === 30_000) versionChecks.push(run);
-  return realTimeout(run, ms, ...rest);
+  if (ms !== 30_000) return realTimeout(run, ms, ...rest);
+  // Kept and not set: this file runs longer than that, and the test below runs it itself.
+  versionChecks.push(run);
+  return realTimeout(() => {}, 0);
 }) as typeof setTimeout;
 mkdirSync(join(dir, "speak-to-me"), { recursive: true });
 writeFileSync(join(dir, "speak-to-me", "update.json"), JSON.stringify({ checkedAt: 0, tag: "" }));

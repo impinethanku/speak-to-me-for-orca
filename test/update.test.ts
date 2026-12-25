@@ -1,14 +1,22 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { link, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { keepChecking, LATEST, newer, updates } from "../src/update.ts";
+
+// update.ts loads background.ts, which moves old settings out of the temp folder as it loads: a folder of its own.
+const own = mkdtempSync(join(tmpdir(), "speak-to-me-update-"));
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = process.env.ORCA_USER_DATA_PATH = own;
+const { keepChecking, LATEST, newer, updates } = await import("../src/update.ts");
 
 const DAY = 24 * 60 * 60 * 1000;
 const folders: string[] = [];
-after(() => Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true }))));
+after(async () => {
+  await Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true })));
+  rmSync(own, { recursive: true, force: true });
+});
 const file = async () => {
   folders.push(await mkdtemp(join(tmpdir(), "update-test-")));
   return join(folders.at(-1)!, "sub", "update.json");
@@ -210,4 +218,22 @@ test("a check that fails does not leave a rejection behind", async (t) => {
   process.off("unhandledRejection", count);
   assert.equal(checks, 2);
   assert.equal(unhandled, 0);
+});
+
+test("turned off and on while the question is out, it is not asked a second time", { timeout: 5000 }, async () => {
+  const path = await file();
+  let asked = 0, answer!: () => void, out!: () => void;
+  const sent = new Promise<void>((done) => (out = done));
+  const fetch = (() => (asked++, out(), new Promise<Response>((done) => (answer = () => done(new Response('{"tag_name":"v1.1.0"}')))))) as unknown as typeof globalThis.fetch;
+  const u = updates({ installed: "1.0.0", file: path, fetch });
+  await u.setOn(true);
+  const first = u.check();
+  await sent;
+  await u.setOn(false);
+  await u.setOn(true);
+  answer();
+  await first;
+  await u.check();
+  assert.equal(asked, 1);
+  assert.equal((await u.current())?.version, "1.1.0");
 });
