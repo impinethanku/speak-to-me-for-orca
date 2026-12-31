@@ -303,8 +303,8 @@ export async function lastAsked(sessionId: string): Promise<number> {
   const [row] = await query(
     chatDb(),
     `SELECT json_extract(u.payload_json, '$.observedAt') AS at FROM journal_chat_state s JOIN journal_items u USING (session_id, epoch)
-      WHERE s.session_id = ? AND u.hidden = 0 AND u.kind = 'message' AND u.message_role = 'user' AND ${byPerson("u")}
-      ORDER BY u.ordinal DESC LIMIT 1`,
+      WHERE s.session_id = ? AND ${COUNTED} AND kind = 'message' AND message_role = 'user' AND ${byPerson("u")}
+      ${BY_PLACE} LIMIT 1`,
     [sessionId],
   );
   return Number(row?.at) || 0;
