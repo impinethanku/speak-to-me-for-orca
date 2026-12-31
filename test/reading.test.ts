@@ -127,22 +127,24 @@ test("a turn item under an earlier prompt still says the agent is working", asyn
   assert.equal(some.at(-1)!.idle, false);
 });
 
-test("a turn longer than 3000 rows reads as it did", async (t) => {
+test("a turn longer than 3000 rows keeps the message it answers", async (t) => {
   const j = journal(t);
   j.chat("S");
   j.person("S", "One");
   j.says("S", "First");
   j.turn("S", "completed");
-  j.person("S", "Long");
+  const long = j.person("S", "Long");
   j.turn("S", "running");
   j.db.exec("BEGIN");
   for (let i = 0; i < 3_100; i++) j.tool("S");
   j.db.exec("COMMIT");
   j.says("S", "Still going");
   const look: Look = { since: 1_000_000 };
-  const first = await tailOfFull(look);
-  assert.equal(first.at(-1)!.id, "chat:S:S:head");
-  await tailOfFull({ since: look.since, from: look.next });
+  for (const l of [look, { since: look.since, get from() { return look.next; } } as Look]) {
+    const last = (await replies("S", "e", 30, l)).at(-1)!;
+    assert.deepEqual([last.id, last.answer], [`chat:S:${long}`, "Still going"]);
+    assert.ok(last.at > 0);
+  }
 });
 
 test("a reply the reader still holds is read however far back it is", async (t) => {
@@ -239,6 +241,55 @@ test("going back in a chat does not read an old answer the first look left out",
       await run(8);
       assert.ok(spoken.some((s) => s.includes("A new answer")), `${way}: ${spoken}`);
       assert.ok(!spoken.some((s) => /Answer \d/.test(s)), way);
+    } finally {
+      reader.stop();
+      mock.timers.reset();
+    }
+  }
+});
+
+test("the answer to a turn longer than 3000 rows is read aloud", async (t) => {
+  for (const way of ["older questions", "mail while it waits"]) {
+    const reader = (await import(`../src/background.ts?long-${encodeURIComponent(way)}` as string)) as typeof background;
+    const j = journal(t);
+    j.chat("S");
+    if (way === "older questions") for (const n of [1, 2, 3, 4]) (j.person("S", `Question ${n}`), j.says("S", `Answer ${n}`), j.turn("S", "completed"));
+    else (j.person("S", "Long"), j.turn("S", "running", "t1"));
+    mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+    const run = async (seconds: number) => {
+      for (let i = 0; i < seconds; i++) {
+        mock.timers.tick(1_000);
+        for (let k = 0; k < 200; k++) await new Promise((resolve) => setImmediate(resolve));
+      }
+    };
+    let revision = 1;
+    const spoken: string[] = [];
+    const speak = (...said: unknown[]) => (spoken.push(JSON.stringify(said)), new Promise(() => {}));
+    reader.start({
+      chats: async () => [{ id: "chat:S", epoch: "e", title: "S" }],
+      revisions: async () => new Map([["S", `${revision}`]]),
+      chatReplies: (id, e, look) => replies(id, e, 30, look),
+      lastAsked: async () => 0,
+      pulse: async () => ({ conversationId: null, fingerprint: "" }),
+      replies: async () => [],
+      speak,
+      synth: speak,
+      log: () => {},
+    } as never);
+    reader.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never);
+    try {
+      await run(2);
+      if (way === "older questions") (j.person("S", "Long"), j.turn("S", "running", "t1"));
+      j.db.exec("BEGIN");
+      for (let i = 0; i < 3_100; i++) j.tool("S");
+      j.db.exec("COMMIT");
+      j.says("S", "All finished");
+      j.db.exec(`UPDATE journal_items SET payload_json = json_set(payload_json, '$.body.state', 'completed') WHERE item_id = 't1'`);
+      revision = 2;
+      await run(1);
+      if (way !== "older questions") (j.mail("S", "From another agent"), j.turn("S", "running"), (revision = 3));
+      await run(8);
+      assert.ok(spoken.some((s) => s.includes("All finished")), `${way}: ${spoken}`);
     } finally {
       reader.stop();
       mock.timers.reset();

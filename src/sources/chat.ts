@@ -238,8 +238,9 @@ export async function replies(sessionId: string, epoch: string, limit = 30, look
       WHERE session_id = ? AND epoch = ? AND hidden = 0 AND root = 1${start ? " AND (sequence, sequence_index, ordinal) >= (?, ?, ?)" : ""}
         AND (kind IN ('turn', 'tool-call', 'diff', 'question') OR (kind = 'message' AND message_role IN ('user', 'assistant')))
       ORDER BY sequence DESC, sequence_index DESC, ordinal DESC
-      LIMIT 3000`,
-    [sessionId, epoch, ...(start ?? [])],
+      LIMIT ?`,
+    // The background reader has picked where to start: cut short, a long turn would lose the message it answers.
+    [sessionId, epoch, ...(start ?? []), look ? -1 : 3000],
   );
   rows.reverse();
   if (look) {
