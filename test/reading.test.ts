@@ -1,0 +1,247 @@
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mock, test, type TestContext } from "node:test";
+import type { Reply } from "../src/replies.ts";
+import type { Look, Place } from "../src/sources/chat.ts";
+
+// The modules keep their settings in Orca's data folder; point it and the temp folder at empty ones before loading them.
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = process.env.APPDATA = process.env.ORCA_USER_DATA_PATH = mkdtempSync(join(tmpdir(), "speak-to-me-reading-"));
+const { conversations, replies } = await import("../src/sources/chat.ts");
+const background = await import("../src/background.ts");
+const { DatabaseSync } = (await import("node:sqlite" as string)) as typeof import("node:sqlite");
+
+/** A chat journal as Orca keeps it, written a row at a time; each write moves the chat's revision. */
+function journal(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "speak-to-me-journal-"));
+  const before = process.env.ORCA_USER_DATA_PATH;
+  process.env.ORCA_USER_DATA_PATH = dir;
+  const db = new DatabaseSync(join(dir, "agent-session-domain.db"));
+  t.after(() => {
+    db.close();
+    process.env.ORCA_USER_DATA_PATH = before;
+  });
+  db.exec(`CREATE TABLE agent_session_records (session_id TEXT PRIMARY KEY, record_json TEXT);
+    CREATE TABLE journal_chat_state (session_id TEXT PRIMARY KEY, epoch TEXT, last_sequence INTEGER, last_activity_at INTEGER);
+    CREATE TABLE journal_items (session_id TEXT, epoch TEXT, item_id TEXT, kind TEXT, message_role TEXT, assistant_prose INTEGER,
+    lifecycle_state TEXT, payload_json TEXT, hidden INTEGER, root INTEGER, sequence INTEGER, sequence_index INTEGER, ordinal INTEGER, prompt INTEGER,
+    PRIMARY KEY (session_id, epoch, item_id))`);
+  let n = 0;
+  const chat = (id: string, activity = 1) => {
+    db.prepare("INSERT INTO agent_session_records VALUES (?, ?)").run(id, JSON.stringify({ conversationName: id }));
+    db.prepare("INSERT INTO journal_chat_state VALUES (?, 'e', 0, ?)").run(id, activity);
+  };
+  const row = (session: string, kind: string, role: string | null, prose: number, body: object, item = `i${n + 1}`, epoch = "e") => {
+    n++;
+    db.prepare("INSERT INTO journal_items VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 0, 1, ?, 0, ?, ?)").run(session, epoch, item, kind, role, prose, JSON.stringify({ observedAt: n * 1_000, body }), n, n, role === "user" ? 1 : 0);
+    db.prepare("UPDATE journal_chat_state SET last_sequence = ? WHERE session_id = ?").run(n, session);
+    return item;
+  };
+  const text = (value: string) => [{ type: "text", text: value }];
+  return {
+    db,
+    chat,
+    person: (s: string, value: string, item?: string, epoch?: string) => row(s, "message", "user", 0, { blocks: text(value) }, item, epoch),
+    mail: (s: string, value: string) => row(s, "message", "user", 0, { blocks: text(value), from: { id: "bot:other" } }),
+    says: (s: string, value: string, epoch?: string) => row(s, "message", "assistant", 1, { blocks: text(value) }, undefined, epoch),
+    tool: (s: string) => row(s, "tool-call", null, 0, {}),
+    turn: (s: string, state: string, item?: string) => row(s, "turn", null, 0, { state }, item),
+  };
+}
+
+const answers = (list: Reply[]) => list.map((r) => r.answer);
+/** What the reader goes by, for comparing a short read with the end of a full one. */
+const decided = (list: Reply[]) => list.map((r) => [r.id, r.ready, r.done, r.idle, r.notes, r.answer]);
+const tailOfFull = async (look: Look) => {
+  const full = await replies("S", "e");
+  const some = await replies("S", "e", 30, look);
+  assert.deepEqual(decided(some), decided(full.slice(full.length - some.length)));
+  return some;
+};
+
+test("the reader reads from the person's second-to-last message, the panel still sees all", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  for (const n of [1, 2, 3, 4]) (j.person("S", `Question ${n}`), j.says("S", `Answer ${n}`), j.turn("S", "completed"));
+  j.mail("S", "A report");
+  j.says("S", "Noted");
+  const look: Look = { since: 1_000_000 };
+  assert.deepEqual(answers(await tailOfFull(look)), ["Answer 3", "Answer 4", "Noted"]);
+  assert.equal((await replies("S", "e")).length, 5);
+  // A look later goes on from where the first one said.
+  assert.deepEqual(answers(await tailOfFull({ since: look.since, from: look.next })), ["Answer 4", "Noted"]);
+});
+
+test("a chat first seen is read back to everything asked since the reader started", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  for (const n of [1, 2, 3, 4, 5]) (j.person("S", `Question ${n}`), j.says("S", `Answer ${n}`), j.turn("S", "completed"));
+  // Questions 3 to 5 were asked after the reader started (question 2 is at 4_000).
+  assert.deepEqual(answers(await tailOfFull({ since: 4_000 })), ["Answer 2", "Answer 3", "Answer 4", "Answer 5"]);
+});
+
+test("a reply finished after the person wrote again, twice at once, is still read", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  j.person("S", "Old");
+  j.says("S", "Old answer");
+  j.turn("S", "completed");
+  j.person("S", "Go");
+  j.turn("S", "running", "work");
+  const look: Look = { since: 1_000_000 };
+  await replies("S", "e", 30, look);
+  // Before the next look: the answer, and two queued messages.
+  j.says("S", "Done");
+  j.person("S", "And this");
+  j.person("S", "And that");
+  const next = await tailOfFull({ since: look.since, from: look.next });
+  assert.ok(next.some((r) => r.answer === "Done" && r.ready));
+});
+
+test("text that fills in after the person wrote again is still read", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  j.person("S", "Old");
+  j.says("S", "Old answer");
+  j.turn("S", "completed");
+  j.person("S", "Go");
+  j.turn("S", "running");
+  j.db.exec("INSERT INTO journal_items VALUES ('S', 'e', 'late', 'message', 'assistant', 0, NULL, '{}', 0, 1, 5, 1, 0, 0)");
+  j.person("S", "And this");
+  j.turn("S", "running");
+  const look: Look = { since: 1_000_000 };
+  await replies("S", "e", 30, look);
+  j.db.exec(`UPDATE journal_items SET assistant_prose = 1, payload_json = '{"body":{"blocks":[{"type":"text","text":"Late"}]}}' WHERE item_id = 'late'`);
+  assert.ok(answers(await tailOfFull({ since: look.since, from: look.next })).includes("Late"));
+});
+
+test("a turn item under an earlier prompt still says the agent is working", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  j.person("S", "One");
+  j.says("S", "First");
+  j.turn("S", "running");
+  for (const q of ["Two", "Three", "Four"]) (j.person("S", q), j.says("S", `${q}?`));
+  const some = await tailOfFull({ since: 1_000_000, from: [9, 0, 9] });
+  assert.equal(some.at(-1)!.idle, false);
+});
+
+test("a turn longer than 3000 rows reads as it did", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  j.person("S", "One");
+  j.says("S", "First");
+  j.turn("S", "completed");
+  j.person("S", "Long");
+  j.turn("S", "running");
+  j.db.exec("BEGIN");
+  for (let i = 0; i < 3_100; i++) j.tool("S");
+  j.db.exec("COMMIT");
+  j.says("S", "Still going");
+  const look: Look = { since: 1_000_000 };
+  const first = await tailOfFull(look);
+  assert.equal(first.at(-1)!.id, "chat:S:S:head");
+  await tailOfFull({ since: look.since, from: look.next });
+});
+
+test("a reply the reader still holds is read however far back it is", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  const held = j.person("S", "Held");
+  j.says("S", "Held answer");
+  for (const n of [1, 2, 3]) (j.person("S", `Question ${n}`), j.says("S", `Answer ${n}`), j.turn("S", "completed"));
+  const from: Place = [9, 0, 9];
+  assert.ok(!answers(await tailOfFull({ since: 0, from })).includes("Held answer"));
+  assert.ok(answers(await tailOfFull({ since: 0, from, keep: [held, "gone"] })).includes("Held answer"));
+});
+
+test("the chat list looks into a journal again only when its revision moved", async (t) => {
+  const j = journal(t);
+  j.chat("A", 2);
+  j.chat("B", 1);
+  for (const s of ["A", "B"]) (j.person(s, "Go"), j.says(s, "Here"));
+  const asked = async () => (await conversations()).map((c) => [c.id, c.askedAt, c.title]);
+  assert.deepEqual(await asked(), [["chat:A", 1_000, "A"], ["chat:B", 3_000, "B"]]);
+  // Changed behind the journal's back, so reading it again would show: it is not read again.
+  j.db.exec(`UPDATE journal_items SET payload_json = json_set(payload_json, '$.observedAt', 9) WHERE prompt = 1`);
+  j.db.exec(`UPDATE agent_session_records SET record_json = '{"conversationName":"Renamed"}' WHERE session_id = 'A'`);
+  assert.deepEqual(await asked(), [["chat:A", 1_000, "Renamed"], ["chat:B", 3_000, "B"]]);
+  // The chat that moved is read again, the other one is not.
+  j.says("B", "More");
+  assert.deepEqual(await asked(), [["chat:A", 1_000, "Renamed"], ["chat:B", 9, "B"]]);
+  // A journal started over.
+  j.db.exec("UPDATE journal_chat_state SET epoch = 'f' WHERE session_id = 'A'");
+  assert.deepEqual((await conversations()).map((c) => c.id), ["chat:B"]);
+  j.person("A", "Again", undefined, "f");
+  j.says("A", "Yes", "f");
+  assert.deepEqual((await conversations()).map((c) => [c.id, c.epoch]), [["chat:A", "f"], ["chat:B", "e"]]);
+  // A deleted chat.
+  j.db.exec("DELETE FROM journal_chat_state WHERE session_id = 'A'");
+  assert.deepEqual((await conversations()).map((c) => c.id), ["chat:B"]);
+});
+
+test("chats with no reply do not take a place in the list", async (t) => {
+  const j = journal(t);
+  for (const [i, s] of ["E1", "E2", "E3", "A", "B", "C"].entries()) j.chat(s, 100 - i);
+  for (const s of ["E1", "E2", "E3"]) j.person(s, "Go");
+  for (const s of ["A", "B", "C"]) (j.person(s, "Go"), j.says(s, "Here"));
+  assert.deepEqual((await conversations(2)).map((c) => c.id), ["chat:A", "chat:B"]);
+});
+
+test("the reader tells each look where the last one got to and what it holds", async () => {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const run = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1_000);
+      for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  let revision = 1;
+  let epoch = "e";
+  let list: Reply[] = [];
+  const looks: Look[] = [];
+  const answer: Reply = { id: "chat:S:i7", conversationId: "chat:S", at: 2_000_000, prompt: "Hi", fromAgent: false, answer: "Hello.", full: "Hello.", done: true, idle: true, ready: true };
+  background.start({
+    chats: async () => [{ id: "chat:S", epoch, title: "S" }],
+    revisions: async () => new Map([["S", `${revision}`]]),
+    chatReplies: async (_id, _epoch, look) => {
+      looks.push({ ...look! });
+      look!.next = [revision, 0, 0];
+      return list;
+    },
+    lastAsked: async () => 0,
+    pulse: async () => ({ conversationId: null, fingerprint: "" }),
+    replies: async () => list,
+    speak: () => new Promise(() => {}),
+    synth: () => new Promise(() => {}),
+    log: () => {},
+  });
+  background.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never);
+  try {
+    await run(1);
+    assert.equal(looks[0].from, undefined);
+    assert.ok(looks[0].since > 0);
+    list = [answer];
+    revision = 2;
+    await run(1);
+    assert.deepEqual(looks[1].from, [1, 0, 0]);
+    // It waits to be read: a later look, and the one right before reading it, hold on to it.
+    revision = 3;
+    await run(1);
+    assert.deepEqual(looks.at(-1)!.keep, ["i7"]);
+    const scans = looks.length;
+    await run(4);
+    assert.ok(looks.length > scans);
+    assert.deepEqual(looks.at(-1)!.keep, ["i7"]);
+    // A journal started over is looked at like a new one.
+    epoch = "f";
+    await run(6);
+    revision = 4;
+    await run(1);
+    assert.ok(looks.some((look, i) => i > scans && look.from === undefined));
+  } finally {
+    background.stop();
+    mock.timers.reset();
+  }
+});

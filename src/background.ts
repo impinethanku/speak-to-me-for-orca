@@ -9,7 +9,7 @@ import { unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { botFolder } from "./bots.ts";
-import { orcaDir } from "./sources/chat.ts";
+import { orcaDir, type Look, type Place } from "./sources/chat.ts";
 import { createPlayer, playOnce, PlayerError, type AudioFormat, type Player } from "./player.ts";
 import { latestReply, type Reply } from "./replies.ts";
 import { speakable, type SpeechRules } from "./speech.ts";
@@ -71,7 +71,7 @@ type Deps = {
   chats: () => Promise<Chat[]>;
   revisions: () => Promise<Map<string, string>>;
   /** A remote chat is read beside the tick: undefined says its answer is not in yet, ask again. So with `lastAsked`. */
-  chatReplies: (sessionId: string, epoch: string) => Promise<Reply[] | undefined>;
+  chatReplies: (sessionId: string, epoch: string, look?: Look) => Promise<Reply[] | undefined>;
   lastAsked: (sessionId: string) => Promise<number | undefined>;
   pulse: (wanted: string) => Promise<{ conversationId: string | null; fingerprint: string }>;
   replies: (conversationId: string) => Promise<Reply[]>;
@@ -492,8 +492,8 @@ const isReady = (r: Reply) => r.ready ?? r.done;
 
 /** `fresh`: a remote chat that appeared after its server was first listed. */
 type Chat = { id: string; epoch: string; title: string; home?: string; fresh?: boolean };
-/** Chat id -> its revision when last read, and the epoch it was read in. */
-const seen = new Map<string, { rev: string; epoch: string }>();
+/** Chat id -> its revision when last read, the epoch it was read in, and where to read it from next. */
+const seen = new Map<string, { rev: string; epoch: string; from?: Place }>();
 /** Chats whose newest reply is not ready yet: looked at every tick until it is. */
 const pending = new Set<string>();
 /** Chats whose replies could not be read last time, so the log says it once. */
@@ -523,6 +523,17 @@ const queue: Queued[] = [];
 /** The queued reply being read, and the ones a play in the panel took over before the panel made a sound. */
 let readingItem: Queued | undefined;
 let interrupted: Queued[] = [];
+/** A look at a local chat that still holds every reply of it waiting here, or being read, so none is left out. */
+function lookAt(chat: Chat): Look {
+  const last = seen.get(chat.id);
+  const held = [...queue, ...interrupted, ...(readingItem ? [readingItem] : [])].filter((q) => q.chat.id === chat.id);
+  return {
+    since: startedAt,
+    from: last?.epoch === chat.epoch ? last.from : undefined,
+    keep: [...new Set(held.map((q) => q.reply.id.slice(q.reply.conversationId.length + 1)))],
+  };
+}
+
 /** Chat id -> when to look again, after a lookup for its waiting reply failed; meanwhile other chats are read. */
 const retryAt = new Map<string, number>();
 const RETRY_MS = 3_000;
@@ -684,8 +695,9 @@ async function tick() {
       if (first && last) for (const kept of [seen, unreadable, retryAt]) kept.delete(chat.id);
       if (!first && last.rev === rev && !pending.has(chat.id)) continue;
       let list: Reply[] | undefined;
+      const look = lookAt(chat);
       try {
-        list = await deps.chatReplies(sid, chat.epoch);
+        list = await deps.chatReplies(sid, chat.epoch, look);
       } catch (error) {
         // Its revision stays unseen, so the next tick tries again; the other chats go on.
         if (!unreadable.has(chat.id)) deps.log(`Speak to Me: could not read a chat: ${(error as Error).message}`);
@@ -694,7 +706,7 @@ async function tick() {
       }
       if (!list) continue; // a remote chat not read yet: unseen until it is
       unreadable.delete(chat.id);
-      seen.set(chat.id, { rev, epoch: chat.epoch });
+      seen.set(chat.id, { rev, epoch: chat.epoch, from: look.next });
       const newest = list.at(-1);
       // A stopped chat without a final answer is looked at again when its revision changes.
       if (newest && !isReady(newest) && !newest.idle) pending.add(chat.id);
@@ -763,7 +775,7 @@ async function tick() {
     if (asked === undefined) return later();
     if (asked > next.since) return void remove(); // asked again while it waited
     let reply = queued;
-    const list = note ? [] : await deps.chatReplies(sid, chat.epoch);
+    const list = note ? [] : await deps.chatReplies(sid, chat.epoch, lookAt(chat));
     if (!list) return later();
     if (!note && !interrupt) {
       const now = list.find((r) => r.id === queued.id);
