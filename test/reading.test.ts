@@ -317,6 +317,32 @@ for (const late of [false, true]) test(`an answer with no message before it is s
   }
 });
 
+test("an unfinished chat is read again only when its revision moves, unless it is remote", async () => {
+  for (const id of ["chat:S", "remote:server:S"]) {
+    const reader = (await import(`../src/background.ts?again-${encodeURIComponent(id)}` as string)) as typeof background;
+    let revision = 1;
+    let reads = 0;
+    const working: Reply = { id: `${id}:i1`, conversationId: id, at: 2_000_000, prompt: "Hi", fromAgent: false, answer: "Working.", full: "Working.", done: false, idle: false, ready: false };
+    const { run, stop } = listen(reader, {
+      chats: async () => [{ id, epoch: "e", title: "S" }],
+      revisions: async () => new Map([[id.startsWith("remote:") ? id : "S", `${revision}`]]),
+      chatReplies: async () => (reads++, [working]),
+    });
+    try {
+      await run(5);
+      if (id.startsWith("remote:")) assert.ok(reads >= 4, `${reads}`);
+      else {
+        assert.equal(reads, 1);
+        revision = 2;
+        await run(3);
+        assert.equal(reads, 2);
+      }
+    } finally {
+      stop();
+    }
+  }
+});
+
 test("the reader tells each look where the last one got to and what it holds", async () => {
   let revision = 1;
   let epoch = "e";

@@ -494,8 +494,6 @@ const isReady = (r: Reply) => r.ready ?? r.done;
 type Chat = { id: string; epoch: string; title: string; home?: string; fresh?: boolean };
 /** Chat id -> its revision when last read, the epoch it was read in, and where to read it from next. */
 const seen = new Map<string, { rev: string; epoch: string; from?: Place }>();
-/** Chats whose newest reply is not ready yet: looked at every tick until it is. */
-const pending = new Set<string>();
 /** Chats whose replies could not be read last time, so the log says it once. */
 const unreadable = new Set<string>();
 let chats: Chat[] = [];
@@ -692,7 +690,7 @@ async function tick() {
       const first = !last || (chat.id.startsWith("remote:") && last.epoch !== chat.epoch);
       // Added again before a list without it came: it starts over all the same.
       if (first && last) for (const kept of [seen, unreadable, retryAt]) kept.delete(chat.id);
-      if (!first && last.rev === rev && !pending.has(chat.id)) continue;
+      if (!first && last.rev === rev && last.epoch === chat.epoch) continue;
       let list: Reply[] | undefined;
       const look = lookAt(chat);
       try {
@@ -705,13 +703,12 @@ async function tick() {
       }
       if (!list) continue; // a remote chat not read yet: unseen until it is
       unreadable.delete(chat.id);
-      seen.set(chat.id, { rev, epoch: chat.epoch, from: look.next });
+      const newest = list.at(-1);
+      // A remote chat can finish without its revision moving: an unfinished one is looked at again next tick.
+      const again = chat.id.startsWith("remote:") && newest && !isReady(newest) && !newest.idle;
+      seen.set(chat.id, { rev: again ? "" : rev, epoch: chat.epoch, from: look.next });
       // Left out as history. Going back in the chat (a rewind) can bring one of them up later: it is not new then either.
       if (look.skipped !== undefined) forgottenUpTo.set(chat.id, Math.max(look.skipped - 1, forgottenUpTo.get(chat.id) ?? -Infinity));
-      const newest = list.at(-1);
-      // A stopped chat without a final answer is looked at again when its revision changes.
-      if (newest && !isReady(newest) && !newest.idle) pending.add(chat.id);
-      else pending.delete(chat.id);
       for (const r of list) {
         if (forgotten(r)) continue;
         remember(r);
@@ -784,7 +781,7 @@ async function tick() {
         // The agent carried on: forget it for now, it comes back when it is ready again.
         remove();
         settled.delete(queued.id);
-        pending.add(chat.id);
+        seen.set(chat.id, { ...seen.get(chat.id)!, rev: "" });
         return;
       }
       if (now.answer !== queued.answer) return void Object.assign(next, { reply: now, at: Date.now() });
