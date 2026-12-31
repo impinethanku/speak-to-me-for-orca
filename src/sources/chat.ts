@@ -192,6 +192,8 @@ const earlier = (a: Place, b: Place) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2
  * one its 3000 newest rows begin under, so both give a long turn's reply the same id. None: read it all.
  */
 async function startOf(sessionId: string, epoch: string, look?: Look): Promise<Place | undefined> {
+  // A reply with no message before it has a made-up id no row holds: only a full read finds it.
+  if (look?.keep?.some((id) => id.endsWith(":head"))) return undefined;
   const db = chatDb();
   const find = async (where: string, params: unknown[], tail = `${BY_PLACE} LIMIT 1`) => {
     const [row] = await query(db, `SELECT sequence, sequence_index, ordinal FROM journal_items WHERE session_id = ? AND epoch = ? AND ${where} ${tail}`, [sessionId, epoch, ...params]);
