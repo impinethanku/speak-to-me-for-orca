@@ -116,13 +116,15 @@ for (const later of [1, 2, 3]) test(`text that fills in after the person wrote a
   assert.ok(answers(await tailOfFull({ since: look.since, from: look.next })).includes("Late"));
 });
 
-test("a reply with no text is not waited for once the agent has stopped", async (t) => {
+// A blank answer that never fills: left behind once its turn ended, or once a later answer is there.
+for (const why of ["its turn ended", "a later answer came"]) test(`a reply with no text is not waited for when ${why}`, async (t) => {
   const j = journal(t);
   j.chat("S");
   j.person("S", "Go");
+  j.turn("S", why === "its turn ended" ? "interrupted" : "running");
   j.db.exec("INSERT INTO journal_items VALUES ('S', 'e', 'late', 'message', 'assistant', 0, NULL, '{}', 0, 1, 2, 1, 0, 0)");
-  j.turn("S", "completed");
-  for (const q of ["Two", "Three"]) (j.person("S", q), j.turn("S", "completed"));
+  if (why === "a later answer came") j.says("S", "Next");
+  for (const q of ["Two", "Three", "Four"]) (j.person("S", q), j.turn("S", "running"));
   const look: Look = { since: 1_500 };
   await replies("S", "e", 30, look);
   assert.ok(look.next![0] > 2, `${look.next}`);
