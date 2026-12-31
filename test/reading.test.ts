@@ -439,11 +439,13 @@ test("a long chat is read newest first: the panel by steps, the last asked time 
     return prepare.call(this, sql);
   });
   assert.equal(await lastAsked("S"), 1_000);
-  const plan = prepare.call(j.db, `EXPLAIN QUERY PLAN ${asked[0]}`).all(...Array(asked[0].split("?").length - 1).fill("S")).map((r) => String(r.detail));
+  // Not the probe `query` makes first in a fresh process.
+  const sql = asked.find((q) => q.includes("observedAt"))!;
+  const plan = prepare.call(j.db, `EXPLAIN QUERY PLAN ${sql}`).all(...Array(sql.split("?").length - 1).fill("S")).map((r) => String(r.detail));
   assert.ok(plan.some((line) => line.includes("journal_items_user_message")) && !plan.some((line) => line.includes("visible_position")), plan.join("; "));
   asked.length = 0;
   await replies("S", "e");
-  assert.ok(asked.every((sql) => /LIMIT \d+/.test(sql)), asked.join("\n"));
+  assert.ok(asked.every((q) => /LIMIT \d+|^SELECT 1$/.test(q)), asked.join("\n"));
 });
 
 test("a chat whose epoch the list learns late is read again", async (t) => {
