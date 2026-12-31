@@ -299,12 +299,12 @@ export async function replies(sessionId: string, epoch: string, limit = 30, look
 
 /** When the person last wrote in a chat (agent mail and what Orca sends by itself excluded), in ms; 0 if never. */
 export async function lastAsked(sessionId: string): Promise<number> {
-  // Newest first, stopping at the first one. Not by `prompt`: a message sent into a running turn has none.
+  // By the index of the person's messages: newest-first by place opens every tool row on the way.
   const [row] = await query(
     chatDb(),
-    `SELECT json_extract(u.payload_json, '$.observedAt') AS at FROM journal_chat_state s JOIN journal_items u USING (session_id, epoch)
-      WHERE s.session_id = ? AND ${COUNTED} AND kind = 'message' AND message_role = 'user' AND ${byPerson("u")}
-      ${BY_PLACE} LIMIT 1`,
+    `SELECT MAX(json_extract(u.payload_json, '$.observedAt')) AS at FROM journal_items u
+      WHERE u.session_id = ? AND u.hidden = 0 AND u.kind = 'message' AND u.message_role = 'user'
+        AND ${byPerson("u")}`,
     [sessionId],
   );
   return Number(row?.at) || 0;
