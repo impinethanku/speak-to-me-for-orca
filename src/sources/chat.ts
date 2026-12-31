@@ -64,10 +64,13 @@ const byPerson = (row: string) =>
 const facts = new Map<string, Row>();
 const revOf = (chat: Row) => `${chatDb()}:${chat.epoch}:${chat.last_sequence}`;
 
-/** A column of the newest prompt in one chat's journal that passes `where`; reading stops at it, a long chat's prompts being megabytes. */
-const newestPrompt = (column: string, session: string, epoch: string, where: string) =>
+/** How many of the newest messages are asked for the latest time: a row with an earlier time can stand above a later one. */
+const NEWEST = 12;
+
+/** A column of the newest prompts in one chat's journal that pass `where`; reading stops at them, a long chat's prompts being megabytes. */
+const newestPrompt = (column: string, session: string, epoch: string, where: string, count = 1) =>
   `(SELECT ${column} FROM journal_items u WHERE u.session_id = ${session} AND u.epoch = ${epoch} AND u.hidden = 0 AND u.prompt = 1 AND ${where}
-      ORDER BY u.sequence DESC, u.sequence_index DESC LIMIT 1)`;
+      ORDER BY u.sequence DESC, u.sequence_index DESC LIMIT ${count})`;
 
 /** Looks into the journals of these chats only; reading every chat's prompts each time costs tens of MB. */
 async function readFacts(db: string, chats: Row[]) {
@@ -81,7 +84,7 @@ async function readFacts(db: string, chats: Row[]) {
      t AS MATERIALIZED (
        SELECT id, epoch, prose, prose AND ${newestPrompt("1", "h.id", "h.epoch", fromOutside("u"))} AS told FROM h)
      SELECT id, prose, told,
-            CASE WHEN prose THEN ${newestPrompt("json_extract(u.payload_json, '$.observedAt')", "t.id", "t.epoch", byPerson("u"))} END AS asked_at,
+            CASE WHEN prose THEN (SELECT MAX(json_extract(a.payload_json, '$.observedAt')) FROM journal_items a WHERE a.rowid IN ${newestPrompt("u.rowid", "t.id", "t.epoch", byPerson("u"), NEWEST)}) END AS asked_at,
             CASE WHEN prose AND told IS NOT 1 THEN ${newestPrompt("1", "t.id", "t.epoch", runPrompt("u"))} END AS ran
        FROM t`,
     [JSON.stringify(chats.map((chat) => [chat.session_id, chat.epoch]))],
@@ -339,14 +342,17 @@ async function readReplies(sessionId: string, epoch: string, limit: number, look
 
 /** When the person last wrote in a chat (agent mail and what Orca sends by itself excluded), in ms; 0 if never. */
 export async function lastAsked(sessionId: string): Promise<number> {
-  // By the index of the person's messages: newest-first by place opens every tool row on the way.
+  const mine = `u.hidden = 0 AND u.kind = 'message' AND u.message_role = 'user' AND ${byPerson("u")}`;
+  const at = "json_extract(u.payload_json, '$.observedAt') AS at";
+  // Newest first through the index of the person's messages, so a long chat's older ones stay closed.
   const [row] = await query(
     chatDb(),
-    `SELECT MAX(json_extract(u.payload_json, '$.observedAt')) AS at FROM journal_items u
-      WHERE u.session_id = ? AND u.hidden = 0 AND u.kind = 'message' AND u.message_role = 'user'
-        AND ${byPerson("u")}`,
-    [sessionId],
-  );
+    `SELECT MAX(at) AS at FROM (SELECT ${at} FROM journal_items u INDEXED BY journal_items_user_message
+      WHERE u.session_id = ? AND u.epoch = (SELECT epoch FROM journal_chat_state WHERE session_id = ?) AND ${mine}
+      ORDER BY u.ordinal DESC LIMIT ${NEWEST})`,
+    [sessionId, sessionId],
+    // An Orca without that index: every one of the person's messages.
+  ).catch(() => query(chatDb(), `SELECT MAX(at) AS at FROM (SELECT ${at} FROM journal_items u WHERE u.session_id = ? AND ${mine})`, [sessionId]));
   return Number(row?.at) || 0;
 }
 
