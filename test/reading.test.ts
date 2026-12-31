@@ -140,7 +140,8 @@ test("a turn longer than 3000 rows keeps the message it answers", async (t) => {
   j.db.exec("COMMIT");
   j.says("S", "Still going");
   const look: Look = { since: 1_000_000 };
-  for (const l of [look, { since: look.since, get from() { return look.next; } } as Look]) {
+  // The panel reads without a look, and must name the reply the same.
+  for (const l of [undefined, look, { since: look.since, get from() { return look.next; } } as Look]) {
     const last = (await replies("S", "e", 30, l)).at(-1)!;
     assert.deepEqual([last.id, last.answer], [`chat:S:${long}`, "Still going"]);
     assert.ok(last.at > 0);

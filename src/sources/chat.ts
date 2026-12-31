@@ -178,6 +178,8 @@ export type Place = [number, number, number];
 export type Look = { since: number; from?: Place; keep?: string[]; next?: Place; skipped?: number };
 
 const COUNTED = `hidden = 0 AND root = 1`;
+/** The rows a reply is made of. */
+const PARTS = `${COUNTED} AND (kind IN ('turn', 'tool-call', 'diff', 'question') OR (kind = 'message' AND message_role IN ('user', 'assistant')))`;
 const BY_PLACE = `ORDER BY sequence DESC, sequence_index DESC, ordinal DESC`;
 /** A message a turn answers. `prompt = 1` has its own index, so looking back reads these rows only. */
 const ASKED = `${COUNTED} AND prompt = 1 AND kind = 'message' AND message_role = 'user'`;
@@ -186,14 +188,20 @@ const earlier = (a: Place, b: Place) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2
 
 /**
  * The message to read a chat from, so that what is read is the end of what a full read gives: the last
- * one at or before everything the look needs, the chat's newest turn item included. None: read it all.
+ * one at or before everything the look needs, the chat's newest turn item included. Without a look, the
+ * one its 3000 newest rows begin under, so both give a long turn's reply the same id. None: read it all.
  */
-async function startOf(sessionId: string, epoch: string, look: Look): Promise<Place | undefined> {
+async function startOf(sessionId: string, epoch: string, look?: Look): Promise<Place | undefined> {
   const db = chatDb();
   const find = async (where: string, params: unknown[], tail = `${BY_PLACE} LIMIT 1`) => {
     const [row] = await query(db, `SELECT sequence, sequence_index, ordinal FROM journal_items WHERE session_id = ? AND epoch = ? AND ${where} ${tail}`, [sessionId, epoch, ...params]);
     return row ? place(row) : undefined;
   };
+  const before = (at: Place) => find(`${ASKED} AND (sequence, sequence_index, ordinal) <= (?, ?, ?)`, at);
+  if (!look) {
+    const oldest = await find(PARTS, [], `${BY_PLACE} LIMIT 1 OFFSET 2999`);
+    return oldest && before(oldest);
+  }
   let from = look.from;
   if (!from) {
     // The first look: from the person's second-to-last message, and from before all that was asked since the start.
@@ -206,7 +214,7 @@ async function startOf(sessionId: string, epoch: string, look: Look): Promise<Pl
   // By its own key: sorted, SQLite would walk the whole chat to find it.
   for (const id of look.keep ?? []) needed.push(await find(`item_id = ?`, [id], ""));
   const lowest = needed.filter((p): p is Place => !!p).sort(earlier)[0];
-  return find(`${ASKED} AND (sequence, sequence_index, ordinal) <= (?, ?, ?)`, lowest);
+  return before(lowest);
 }
 
 /**
@@ -214,8 +222,8 @@ async function startOf(sessionId: string, epoch: string, look: Look): Promise<Pl
  * messages to the next; its `turn` item says whether the agent has finished.
  */
 export async function replies(sessionId: string, epoch: string, limit = 30, look?: Look): Promise<Reply[]> {
-  const start = look && (await startOf(sessionId, epoch, look));
-  // Only rows that matter for reading, newest first, so a long chat costs the same as a short one.
+  const start = await startOf(sessionId, epoch, look);
+  // Only rows that matter for reading, from where to start, so a long chat costs the same as a short one.
   const rows: Row[] = await query(
     chatDb(),
     // Tool calls only mark where narration ends, so their (large) payloads are not loaded.
@@ -223,14 +231,10 @@ export async function replies(sessionId: string, epoch: string, limit = 30, look
             CASE WHEN kind IN ('tool-call', 'diff') THEN NULL ELSE payload_json END AS payload_json,
             sequence, sequence_index, ordinal
        FROM journal_items
-      WHERE session_id = ? AND epoch = ? AND hidden = 0 AND root = 1${start ? " AND (sequence, sequence_index, ordinal) >= (?, ?, ?)" : ""}
-        AND (kind IN ('turn', 'tool-call', 'diff', 'question') OR (kind = 'message' AND message_role IN ('user', 'assistant')))
-      ORDER BY sequence DESC, sequence_index DESC, ordinal DESC
-      LIMIT ?`,
-    // The background reader has picked where to start: cut short, a long turn would lose the message it answers.
-    [sessionId, epoch, ...(start ?? []), look ? -1 : 3000],
+      WHERE session_id = ? AND epoch = ? AND ${PARTS}${start ? " AND (sequence, sequence_index, ordinal) >= (?, ?, ?)" : ""}
+      ORDER BY sequence, sequence_index, ordinal`,
+    [sessionId, epoch, ...(start ?? [])],
   );
-  rows.reverse();
   if (look) {
     // One message of room behind the newest: its last text may still be coming in.
     const asked = rows.filter((r) => r.kind === "message" && r.message_role === "user");
