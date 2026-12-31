@@ -439,7 +439,7 @@ test("a long chat is read newest first: the panel by steps, the last asked time 
     return prepare.call(this, sql);
   });
   assert.equal(await lastAsked("S"), 1_000);
-  const plan = prepare.call(j.db, `EXPLAIN QUERY PLAN ${asked[0]}`).all("S", "S").map((r) => String(r.detail));
+  const plan = prepare.call(j.db, `EXPLAIN QUERY PLAN ${asked[0]}`).all(...Array(asked[0].split("?").length - 1).fill("S")).map((r) => String(r.detail));
   assert.ok(plan.some((line) => line.includes("journal_items_user_message")) && !plan.some((line) => line.includes("visible_position")), plan.join("; "));
   asked.length = 0;
   await replies("S", "e");
