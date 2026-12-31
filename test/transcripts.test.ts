@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { readFileSync, appendFileSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -80,4 +80,7 @@ test("a transcript that grew keeps what its earlier lines said", async () => {
   assert.equal(await listed(), undefined);
   appendFileSync(file, lines({ type: "assistant", message: { content: [{ type: "text", text: "Hi." }] } }));
   assert.deepEqual([(await listed())?.title, (await listed())?.askedAt], ["Go", Date.parse(at)]);
+  // Only what was added is read: an earlier line changed in place is not looked at again.
+  writeFileSync(file, readFileSync(file, "utf8").replace('"Go"', '"No"') + lines({ type: "assistant", message: { content: [{ type: "text", text: "Done." }] } }));
+  assert.equal((await listed())?.title, "Go");
 });

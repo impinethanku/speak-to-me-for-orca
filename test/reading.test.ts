@@ -129,6 +129,8 @@ test("a turn item under an earlier prompt still says the agent is working", asyn
 
 test("a turn longer than 3000 rows keeps the message it answers", async (t) => {
   const j = journal(t);
+  // As in Orca: the newest turn is found by its kind, without opening the rows of the turn.
+  j.db.exec("CREATE INDEX journal_items_kind ON journal_items(session_id, epoch, kind, ordinal) WHERE hidden=0");
   j.chat("S");
   j.person("S", "One");
   j.says("S", "First");
@@ -159,6 +161,30 @@ test("a turn longer than 3000 rows keeps the message it answers", async (t) => {
     const last = (await replies("S", "e", 30, l)).at(-1)!;
     assert.deepEqual([last.answer, last.idle, last.ready], ["Progress note", false, false]);
   }
+  const asked: string[] = [];
+  const { prepare } = DatabaseSync.prototype;
+  t.mock.method(DatabaseSync.prototype, "prepare", function (this: InstanceType<typeof DatabaseSync>, sql: string) {
+    asked.push(sql);
+    return prepare.call(this, sql);
+  });
+  const closed = t.mock.method(DatabaseSync.prototype, "close");
+  await replies("S", "e", 30, { since: look.since, from: look.next });
+  assert.ok(asked.some((q) => q.includes("INDEXED BY journal_items_kind")) && !asked.some((q) => q.includes("kind = 'turn' ORDER BY sequence")), asked.join("\n"));
+  // One connection for all of them: each new one reads the schema again.
+  assert.equal(closed.mock.callCount(), 1);
+});
+
+test("the panel reads on when the running turn's item stands above the first message it took", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  j.person("S", "One");
+  j.db.exec("BEGIN");
+  for (let i = 0; i < 300; i++) j.tool("S");
+  j.turn("S", "running");
+  for (let n = 0; n < 35; n++) (j.person("S", `Question ${n}`), j.says("S", `Answer ${n}`));
+  j.db.exec("COMMIT");
+  const last = (await replies("S", "e")).at(-1)!;
+  assert.deepEqual([last.answer, last.idle, last.ready], ["Answer 34", false, false]);
 });
 
 test("the panel looks further back until it has its replies", async (t) => {
@@ -190,6 +216,32 @@ test("nothing is read while Orca's database is not written, and a write is seen"
   const first = await revisions();
   assert.equal(await revisions(), first);
   j.says("S", "Answer");
+  assert.equal((await revisions()).get("S"), "e:2");
+});
+
+test("a write that only the WAL file shows is seen", async (t) => {
+  const j = journal(t);
+  j.db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0");
+  j.chat("S");
+  j.person("S", "One");
+  const db = join(process.env.ORCA_USER_DATA_PATH!, "agent-session-domain.db");
+  const past = new Date(Date.now() - 60_000);
+  for (const file of [db, `${db}-wal`]) utimesSync(file, past, past);
+  assert.equal((await revisions()).get("S"), "e:1");
+  j.says("S", "Answer");
+  assert.equal((await revisions()).get("S"), "e:2");
+});
+
+test("files written within the last second are read again, their time and size telling nothing yet", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  j.person("S", "One");
+  const db = join(process.env.ORCA_USER_DATA_PATH!, "agent-session-domain.db");
+  const now = new Date();
+  utimesSync(db, now, now);
+  assert.equal((await revisions()).get("S"), "e:1");
+  j.db.exec("UPDATE journal_chat_state SET last_sequence = 2");
+  utimesSync(db, now, now);
   assert.equal((await revisions()).get("S"), "e:2");
 });
 

@@ -72,6 +72,11 @@ const newestPrompt = (column: string, session: string, epoch: string, where: str
   `(SELECT ${column} FROM journal_items u WHERE u.session_id = ${session} AND u.epoch = ${epoch} AND u.hidden = 0 AND u.prompt = 1 AND ${where}
       ORDER BY u.sequence DESC, u.sequence_index DESC LIMIT ${count})`;
 
+/** For a read through an index an older Orca does not have; any other failure, a lock included, stays one. */
+const unindexed = (error: unknown) => {
+  if (!/no such index/.test(String((error as Error).message))) throw error;
+};
+
 /** Looks into the journals of these chats only; reading every chat's prompts each time costs tens of MB. */
 async function readFacts(db: string, chats: Row[]) {
   const rows = await query(
@@ -234,7 +239,15 @@ async function startOf(sessionId: string, epoch: string, look: Look): Promise<Pl
     if (!old) return undefined;
     from = earlier(old, second) < 0 ? old : second;
   }
-  const needed = [from, await find(`${COUNTED} AND kind = 'turn'`, [])];
+  // The newest turn item through the index of kinds: looking by place opens every row of a long turn, which the read
+  // then opens again. One written last but placed earlier only makes the read start further back.
+  const turns = await query(
+    db,
+    `SELECT sequence, sequence_index, ordinal FROM journal_items INDEXED BY journal_items_kind
+      WHERE session_id = ? AND epoch = ? AND ${COUNTED} AND kind = 'turn' ORDER BY ordinal DESC LIMIT 1`,
+    [sessionId, epoch],
+  ).then((rows) => rows.map(place), unindexed);
+  const needed = [from, turns ? turns[0] : await find(`${COUNTED} AND kind = 'turn'`, [])];
   // By its own key: sorted, SQLite would walk the whole chat to find it.
   for (const id of look.keep ?? []) needed.push(await find(`item_id = ?`, [id], ""));
   const lowest = needed.filter((p): p is Place => !!p).sort(earlier)[0];
@@ -276,8 +289,9 @@ async function readReplies(sessionId: string, epoch: string, limit: number, look
   if (more) {
     // Rows above the first message here belong to a reply whose message is further back.
     const first = rows.findIndex((r) => r.kind === "message" && r.message_role === "user");
-    if (first < 0 || !rows.some((r) => r.kind === "turn")) return further();
     rows = rows.slice(first);
+    // Looked for after the cut: a turn item can stand above its own message.
+    if (first < 0 || !rows.some((r) => r.kind === "turn")) return further();
   }
   if (look) {
     // One message of room behind the newest: its last text may still be coming in, a reply before any message included.
@@ -352,7 +366,7 @@ export async function lastAsked(sessionId: string): Promise<number> {
       ORDER BY u.ordinal DESC LIMIT ${NEWEST})`,
     [sessionId, sessionId],
     // An Orca without that index: every one of the person's messages.
-  ).catch(() => query(chatDb(), `SELECT MAX(at) AS at FROM (SELECT ${at} FROM journal_items u WHERE u.session_id = ? AND ${mine})`, [sessionId]));
+  ).catch((error) => (unindexed(error), query(chatDb(), `SELECT MAX(at) AS at FROM (SELECT ${at} FROM journal_items u WHERE u.session_id = ? AND ${mine})`, [sessionId])));
   return Number(row?.at) || 0;
 }
 
