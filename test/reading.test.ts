@@ -189,6 +189,63 @@ test("chats with no reply do not take a place in the list", async (t) => {
   assert.deepEqual((await conversations(2)).map((c) => c.id), ["chat:A", "chat:B"]);
 });
 
+test("going back in a chat does not read an old answer the first look left out", async (t) => {
+  for (const way of ["hidden", "deleted", "new epoch"]) {
+    // A reader of its own each time: what it has seen and is reading stays in the module.
+    const reader = (await import(`../src/background.ts?${encodeURIComponent(way)}` as string)) as typeof background;
+    const j = journal(t);
+    j.chat("S");
+    for (const n of [1, 2, 3, 4, 5, 6]) (j.person("S", `Question ${n}`), j.says("S", `Answer ${n}`), j.turn("S", "completed"));
+    mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+    const run = async (seconds: number) => {
+      for (let i = 0; i < seconds; i++) {
+        mock.timers.tick(1_000);
+        for (let k = 0; k < 200; k++) await new Promise((resolve) => setImmediate(resolve));
+      }
+    };
+    let revision = 1;
+    let epoch = "e";
+    const spoken: string[] = [];
+    const speak = (_: unknown, ...rest: unknown[]) => (spoken.push(JSON.stringify([_, ...rest])), new Promise(() => {}));
+    reader.start({
+      chats: async () => [{ id: "chat:S", epoch, title: "S" }],
+      revisions: async () => new Map([["S", `${revision}`]]),
+      chatReplies: (id, e, look) => replies(id, e, 30, look),
+      lastAsked: async () => 0,
+      pulse: async () => ({ conversationId: null, fingerprint: "" }),
+      replies: async () => [],
+      speak,
+      synth: speak,
+      log: () => {},
+    } as never);
+    reader.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never);
+    try {
+      await run(2);
+      // Back to before the fourth question.
+      if (way === "hidden") j.db.exec("UPDATE journal_items SET hidden = 1 WHERE sequence >= 10");
+      else if (way === "deleted") j.db.exec("DELETE FROM journal_items WHERE sequence >= 10");
+      else {
+        j.db.exec("DELETE FROM journal_items WHERE sequence >= 10; UPDATE journal_items SET epoch = 'f'");
+        epoch = "f";
+      }
+      revision = 2;
+      await run(8);
+      assert.deepEqual(spoken, [], way);
+      // What is asked after that is read.
+      j.person("S", "Something new", undefined, epoch);
+      if (epoch === "e") j.says("S", "A new answer");
+      else j.says("S", "A new answer", epoch);
+      revision = 3;
+      await run(8);
+      assert.ok(spoken.some((s) => s.includes("A new answer")), `${way}: ${spoken}`);
+      assert.ok(!spoken.some((s) => /Answer \d/.test(s)), way);
+    } finally {
+      reader.stop();
+      mock.timers.reset();
+    }
+  }
+});
+
 test("the reader tells each look where the last one got to and what it holds", async () => {
   mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
   const run = async (seconds: number) => {

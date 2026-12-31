@@ -184,9 +184,10 @@ export type Place = [number, number, number];
 /**
  * How much of a chat the background reader needs: it has seen the older replies already. `from` is where
  * its last look said to go on (none: first look), `since` when it started, `keep` the replies it still
- * holds. The read sets `next` to the `from` of the look after this one.
+ * holds. The read sets `next` to the `from` of the look after this one, and on a first look that left
+ * older replies out, `skipped` to when the oldest message it did read was sent.
  */
-export type Look = { since: number; from?: Place; keep?: string[]; next?: Place };
+export type Look = { since: number; from?: Place; keep?: string[]; next?: Place; skipped?: number };
 
 const COUNTED = `hidden = 0 AND root = 1`;
 const BY_PLACE = `ORDER BY sequence DESC, sequence_index DESC, ordinal DESC`;
@@ -246,6 +247,7 @@ export async function replies(sessionId: string, epoch: string, limit = 30, look
     const asked = rows.filter((r) => r.kind === "message" && r.message_role === "user");
     const next = asked.at(-2) ?? asked[0];
     look.next = next ? place(next) : look.from;
+    if (start && !look.from && asked[0]) look.skipped = parse<Payload>(asked[0].payload_json)?.observedAt;
   }
 
   type Draft = { id: string; at: number; prompt: string; fromAgent: boolean; background: boolean; steps: Step[]; turnState?: string; interrupts: string[]; interruptIds: string[] };

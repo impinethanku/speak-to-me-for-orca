@@ -707,6 +707,8 @@ async function tick() {
       if (!list) continue; // a remote chat not read yet: unseen until it is
       unreadable.delete(chat.id);
       seen.set(chat.id, { rev, epoch: chat.epoch, from: look.next });
+      // Left out as history. Going back in the chat (a rewind) can bring one of them up later: it is not new then either.
+      if (look.skipped !== undefined) forgottenUpTo.set(chat.id, Math.max(look.skipped - 1, forgottenUpTo.get(chat.id) ?? -Infinity));
       const newest = list.at(-1);
       // A stopped chat without a final answer is looked at again when its revision changes.
       if (newest && !isReady(newest) && !newest.idle) pending.add(chat.id);
