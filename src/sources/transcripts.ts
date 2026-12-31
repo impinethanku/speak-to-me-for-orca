@@ -211,7 +211,7 @@ const OPENED = 100;
 /** Transcripts that belong to a chat, so they are opened only once. */
 const ownedByChat = new Set<string>();
 /** What the lines of a transcript read so far say about it; `end` is where to read on from. */
-type Facts = { end: number; mark?: string; reply?: boolean; aiTitle?: string; summary?: string; first?: string; cwd?: string; asked?: string };
+type Facts = { end: number; mark?: string; reply?: number; aiTitle?: string; summary?: string; first?: string; cwd?: string; asked?: string };
 /** Kept until the file is written again, and then only what was added is read: opening them all reads hundreds of MB. */
 const described = new Map<string, { mtime: number; size: number; about: TranscriptConversation | null; facts: Facts }>();
 /** Enough of a file's end to see that Orca's chat runs it: every line says so. */
@@ -235,6 +235,8 @@ export async function conversations(chatNativeIds: Set<string>, claudeHomesFromC
     found.push({ id: `codex:${session}`, source: "terminal", agent: "codex", title: "", place: "", path: "", updatedAt: mtime, askedAt: 0, file: path, size, kind: "codex" });
   }
 
+  const present = new Set(found.map((c) => c.file));
+  for (const file of described.keys()) if (!present.has(file)) described.delete(file);
   found.sort((a, b) => b.updatedAt - a.updatedAt);
   // Titles and folders come from inside the files, newest first, until enough have something to read.
   const listed: TranscriptConversation[] = [];
@@ -255,6 +257,9 @@ async function describeOnce(c: TranscriptConversation): Promise<TranscriptConver
   return about;
 }
 
+/** Only the title is made of a first prompt, and a pasted one can be megabytes: a slice would keep all of it in memory. */
+const titled = (prompt: string | undefined) => (prompt ? Buffer.from(oneLine(prompt, 80)).toString() : undefined);
+
 /** Orca's chat and the SDK sign each line with their `entrypoint`. */
 const fromChat = (lines: ClaudeLine[]) => lines.some((l) => l.entrypoint === "orca" || l.entrypoint?.startsWith("sdk"));
 
@@ -265,7 +270,7 @@ async function describe(c: TranscriptConversation, kept?: Facts): Promise<{ abou
     ownedByChat.add(c.file);
     return { about: null, facts: { end: 0 } };
   }
-  const { lines, end } = await tail(c.file, kept?.end);
+  const { lines, places, end } = await tail(c.file, kept?.end);
   const facts: Facts = { ...kept, end, mark: await markAt(c.file, end) };
   if (c.kind === "claude") {
     const typed = lines as ClaudeLine[];
@@ -273,25 +278,26 @@ async function describe(c: TranscriptConversation, kept?: Facts): Promise<{ abou
       ownedByChat.add(c.file);
       return { about: null, facts };
     }
-    facts.reply ||= typed.some((l) => l.type === "assistant");
+    facts.reply = places[typed.findLastIndex((l) => l.type === "assistant")] ?? facts.reply;
     facts.aiTitle = typed.findLast((l) => l.type === "ai-title")?.aiTitle ?? facts.aiTitle;
     facts.summary = typed.findLast((l) => l.type === "summary")?.summary ?? facts.summary;
-    facts.first ||= typed.map(claudePrompt).find((p) => p);
+    facts.first ||= titled(typed.map(claudePrompt).find((p) => p));
     facts.cwd ||= typed.find((l) => l.cwd)?.cwd;
     facts.asked = typed.findLast((l) => claudePrompt(l) !== undefined)?.timestamp ?? facts.asked;
   } else {
     const typed = lines as CodexLine[];
-    facts.reply ||= typed.some((l) => l.payload?.type === "agent_message");
-    facts.first ||= typed.find((l) => l.payload?.type === "user_message")?.payload?.message;
+    facts.reply = places[typed.findLastIndex((l) => l.payload?.type === "agent_message")] ?? facts.reply;
+    facts.first ||= titled(typed.find((l) => l.payload?.type === "user_message")?.payload?.message);
     facts.asked = typed.findLast((l) => l.payload?.type === "user_message")?.timestamp ?? facts.asked;
     // It is the first line, which a long transcript's tail no longer holds.
-    if (facts.reply) facts.cwd ||= (typed.find((l) => l.type === "session_meta") ?? ((await firstLine(c.file)) as CodexLine | undefined))?.payload?.cwd;
+    if (facts.reply !== undefined) facts.cwd ||= (typed.find((l) => l.type === "session_meta") ?? ((await firstLine(c.file)) as CodexLine | undefined))?.payload?.cwd;
   }
-  if (!facts.reply) return { about: null, facts };
+  // Only a reply that reading the conversation still reaches: it reads the end of the file.
+  if (!(facts.reply! >= c.size - TAIL_BYTES)) return { about: null, facts };
   const title = c.kind === "claude" ? facts.aiTitle ?? facts.summary : undefined;
   const about = {
     ...c,
-    title: title || oneLine(facts.first ?? (c.kind === "claude" ? "Claude Code" : "Codex"), 80),
+    title: title || (facts.first ?? (c.kind === "claude" ? "Claude Code" : "Codex")),
     place: placeOf(facts.cwd),
     path: pathOf(facts.cwd),
     askedAt: Date.parse(facts.asked ?? "") || 0,

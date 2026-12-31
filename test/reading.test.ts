@@ -99,7 +99,7 @@ test("a reply finished after the person wrote again, twice at once, is still rea
   assert.ok(next.some((r) => r.answer === "Done" && r.ready));
 });
 
-test("text that fills in after the person wrote again is still read", async (t) => {
+for (const later of [1, 2, 3]) test(`text that fills in after the person wrote again ${later} times is still read`, async (t) => {
   const j = journal(t);
   j.chat("S");
   j.person("S", "Old");
@@ -108,9 +108,9 @@ test("text that fills in after the person wrote again is still read", async (t) 
   j.person("S", "Go");
   j.turn("S", "running");
   j.db.exec("INSERT INTO journal_items VALUES ('S', 'e', 'late', 'message', 'assistant', 0, NULL, '{}', 0, 1, 5, 1, 0, 0)");
-  j.person("S", "And this");
-  j.turn("S", "running");
-  const look: Look = { since: 1_000_000 };
+  for (let n = 0; n < later; n++) (j.person("S", `And this ${n}`), j.turn("S", "running"));
+  // Asked since the reader started: the first look reads it.
+  const look: Look = { since: 3_500 };
   await replies("S", "e", 30, look);
   j.db.exec(`UPDATE journal_items SET assistant_prose = 1, payload_json = '{"body":{"blocks":[{"type":"text","text":"Late"}]}}' WHERE item_id = 'late'`);
   assert.ok(answers(await tailOfFull({ since: look.since, from: look.next })).includes("Late"));
@@ -525,8 +525,8 @@ test("a chat whose epoch the list learns late is read again", async (t) => {
   }
 });
 
-test("a reply found unfinished right before reading is looked at again, its revision unmoved", async (t) => {
-  const reader = (await import("../src/background.ts?unfinished" as string)) as typeof background;
+for (const [later, looksUnready] of [[0, 1], [2, 1], [2, 2]]) test(`a reply found unfinished right before reading is looked at again, ${later} messages later, ${looksUnready} looks unfinished`, async (t) => {
+  const reader = (await import(`../src/background.ts?unfinished${later}${looksUnready}` as string)) as typeof background;
   const j = journal(t);
   j.chat("S");
   let revision = 1;
@@ -537,7 +537,8 @@ test("a reply found unfinished right before reading is looked at again, its revi
     chatReplies: async (id: string, e: string, look?: Look) => {
       const list = await replies(id, e, 30, look);
       // The second look at the reply is the one made right before it is read.
-      return list.length && ++looks === 2 ? list.map((r) => ({ ...r, ready: false, done: false })) : list;
+      const unready = list.length && ++looks > 1 && looks <= 1 + looksUnready;
+      return unready ? list.map((r) => (r.answer === "Finished after all" ? { ...r, ready: false, done: false, idle: false } : r)) : list;
     },
   });
   try {
@@ -545,9 +546,14 @@ test("a reply found unfinished right before reading is looked at again, its revi
     j.person("S", "Go");
     j.says("S", "Finished after all");
     j.turn("S", "completed");
+    for (let n = 0; n < later; n++) (j.mail("S", `Mail ${n}`), j.turn("S", "completed"));
     revision = 2;
     await run(12);
-    assert.ok(spoken.some((s) => s.includes("Finished after all")), `${spoken}`);
+    // The chat moves again while the reply is still unfinished.
+    j.mail("S", "More mail");
+    revision = 3;
+    await run(12);
+    assert.equal(spoken.filter((s) => s.includes("Finished after all")).length, 1, `${spoken}`);
   } finally {
     stop();
   }

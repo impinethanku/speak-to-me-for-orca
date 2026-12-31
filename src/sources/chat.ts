@@ -293,10 +293,18 @@ async function readReplies(sessionId: string, epoch: string, limit: number, look
     // Looked for after the cut: a turn item can stand above its own message.
     if (first < 0 || !rows.some((r) => r.kind === "turn")) return further();
   }
+  // Orca folds messages sent mid-turn into the running turn, and a new turn's item can land before its
+  // prompt, so per-reply turn items can say done too early. The chat's newest turn item says whether
+  // the agent is still working at all; auto-read waits for that.
+  const newestTurn = rows.findLast((r) => r.kind === "turn");
+  const idle = newestTurn ? (parse<Payload>(newestTurn.payload_json)?.body?.state ?? String(newestTurn.lifecycle_state ?? "")) !== "running" : true;
   if (look) {
     // One message of room behind the newest: its last text may still be coming in, a reply before any message included.
     const asked = rows.filter((r) => r.kind === "message" && r.message_role === "user");
-    const next = asked.at(-2) ?? (rows[0] === asked[0] ? asked[0] : undefined);
+    let next = asked.at(-2) ?? (rows[0] === asked[0] ? asked[0] : undefined);
+    // While the agent works, an answer whose text is still to come stays ahead, however many messages follow it.
+    const blank = idle ? -1 : rows.findIndex((r) => r.kind === "message" && r.message_role === "assistant" && Number(r.assistant_prose) !== 1);
+    if (next && blank >= 0 && rows.indexOf(next) > blank) next = rows.slice(0, blank).findLast((r) => asked.includes(r));
     look.next = next ? place(next) : look.from;
     if (start && !look.from && asked[0]) look.skipped = parse<Payload>(asked[0].payload_json)?.observedAt;
   }
@@ -328,11 +336,6 @@ async function readReplies(sessionId: string, epoch: string, limit: number, look
     else if (row.kind === "tool-call" || row.kind === "diff") draft.steps.push({ kind: "tool" });
   }
 
-  // Orca folds messages sent mid-turn into the running turn, and a new turn's item can land before its
-  // prompt, so per-reply turn items can say done too early. The chat's newest turn item says whether
-  // the agent is still working at all; auto-read waits for that.
-  const newestTurn = rows.findLast((r) => r.kind === "turn");
-  const idle = newestTurn ? (parse<Payload>(newestTurn.payload_json)?.body?.state ?? String(newestTurn.lifecycle_state ?? "")) !== "running" : true;
   // A turn that is only a question still has something the person must answer.
   const answered = drafts.filter((d) => d.steps.some((s) => s.kind === "text") || d.interrupts.length);
   if (more && answered.length < limit) return further();

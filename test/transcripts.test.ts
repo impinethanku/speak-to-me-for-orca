@@ -84,3 +84,18 @@ test("a transcript that grew keeps what its earlier lines said", async () => {
   writeFileSync(file, readFileSync(file, "utf8").replace('"Go"', '"No"') + lines({ type: "assistant", message: { content: [{ type: "text", text: "Done." }] } }));
   assert.equal((await listed())?.title, "Go");
 });
+
+test("a transcript whose last reply fell out of what is read is not listed", async () => {
+  const file = join(projects, `${uuid(301)}.jsonl`);
+  writeFileSync(file, lines({ type: "user", message: { content: "Go" } }, { type: "assistant", message: { content: [{ type: "text", text: "Hi." }] } }));
+  const find = async () => (await conversations(new Set())).find((c) => c.file === file);
+  const listed = async () => !!(await find());
+  const c = await find();
+  assert.ok(c);
+  // Six megabytes of tool output with no reply in it: a reading of the file finds nothing to say any more.
+  appendFileSync(file, lines({ type: "user", message: { content: [{ type: "tool_result", content: "x".repeat(7 * 1024 * 1024) }] } }, { type: "user", message: { content: "And now" } }));
+  assert.equal((await replies(c)).length, 0);
+  assert.equal(await listed(), false);
+  appendFileSync(file, lines({ type: "assistant", message: { content: [{ type: "text", text: "Back." }] } }));
+  assert.equal(await listed(), true);
+});
