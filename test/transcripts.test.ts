@@ -64,8 +64,10 @@ test("a transcript is opened again only after it was written", async () => {
   const now = new Date();
   write("First", now);
   assert.equal(await title(), "First");
-  write("Unseen", now); // the same time: nothing tells it apart, so the file was not opened
+  write("Other", now); // the same time and size: nothing tells it apart, so the file was not opened
   assert.equal(await title(), "First");
+  write("Longer", now); // a coarse clock can give a later write the same time
+  assert.equal(await title(), "Longer");
   write("Second", new Date(now.getTime() + 1000));
   assert.equal(await title(), "Second");
 });

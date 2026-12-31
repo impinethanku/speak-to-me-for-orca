@@ -21,7 +21,7 @@ const RECENT_MS = 3 * 24 * 60 * 60 * 1000;
 /** With no end-of-turn marker, a reply that has not grown for this long is treated as finished. */
 const QUIET_MS = 20_000;
 
-export type TranscriptConversation = Conversation & { file: string; kind: "claude" | "codex" };
+export type TranscriptConversation = Conversation & { file: string; size: number; kind: "claude" | "codex" };
 
 /** `places` holds where in the file each line starts: unlike its number, that stays the same as the file grows. */
 async function tail(file: string): Promise<{ lines: unknown[]; places: number[]; mtime: number }> {
@@ -68,20 +68,20 @@ async function firstLine(file: string): Promise<unknown> {
   }
 }
 
-async function files(dir: string, depth: number, pattern: RegExp, since: number): Promise<{ path: string; mtime: number }[]> {
+async function files(dir: string, depth: number, pattern: RegExp, since: number): Promise<{ path: string; mtime: number; size: number }[]> {
   let entries;
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch {
     return [];
   }
-  const out: { path: string; mtime: number }[] = [];
+  const out: { path: string; mtime: number; size: number }[] = [];
   for (const entry of entries) {
     const path = join(dir, entry.name);
     if (entry.isDirectory() && depth > 0) out.push(...(await files(path, depth - 1, pattern, since)));
     else if (entry.isFile() && pattern.test(entry.name)) {
-      const { mtimeMs } = await stat(path).catch(() => ({ mtimeMs: 0 }));
-      if (mtimeMs >= since) out.push({ path, mtime: mtimeMs });
+      const { mtimeMs, size } = await stat(path).catch(() => ({ mtimeMs: 0, size: 0 }));
+      if (mtimeMs >= since) out.push({ path, mtime: mtimeMs, size });
     }
   }
   return out;
@@ -196,7 +196,7 @@ const OPENED = 100;
 /** Transcripts that belong to a chat, so they are opened only once. */
 const ownedByChat = new Set<string>();
 /** What each transcript said about itself, kept until the file is written again: opening them all reads hundreds of MB. */
-const described = new Map<string, { mtime: number; about: TranscriptConversation | null }>();
+const described = new Map<string, { mtime: number; size: number; about: TranscriptConversation | null }>();
 
 /** Terminal conversations from the last few days, skipping the ones Orca's chat owns. */
 export async function conversations(chatNativeIds: Set<string>, claudeHomesFromChat: string[] = []): Promise<TranscriptConversation[]> {
@@ -204,16 +204,16 @@ export async function conversations(chatNativeIds: Set<string>, claudeHomesFromC
   const found: TranscriptConversation[] = [];
 
   for (const home of claudeHomes(claudeHomesFromChat)) {
-    for (const { path, mtime } of await files(join(home, "projects"), 1, /^[0-9a-f-]{36}\.jsonl$/, since)) {
+    for (const { path, mtime, size } of await files(join(home, "projects"), 1, /^[0-9a-f-]{36}\.jsonl$/, since)) {
       const session = basename(path, ".jsonl");
       if (chatNativeIds.has(session) || ownedByChat.has(path)) continue;
-      found.push({ id: `claude:${session}`, source: "terminal", agent: "claude", title: "", place: "", path: "", updatedAt: mtime, askedAt: 0, file: path, kind: "claude" });
+      found.push({ id: `claude:${session}`, source: "terminal", agent: "claude", title: "", place: "", path: "", updatedAt: mtime, askedAt: 0, file: path, size, kind: "claude" });
     }
   }
-  for (const { path, mtime } of await files(join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "sessions"), 3, /^rollout-.*\.jsonl$/, since)) {
+  for (const { path, mtime, size } of await files(join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "sessions"), 3, /^rollout-.*\.jsonl$/, since)) {
     const session = basename(path, ".jsonl").slice(-36);
     if (chatNativeIds.has(session)) continue;
-    found.push({ id: `codex:${session}`, source: "terminal", agent: "codex", title: "", place: "", path: "", updatedAt: mtime, askedAt: 0, file: path, kind: "codex" });
+    found.push({ id: `codex:${session}`, source: "terminal", agent: "codex", title: "", place: "", path: "", updatedAt: mtime, askedAt: 0, file: path, size, kind: "codex" });
   }
 
   found.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -228,9 +228,9 @@ export async function conversations(chatNativeIds: Set<string>, claudeHomesFromC
 
 async function describeOnce(c: TranscriptConversation): Promise<TranscriptConversation | null> {
   const kept = described.get(c.file);
-  if (kept?.mtime === c.updatedAt) return kept.about;
+  if (kept?.mtime === c.updatedAt && kept.size === c.size) return kept.about;
   const about = await describe(c);
-  described.set(c.file, { mtime: c.updatedAt, about });
+  described.set(c.file, { mtime: c.updatedAt, size: c.size, about });
   return about;
 }
 
