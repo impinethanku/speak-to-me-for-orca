@@ -493,7 +493,7 @@ const isReady = (r: Reply) => r.ready ?? r.done;
 /** `fresh`: a remote chat that appeared after its server was first listed. */
 type Chat = { id: string; epoch: string; title: string; home?: string; fresh?: boolean };
 /** Chat id -> its revision when last read, the epoch it was read in, and where to read it from next. */
-const seen = new Map<string, { rev: string; epoch: string; from?: Place; held?: string }>();
+const seen = new Map<string, { rev: string; epoch: string; from?: Place }>();
 /** Chats whose replies could not be read last time, so the log says it once. */
 const unreadable = new Set<string>();
 let chats: Chat[] = [];
@@ -527,7 +527,7 @@ function lookAt(chat: Chat): Look {
   return {
     since: startedAt,
     from: last?.epoch === chat.epoch ? last.from : undefined,
-    keep: [...new Set([...queue.filter((q) => q.chat.id === chat.id).map((q) => q.reply.id), ...(last?.held ? [last.held] : [])].map((id) => id.slice(chat.id.length + 1)))],
+    keep: [...new Set(queue.filter((q) => q.chat.id === chat.id).map((q) => q.reply.id.slice(q.reply.conversationId.length + 1)))],
   };
 }
 
@@ -706,9 +706,7 @@ async function tick() {
       const newest = list.at(-1);
       // A remote chat can finish without its revision moving: an unfinished one is looked at again next tick.
       const again = chat.id.startsWith("remote:") && newest && !isReady(newest) && !newest.idle;
-      // A reply put back as unfinished stays in view, however many messages follow, until it is ready or the agent stops.
-      const held = list.some((r) => r.id === last?.held && !isReady(r) && !r.idle) ? last?.held : undefined;
-      seen.set(chat.id, { rev: again ? "" : rev, epoch: chat.epoch, from: look.next, held });
+      seen.set(chat.id, { rev: again ? "" : rev, epoch: chat.epoch, from: look.next });
       // Left out as history. Going back in the chat (a rewind) can bring one of them up later: it is not new then either.
       if (look.skipped !== undefined) forgottenUpTo.set(chat.id, Math.max(look.skipped - 1, forgottenUpTo.get(chat.id) ?? -Infinity));
       for (const r of list) {
@@ -783,7 +781,7 @@ async function tick() {
         // The agent carried on: forget it for now, it comes back when it is ready again.
         remove();
         settled.delete(queued.id);
-        seen.set(chat.id, { ...seen.get(chat.id)!, rev: "", held: queued.id });
+        seen.set(chat.id, { ...seen.get(chat.id)!, rev: "", from: undefined });
         return;
       }
       if (now.answer !== queued.answer) return void Object.assign(next, { reply: now, at: Date.now() });

@@ -278,7 +278,7 @@ async function describe(c: TranscriptConversation, kept?: Facts): Promise<{ abou
       ownedByChat.add(c.file);
       return { about: null, facts };
     }
-    facts.reply = places[typed.findLastIndex((l) => l.type === "assistant")] ?? facts.reply;
+    facts.reply = places[typed.findLastIndex((l) => l.type === "assistant" && !l.isSidechain && Array.isArray(l.message?.content) && l.message.content.some((b) => b.type === "text" && b.text))] ?? facts.reply;
     facts.aiTitle = typed.findLast((l) => l.type === "ai-title")?.aiTitle ?? facts.aiTitle;
     facts.summary = typed.findLast((l) => l.type === "summary")?.summary ?? facts.summary;
     facts.first ||= titled(typed.map(claudePrompt).find((p) => p));

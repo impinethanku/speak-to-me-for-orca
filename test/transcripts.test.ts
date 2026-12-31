@@ -96,6 +96,9 @@ test("a transcript whose last reply fell out of what is read is not listed", asy
   appendFileSync(file, lines({ type: "user", message: { content: [{ type: "tool_result", content: "x".repeat(7 * 1024 * 1024) }] } }, { type: "user", message: { content: "And now" } }));
   assert.equal((await replies(c)).length, 0);
   assert.equal(await listed(), false);
+  // A line that only calls a tool is no reply.
+  appendFileSync(file, lines({ type: "assistant", message: { content: [{ type: "tool_use", name: "x" }] } }));
+  assert.equal(await listed(), false);
   appendFileSync(file, lines({ type: "assistant", message: { content: [{ type: "text", text: "Back." }] } }));
   assert.equal(await listed(), true);
 });
