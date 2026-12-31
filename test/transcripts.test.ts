@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -52,4 +52,20 @@ test("a terminal conversation is listed behind many transcripts that belong to c
   for (let n = 101; n < 131; n++) writeFileSync(join(projects, `${uuid(n)}.jsonl`), transcript("sdk-cli"));
   const listed = (await conversations(new Set())).filter((c) => c.kind === "claude");
   assert.deepEqual(listed.map((c) => c.id), [`claude:${uuid(100)}`]);
+});
+
+test("a transcript is opened again only after it was written", async () => {
+  const file = join(projects, `${uuid(200)}.jsonl`);
+  const write = (title: string, at: Date) => {
+    writeFileSync(file, lines({ type: "ai-title", aiTitle: title }, { type: "assistant", entrypoint: "cli", message: { content: [{ type: "text", text: "Hi." }] } }));
+    utimesSync(file, at, at);
+  };
+  const title = async () => (await conversations(new Set())).find((c) => c.file === file)?.title;
+  const now = new Date();
+  write("First", now);
+  assert.equal(await title(), "First");
+  write("Unseen", now); // the same time: nothing tells it apart, so the file was not opened
+  assert.equal(await title(), "First");
+  write("Second", new Date(now.getTime() + 1000));
+  assert.equal(await title(), "Second");
 });

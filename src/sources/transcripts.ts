@@ -195,6 +195,8 @@ const LISTED = 25;
 const OPENED = 100;
 /** Transcripts that belong to a chat, so they are opened only once. */
 const ownedByChat = new Set<string>();
+/** What each transcript said about itself, kept until the file is written again: opening them all reads hundreds of MB. */
+const described = new Map<string, { mtime: number; about: TranscriptConversation | null }>();
 
 /** Terminal conversations from the last few days, skipping the ones Orca's chat owns. */
 export async function conversations(chatNativeIds: Set<string>, claudeHomesFromChat: string[] = []): Promise<TranscriptConversation[]> {
@@ -218,10 +220,18 @@ export async function conversations(chatNativeIds: Set<string>, claudeHomesFromC
   // Titles and folders come from inside the files, newest first, until enough have something to read.
   const listed: TranscriptConversation[] = [];
   for (let i = 0; i < Math.min(found.length, OPENED) && listed.length < LISTED; i += LISTED) {
-    const named = await Promise.all(found.slice(i, i + LISTED).map((c) => describe(c).catch(() => null)));
+    const named = await Promise.all(found.slice(i, i + LISTED).map((c) => describeOnce(c).catch(() => null)));
     listed.push(...named.filter((c): c is TranscriptConversation => c !== null));
   }
   return listed.slice(0, LISTED);
+}
+
+async function describeOnce(c: TranscriptConversation): Promise<TranscriptConversation | null> {
+  const kept = described.get(c.file);
+  if (kept?.mtime === c.updatedAt) return kept.about;
+  const about = await describe(c);
+  described.set(c.file, { mtime: c.updatedAt, about });
+  return about;
 }
 
 /** Fills in title and folder, or returns null for a transcript with nothing to read or owned by a chat. */
