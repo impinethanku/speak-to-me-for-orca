@@ -61,10 +61,8 @@ const byPerson = (row: string) =>
   `${fromOutside(row)} AND COALESCE(json_extract(${row}.payload_json, '$.body.origin'), '') NOT IN ('automation-run', 'restart-continuation')`;
 
 /** What a chat's journal says about it, kept until its revision (`epoch:last_sequence`) changes. */
-type Facts = { rev: string; prose: boolean; askedAt: number; told: boolean; ran: boolean };
-const facts = new Map<string, Facts>();
-/** The database the kept facts are from. */
-let factsFrom = "";
+const facts = new Map<string, Row>();
+const revOf = (chat: Row) => `${chatDb()}:${chat.epoch}:${chat.last_sequence}`;
 
 /** Looks into the journals of these chats only; reading every chat's prompts each time costs tens of MB. */
 async function readFacts(db: string, chats: Row[]) {
@@ -85,44 +83,34 @@ async function readFacts(db: string, chats: Row[]) {
       GROUP BY h.id`,
     [JSON.stringify(chats.map((chat) => [chat.session_id, chat.epoch]))],
   );
-  const revs = new Map(chats.map((chat) => [String(chat.session_id), `${chat.epoch}:${chat.last_sequence}`]));
-  for (const row of rows) {
-    const id = String(row.id);
-    facts.set(id, { rev: revs.get(id)!, prose: !!Number(row.prose), askedAt: Number(row.asked_at) || 0, told: !!Number(row.told), ran: !!Number(row.ran) });
-  }
+  const revs = new Map(chats.map((chat) => [String(chat.session_id), revOf(chat)]));
+  for (const row of rows) facts.set(String(row.id), { ...row, rev: revs.get(String(row.id)) });
 }
 
 /** Chats that have at least one reply, most recently active first. */
 export async function conversations(limit = 40): Promise<ChatConversation[]> {
   const db = chatDb();
-  if (factsFrom !== db) facts.clear(), (factsFrom = db);
   const states = await query(
     db,
     `SELECT s.session_id, s.epoch, s.last_sequence, s.last_activity_at FROM journal_chat_state s
       WHERE s.epoch IS NOT NULL AND EXISTS (SELECT 1 FROM agent_session_records r WHERE r.session_id = s.session_id)
       ORDER BY s.last_activity_at DESC`,
   );
-  const there = new Set(states.map((s) => String(s.session_id)));
-  for (const id of facts.keys()) if (!there.has(id)) facts.delete(id);
   const picked: Row[] = [];
   for (let i = 0; i < states.length && picked.length < limit; i += limit) {
     const some = states.slice(i, i + limit);
-    const stale = some.filter((s) => facts.get(String(s.session_id))?.rev !== `${s.epoch}:${s.last_sequence}`);
+    const stale = some.filter((s) => facts.get(String(s.session_id))?.rev !== revOf(s));
     if (stale.length) await readFacts(db, stale);
     picked.push(...some.filter((s) => facts.get(String(s.session_id))?.prose));
   }
-  picked.length = Math.min(picked.length, limit);
+  picked.splice(limit);
   // Titles change without the journal moving, so the records of the listed chats are read every time.
   const records = new Map(
     (await query(db, `SELECT session_id, record_json FROM agent_session_records WHERE session_id IN (SELECT value FROM json_each(?))`, [
       JSON.stringify(picked.map((s) => s.session_id)),
     ])).map((r) => [String(r.session_id), r.record_json]),
   );
-  // Copied now: another call may replace the kept facts while this one waits.
-  const rows = picked.map((s) => {
-    const kept = facts.get(String(s.session_id));
-    return { ...s, record_json: records.get(String(s.session_id)), asked_at: kept?.askedAt, told: kept?.told, ran: kept?.ran } as Row;
-  });
+  const rows: Row[] = picked.map((s) => ({ ...s, ...facts.get(String(s.session_id)), record_json: records.get(String(s.session_id)) }));
   return rows.map((row) => {
     const record = parse<Record>(row.record_json) ?? {};
     const nativeIds = (record.providerHandleChain ?? [])

@@ -191,6 +191,24 @@ test("chats with no reply do not take a place in the list", async (t) => {
   assert.deepEqual((await conversations(2)).map((c) => c.id), ["chat:A", "chat:B"]);
 });
 
+/** Starts a reader with auto-read on, under mocked time; `run` lets that many seconds pass. */
+function listen(reader: typeof background, deps: Partial<Parameters<typeof background.start>[0]>) {
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+  const spoken: string[] = [];
+  const speak = (...said: unknown[]) => (spoken.push(JSON.stringify(said)), new Promise(() => {}));
+  const quiet = { lastAsked: async () => 0, pulse: async () => ({ conversationId: null, fingerprint: "" }), replies: async () => [], log: () => {} };
+  reader.start({ ...quiet, chatReplies: (id: string, e: string, look?: Look) => replies(id, e, 30, look), speak, synth: speak, ...deps } as never);
+  reader.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never);
+  const run = async (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1_000);
+      for (let k = 0; k < 200; k++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const stop = () => (reader.stop(), mock.timers.reset());
+  return { spoken, run, stop };
+}
+
 test("going back in a chat does not read an old answer the first look left out", async (t) => {
   for (const way of ["hidden", "deleted", "new epoch"]) {
     // A reader of its own each time: what it has seen and is reading stays in the module.
@@ -198,29 +216,12 @@ test("going back in a chat does not read an old answer the first look left out",
     const j = journal(t);
     j.chat("S");
     for (const n of [1, 2, 3, 4, 5, 6]) (j.person("S", `Question ${n}`), j.says("S", `Answer ${n}`), j.turn("S", "completed"));
-    mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
-    const run = async (seconds: number) => {
-      for (let i = 0; i < seconds; i++) {
-        mock.timers.tick(1_000);
-        for (let k = 0; k < 200; k++) await new Promise((resolve) => setImmediate(resolve));
-      }
-    };
     let revision = 1;
     let epoch = "e";
-    const spoken: string[] = [];
-    const speak = (_: unknown, ...rest: unknown[]) => (spoken.push(JSON.stringify([_, ...rest])), new Promise(() => {}));
-    reader.start({
+    const { spoken, run, stop } = listen(reader, {
       chats: async () => [{ id: "chat:S", epoch, title: "S" }],
       revisions: async () => new Map([["S", `${revision}`]]),
-      chatReplies: (id, e, look) => replies(id, e, 30, look),
-      lastAsked: async () => 0,
-      pulse: async () => ({ conversationId: null, fingerprint: "" }),
-      replies: async () => [],
-      speak,
-      synth: speak,
-      log: () => {},
-    } as never);
-    reader.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never);
+    });
     try {
       await run(2);
       // Back to before the fourth question.
@@ -232,7 +233,7 @@ test("going back in a chat does not read an old answer the first look left out",
       }
       revision = 2;
       await run(8);
-      assert.deepEqual(spoken, [], way);
+      assert.equal(spoken.length, 0, `${way}: ${spoken}`);
       // What is asked after that is read.
       j.person("S", "Something new", undefined, epoch);
       if (epoch === "e") j.says("S", "A new answer");
@@ -242,8 +243,7 @@ test("going back in a chat does not read an old answer the first look left out",
       assert.ok(spoken.some((s) => s.includes("A new answer")), `${way}: ${spoken}`);
       assert.ok(!spoken.some((s) => /Answer \d/.test(s)), way);
     } finally {
-      reader.stop();
-      mock.timers.reset();
+      stop();
     }
   }
 });
@@ -255,28 +255,11 @@ test("the answer to a turn longer than 3000 rows is read aloud", async (t) => {
     j.chat("S");
     if (way === "older questions") for (const n of [1, 2, 3, 4]) (j.person("S", `Question ${n}`), j.says("S", `Answer ${n}`), j.turn("S", "completed"));
     else (j.person("S", "Long"), j.turn("S", "running", "t1"));
-    mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
-    const run = async (seconds: number) => {
-      for (let i = 0; i < seconds; i++) {
-        mock.timers.tick(1_000);
-        for (let k = 0; k < 200; k++) await new Promise((resolve) => setImmediate(resolve));
-      }
-    };
     let revision = 1;
-    const spoken: string[] = [];
-    const speak = (...said: unknown[]) => (spoken.push(JSON.stringify(said)), new Promise(() => {}));
-    reader.start({
+    const { spoken, run, stop } = listen(reader, {
       chats: async () => [{ id: "chat:S", epoch: "e", title: "S" }],
       revisions: async () => new Map([["S", `${revision}`]]),
-      chatReplies: (id, e, look) => replies(id, e, 30, look),
-      lastAsked: async () => 0,
-      pulse: async () => ({ conversationId: null, fingerprint: "" }),
-      replies: async () => [],
-      speak,
-      synth: speak,
-      log: () => {},
-    } as never);
-    reader.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never);
+    });
     try {
       await run(2);
       if (way === "older questions") (j.person("S", "Long"), j.turn("S", "running", "t1"));
@@ -291,26 +274,18 @@ test("the answer to a turn longer than 3000 rows is read aloud", async (t) => {
       await run(8);
       assert.ok(spoken.some((s) => s.includes("All finished")), `${way}: ${spoken}`);
     } finally {
-      reader.stop();
-      mock.timers.reset();
+      stop();
     }
   }
 });
 
 test("the reader tells each look where the last one got to and what it holds", async () => {
-  mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
-  const run = async (seconds: number) => {
-    for (let i = 0; i < seconds; i++) {
-      mock.timers.tick(1_000);
-      for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
-    }
-  };
   let revision = 1;
   let epoch = "e";
   let list: Reply[] = [];
   const looks: Look[] = [];
   const answer: Reply = { id: "chat:S:i7", conversationId: "chat:S", at: 2_000_000, prompt: "Hi", fromAgent: false, answer: "Hello.", full: "Hello.", done: true, idle: true, ready: true };
-  background.start({
+  const { run, stop } = listen(background, {
     chats: async () => [{ id: "chat:S", epoch, title: "S" }],
     revisions: async () => new Map([["S", `${revision}`]]),
     chatReplies: async (_id, _epoch, look) => {
@@ -318,14 +293,10 @@ test("the reader tells each look where the last one got to and what it holds", a
       look!.next = [revision, 0, 0];
       return list;
     },
-    lastAsked: async () => 0,
-    pulse: async () => ({ conversationId: null, fingerprint: "" }),
     replies: async () => list,
-    speak: () => new Promise(() => {}),
-    synth: () => new Promise(() => {}),
-    log: () => {},
+    speak: () => new Promise<never>(() => {}),
+    synth: () => new Promise<never>(() => {}),
   });
-  background.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never);
   try {
     await run(1);
     assert.equal(looks[0].from, undefined);
@@ -349,7 +320,6 @@ test("the reader tells each look where the last one got to and what it holds", a
     await run(1);
     assert.ok(looks.some((look, i) => i > scans && look.from === undefined));
   } finally {
-    background.stop();
-    mock.timers.reset();
+    stop();
   }
 });
