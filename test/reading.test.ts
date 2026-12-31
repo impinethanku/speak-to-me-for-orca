@@ -546,11 +546,12 @@ for (const later of [0, 2]) test(`replies found unfinished right before reading,
   (j.person("S", "Before"), j.says("S", "Old answer"), j.turn("S", "completed"));
   let revision = 1;
   const looks = new Map<string, number>();
+  const froms: unknown[] = [];
   const { spoken, run, stop } = listen(reader, {
     chats: async () => [{ id: "chat:S", epoch: "e", title: "S" }],
     revisions: async () => new Map([["S", `${revision}`]]),
     chatReplies: async (id: string, e: string, look?: Look) =>
-      (await replies(id, e, 30, look)).map((r) => {
+      (froms.push(look?.from), await replies(id, e, 30, look)).map((r) => {
         looks.set(r.answer, (looks.get(r.answer) ?? 0) + 1);
         // The second look at a reply is the one made right before it is read.
         return looks.get(r.answer) === 2 ? { ...r, ready: false, done: false, idle: false } : r;
@@ -571,6 +572,8 @@ for (const later of [0, 2]) test(`replies found unfinished right before reading,
     await run(12);
     const times = (answer: string) => spoken.filter((s) => s.includes(answer)).length;
     assert.deepEqual(["First reply", "Second reply", "Old answer"].map(times), [1, 1, 0], `${spoken}`);
+    // Only the first look reads from the start: putting a reply back does not.
+    assert.ok(froms.slice(1).every(Boolean), JSON.stringify(froms));
   } finally {
     stop();
   }

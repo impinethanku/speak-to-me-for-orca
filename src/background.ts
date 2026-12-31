@@ -516,6 +516,8 @@ type Queued = {
   asked?: number;
   /** How often the voice service failed on it. */
   failed?: number;
+  /** Where the read that queued it started; a put-back reply is looked for from there again. */
+  from?: Place;
 };
 const queue: Queued[] = [];
 /** The queued reply being read, and the ones a play in the panel took over before the panel made a sound. */
@@ -744,7 +746,7 @@ async function tick() {
         if (old || r.fromAgent || r.background) continue;
         const at = queue.findIndex((q) => q.chat.id === chat.id && !q.note && !q.interrupt);
         if (at >= 0) queue.splice(at, 1);
-        queue.push({ reply: r, chat, at: Date.now(), since: Date.now() });
+        queue.push({ reply: r, chat, at: Date.now(), since: Date.now(), from: look.from });
       }
     }
     showWaiting();
@@ -781,7 +783,7 @@ async function tick() {
         // The agent carried on: forget it for now, it comes back when it is ready again.
         remove();
         settled.delete(queued.id);
-        seen.set(chat.id, { ...seen.get(chat.id)!, rev: "", from: undefined });
+        seen.set(chat.id, { ...seen.get(chat.id)!, rev: "", from: next.from });
         return;
       }
       if (now.answer !== queued.answer) return void Object.assign(next, { reply: now, at: Date.now() });
