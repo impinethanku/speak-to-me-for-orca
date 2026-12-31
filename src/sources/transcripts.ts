@@ -23,17 +23,20 @@ const QUIET_MS = 20_000;
 
 export type TranscriptConversation = Conversation & { file: string; size: number; kind: "claude" | "codex" };
 
-/** `places` holds where in the file each line starts: unlike its number, that stays the same as the file grows. */
-async function tail(file: string): Promise<{ lines: unknown[]; places: number[]; mtime: number }> {
+/**
+ * The lines of a file's last `most` bytes, from `after` on. `places` holds where in the file each line starts:
+ * unlike its number, that stays the same as the file grows. `end` is where the last whole line stops.
+ */
+async function tail(file: string, after = 0, most = TAIL_BYTES): Promise<{ lines: unknown[]; places: number[]; mtime: number; end: number }> {
   const handle = await open(file, "r");
   try {
     const { size, mtimeMs } = await handle.stat();
-    const start = Math.max(0, size - TAIL_BYTES);
+    const start = Math.max(after, size - most);
     const buffer = Buffer.alloc(size - start);
     await handle.read(buffer, 0, buffer.length, start);
     const lines: unknown[] = [];
     const places: number[] = [];
-    let from = start > 0 ? buffer.indexOf(10) + 1 : 0; // drop the cut-off first line
+    let from = start > after ? buffer.indexOf(10) + 1 : 0; // drop the cut-off first line
     while (from < buffer.length) {
       const newline = buffer.indexOf(10, from);
       const to = newline < 0 ? buffer.length : newline;
@@ -48,7 +51,19 @@ async function tail(file: string): Promise<{ lines: unknown[]; places: number[];
       }
       from = to + 1;
     }
-    return { lines, places, mtime: mtimeMs };
+    return { lines, places, mtime: mtimeMs, end: start + buffer.lastIndexOf(10) + 1 };
+  } finally {
+    await handle.close();
+  }
+}
+
+/** The bytes that end at `end`: still the same after a file grew, unless it was written anew. */
+async function markAt(file: string, end: number): Promise<string> {
+  const handle = await open(file, "r");
+  try {
+    const buffer = Buffer.alloc(Math.min(end, 64));
+    await handle.read(buffer, 0, buffer.length, end - buffer.length);
+    return buffer.toString("base64");
   } finally {
     await handle.close();
   }
@@ -195,8 +210,12 @@ const LISTED = 25;
 const OPENED = 100;
 /** Transcripts that belong to a chat, so they are opened only once. */
 const ownedByChat = new Set<string>();
-/** What each transcript said about itself, kept until the file is written again: opening them all reads hundreds of MB. */
-const described = new Map<string, { mtime: number; size: number; about: TranscriptConversation | null }>();
+/** What the lines of a transcript read so far say about it; `end` is where to read on from. */
+type Facts = { end: number; mark?: string; reply?: boolean; aiTitle?: string; summary?: string; first?: string; cwd?: string; asked?: string };
+/** Kept until the file is written again, and then only what was added is read: opening them all reads hundreds of MB. */
+const described = new Map<string, { mtime: number; size: number; about: TranscriptConversation | null; facts: Facts }>();
+/** Enough of a file's end to see that Orca's chat runs it: every line says so. */
+const OWNER_BYTES = 64 * 1024;
 
 /** Terminal conversations from the last few days, skipping the ones Orca's chat owns. */
 export async function conversations(chatNativeIds: Set<string>, claudeHomesFromChat: string[] = []): Promise<TranscriptConversation[]> {
@@ -229,39 +248,55 @@ export async function conversations(chatNativeIds: Set<string>, claudeHomesFromC
 async function describeOnce(c: TranscriptConversation): Promise<TranscriptConversation | null> {
   const kept = described.get(c.file);
   if (kept?.mtime === c.updatedAt && kept.size === c.size) return kept.about;
-  const about = await describe(c);
-  described.set(c.file, { mtime: c.updatedAt, size: c.size, about });
+  // Only what was added is read, unless the file was written anew: then what was read of it no longer holds.
+  const added = kept && c.size > kept.size && (await markAt(c.file, kept.facts.end)) === kept.facts.mark;
+  const { about, facts } = await describe(c, added ? kept.facts : undefined);
+  described.set(c.file, { mtime: c.updatedAt, size: c.size, about, facts });
   return about;
 }
 
-/** Fills in title and folder, or returns null for a transcript with nothing to read or owned by a chat. */
-async function describe(c: TranscriptConversation): Promise<TranscriptConversation | null> {
-  const { lines } = await tail(c.file);
+/** Orca's chat and the SDK sign each line with their `entrypoint`. */
+const fromChat = (lines: ClaudeLine[]) => lines.some((l) => l.entrypoint === "orca" || l.entrypoint?.startsWith("sdk"));
+
+/** Fills in title and folder, or gives null for a transcript with nothing to read or owned by a chat. */
+async function describe(c: TranscriptConversation, kept?: Facts): Promise<{ about: TranscriptConversation | null; facts: Facts }> {
+  // Most of a bot's transcripts belong to chats: their end says so without reading the rest.
+  if (c.kind === "claude" && fromChat((await tail(c.file, 0, OWNER_BYTES)).lines as ClaudeLine[])) {
+    ownedByChat.add(c.file);
+    return { about: null, facts: { end: 0 } };
+  }
+  const { lines, end } = await tail(c.file, kept?.end);
+  const facts: Facts = { ...kept, end, mark: await markAt(c.file, end) };
   if (c.kind === "claude") {
     const typed = lines as ClaudeLine[];
-    if (typed.some((l) => l.entrypoint === "orca" || l.entrypoint?.startsWith("sdk"))) {
+    if (fromChat(typed)) {
       ownedByChat.add(c.file);
-      return null;
+      return { about: null, facts };
     }
-    if (!typed.some((l) => l.type === "assistant")) return null;
-    const title = typed.findLast((l) => l.type === "ai-title")?.aiTitle ?? typed.findLast((l) => l.type === "summary")?.summary;
-    const firstPrompt = typed.map(claudePrompt).find((p) => p);
-    const asked = typed.findLast((l) => claudePrompt(l) !== undefined)?.timestamp;
-    return {
-      ...c,
-      title: title || oneLine(firstPrompt ?? "Claude Code", 80),
-      place: placeOf(typed.find((l) => l.cwd)?.cwd),
-      path: pathOf(typed.find((l) => l.cwd)?.cwd),
-      askedAt: Date.parse(asked ?? "") || 0,
-    };
+    facts.reply ||= typed.some((l) => l.type === "assistant");
+    facts.aiTitle = typed.findLast((l) => l.type === "ai-title")?.aiTitle ?? facts.aiTitle;
+    facts.summary = typed.findLast((l) => l.type === "summary")?.summary ?? facts.summary;
+    facts.first ||= typed.map(claudePrompt).find((p) => p);
+    facts.cwd ||= typed.find((l) => l.cwd)?.cwd;
+    facts.asked = typed.findLast((l) => claudePrompt(l) !== undefined)?.timestamp ?? facts.asked;
+  } else {
+    const typed = lines as CodexLine[];
+    facts.reply ||= typed.some((l) => l.payload?.type === "agent_message");
+    facts.first ||= typed.find((l) => l.payload?.type === "user_message")?.payload?.message;
+    facts.asked = typed.findLast((l) => l.payload?.type === "user_message")?.timestamp ?? facts.asked;
+    // It is the first line, which a long transcript's tail no longer holds.
+    if (facts.reply) facts.cwd ||= (typed.find((l) => l.type === "session_meta") ?? ((await firstLine(c.file)) as CodexLine | undefined))?.payload?.cwd;
   }
-  const typed = lines as CodexLine[];
-  if (!typed.some((l) => l.payload?.type === "agent_message")) return null;
-  // It is the first line, which a long transcript's tail no longer holds.
-  const meta = (typed.find((l) => l.type === "session_meta") ?? ((await firstLine(c.file)) as CodexLine | undefined))?.payload;
-  const firstPrompt = typed.find((l) => l.payload?.type === "user_message")?.payload?.message;
-  const asked = typed.findLast((l) => l.payload?.type === "user_message")?.timestamp;
-  return { ...c, title: oneLine(firstPrompt ?? "Codex", 80), place: placeOf(meta?.cwd), path: pathOf(meta?.cwd), askedAt: Date.parse(asked ?? "") || 0 };
+  if (!facts.reply) return { about: null, facts };
+  const title = c.kind === "claude" ? facts.aiTitle ?? facts.summary : undefined;
+  const about = {
+    ...c,
+    title: title || oneLine(facts.first ?? (c.kind === "claude" ? "Claude Code" : "Codex"), 80),
+    place: placeOf(facts.cwd),
+    path: pathOf(facts.cwd),
+    askedAt: Date.parse(facts.asked ?? "") || 0,
+  };
+  return { about, facts };
 }
 
 export async function replies(c: TranscriptConversation, limit = 30): Promise<Reply[]> {

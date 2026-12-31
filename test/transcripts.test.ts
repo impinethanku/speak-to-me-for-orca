@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -70,4 +70,14 @@ test("a transcript is opened again only after it was written", async () => {
   assert.equal(await title(), "Longer");
   write("Second", new Date(now.getTime() + 1000));
   assert.equal(await title(), "Second");
+});
+
+test("a transcript that grew keeps what its earlier lines said", async () => {
+  const file = join(projects, `${uuid(300)}.jsonl`);
+  const at = "2026-12-14T00:00:01.000Z";
+  writeFileSync(file, lines({ type: "user", cwd: "C:\\work\\app", timestamp: at, message: { content: "Go" } }));
+  const listed = async () => (await conversations(new Set())).find((c) => c.file === file);
+  assert.equal(await listed(), undefined);
+  appendFileSync(file, lines({ type: "assistant", message: { content: [{ type: "text", text: "Hi." }] } }));
+  assert.deepEqual([(await listed())?.title, (await listed())?.askedAt], ["Go", Date.parse(at)]);
 });
