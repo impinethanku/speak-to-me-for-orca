@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test, type TestContext } from "node:test";
@@ -8,7 +8,7 @@ import type { Look, Place } from "../src/sources/chat.ts";
 
 // The modules keep their settings in Orca's data folder; point it and the temp folder at empty ones before loading them.
 process.env.TEMP = process.env.TMP = process.env.TMPDIR = process.env.APPDATA = process.env.ORCA_USER_DATA_PATH = mkdtempSync(join(tmpdir(), "speak-to-me-reading-"));
-const { conversations, replies } = await import("../src/sources/chat.ts");
+const { conversations, replies, revisions } = await import("../src/sources/chat.ts");
 const background = await import("../src/background.ts");
 const { DatabaseSync } = (await import("node:sqlite" as string)) as typeof import("node:sqlite");
 
@@ -179,6 +179,18 @@ test("a reply the reader still holds is read however far back it is", async (t) 
   const from: Place = [9, 0, 9];
   assert.ok(!answers(await tailOfFull({ since: 0, from })).includes("Held answer"));
   assert.ok(answers(await tailOfFull({ since: 0, from, keep: [held, "gone"] })).includes("Held answer"));
+});
+
+test("nothing is read while Orca's database is not written, and a write is seen", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  j.person("S", "One");
+  const past = new Date(Date.now() - 60_000);
+  utimesSync(join(process.env.ORCA_USER_DATA_PATH!, "agent-session-domain.db"), past, past);
+  const first = await revisions();
+  assert.equal(await revisions(), first);
+  j.says("S", "Answer");
+  assert.equal((await revisions()).get("S"), "e:2");
 });
 
 test("the chat list looks into a journal again only when its revision moved", async (t) => {

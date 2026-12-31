@@ -7,7 +7,7 @@
  * can change in any release; everything here fails soft and the panel says so.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { query, together, type Row } from "../sqlite.ts";
@@ -90,8 +90,29 @@ async function readFacts(db: string, chats: Row[]) {
   for (const row of rows) facts.set(String(row.id), { ...row, rev: revs.get(String(row.id)) });
 }
 
+const unwritten = new Map<string, { at: string; value: unknown }>();
+
+/** What `read` gave last time while Orca's database files stay as they were: nothing is read when every chat rests. */
+async function whileUnwritten<T>(key: string, read: () => Promise<T>): Promise<T> {
+  const db = chatDb();
+  const files = [db, `${db}-wal`].map((file) => statSync(file, { bigint: true, throwIfNoEntry: false }));
+  const at = `${db}|${files.map((f) => f && `${f.size}:${f.mtimeNs}`)}`;
+  // Windows' clock moves in steps, so a write right after another can leave the same time: trust only older ones.
+  const settled = files.every((f) => !f || Date.now() - Number(f.mtimeMs) > 1000);
+  const had = unwritten.get(key);
+  if (had?.at === at) return had.value as T;
+  const value = await read();
+  if (settled) unwritten.set(key, { at, value });
+  else unwritten.delete(key);
+  return value;
+}
+
 /** Chats that have at least one reply, most recently active first. */
-export async function conversations(limit = 40): Promise<ChatConversation[]> {
+export const conversations = async (limit = 40): Promise<ChatConversation[]> => [
+  ...(await whileUnwritten(`list:${limit}`, () => together(chatDb(), () => listChats(limit)))),
+];
+
+async function listChats(limit: number): Promise<ChatConversation[]> {
   const db = chatDb();
   const states = await query(
     db,
@@ -330,13 +351,15 @@ export async function lastAsked(sessionId: string): Promise<number> {
 }
 
 /** Every chat's revision in one lookup: session id -> "epoch:last_sequence". */
-export async function revisions(): Promise<Map<string, string>> {
-  const rows = await query(chatDb(), `SELECT session_id, epoch, last_sequence FROM journal_chat_state`);
-  return new Map(rows.map((r) => [String(r.session_id), `${r.epoch}:${r.last_sequence}`]));
-}
+export const revisions = (): Promise<Map<string, string>> =>
+  whileUnwritten("revisions", async () => {
+    const rows = await query(chatDb(), `SELECT session_id, epoch, last_sequence FROM journal_chat_state`);
+    return new Map(rows.map((r) => [String(r.session_id), `${r.epoch}:${r.last_sequence}`]));
+  });
 
 /** Grows with every change to one chat, so polling it costs one indexed lookup. */
-export async function revision(sessionId: string): Promise<string> {
-  const [row] = await query(chatDb(), `SELECT last_sequence, epoch FROM journal_chat_state WHERE session_id = ?`, [sessionId]);
-  return row ? `${row.epoch}:${row.last_sequence}` : "";
-}
+export const revision = (sessionId: string): Promise<string> =>
+  whileUnwritten(`revision:${sessionId}`, async () => {
+    const [row] = await query(chatDb(), `SELECT last_sequence, epoch FROM journal_chat_state WHERE session_id = ?`, [sessionId]);
+    return row ? `${row.epoch}:${row.last_sequence}` : "";
+  });
