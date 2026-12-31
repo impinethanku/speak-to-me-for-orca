@@ -523,14 +523,13 @@ const queue: Queued[] = [];
 /** The queued reply being read, and the ones a play in the panel took over before the panel made a sound. */
 let readingItem: Queued | undefined;
 let interrupted: Queued[] = [];
-/** A look at a local chat that still holds every reply of it waiting here, or being read, so none is left out. */
+/** A look at a local chat that still holds every reply of it waiting here, so none is left out. */
 function lookAt(chat: Chat): Look {
   const last = seen.get(chat.id);
-  const held = [...queue, ...interrupted, ...(readingItem ? [readingItem] : [])].filter((q) => q.chat.id === chat.id);
   return {
     since: startedAt,
     from: last?.epoch === chat.epoch ? last.from : undefined,
-    keep: [...new Set(held.map((q) => q.reply.id.slice(q.reply.conversationId.length + 1)))],
+    keep: [...new Set(queue.filter((q) => q.chat.id === chat.id).map((q) => q.reply.id.slice(q.reply.conversationId.length + 1)))],
   };
 }
 
