@@ -8,7 +8,7 @@ import type { Look, Place } from "../src/sources/chat.ts";
 
 // The modules keep their settings in Orca's data folder; point it and the temp folder at empty ones before loading them.
 process.env.TEMP = process.env.TMP = process.env.TMPDIR = process.env.APPDATA = process.env.ORCA_USER_DATA_PATH = mkdtempSync(join(tmpdir(), "speak-to-me-reading-"));
-const { conversations, replies, revisions } = await import("../src/sources/chat.ts");
+const { conversations, lastAsked, replies, revisions } = await import("../src/sources/chat.ts");
 const background = await import("../src/background.ts");
 const { DatabaseSync } = (await import("node:sqlite" as string)) as typeof import("node:sqlite");
 
@@ -405,6 +405,95 @@ test("the reader tells each look where the last one got to and what it holds", a
     revision = 4;
     await run(1);
     assert.ok(looks.some((look, i) => i > scans && look.from === undefined));
+  } finally {
+    stop();
+  }
+});
+
+test("the list and the last asked time go by the newest message, sent into a running turn or not", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  // More than the newest few that are asked for their time.
+  for (let n = 0; n < 13; n++) (j.person("S", `Question ${n}`), j.says("S", `Answer ${n}`));
+  const [row] = j.db.prepare("SELECT max(sequence) AS n FROM journal_items WHERE prompt = 1").all() as { n: number }[];
+  assert.equal((await conversations())[0].askedAt, row.n * 1_000);
+  const steered = j.person("S", "And this");
+  j.db.prepare("UPDATE journal_items SET prompt = 0 WHERE item_id = ?").run(steered);
+  assert.equal(await lastAsked("S"), (row.n + 2) * 1_000);
+});
+
+test("a long chat is read newest first: the panel by steps, the last asked time through the person's messages", async (t) => {
+  const j = journal(t);
+  j.db.exec(`CREATE INDEX journal_items_visible_position ON journal_items(session_id, epoch, sequence, sequence_index, ordinal) WHERE hidden=0;
+    CREATE INDEX journal_items_user_message ON journal_items(session_id, epoch, ordinal) WHERE hidden=0 AND kind='message' AND message_role='user'`);
+  j.chat("S");
+  j.person("S", "One");
+  j.db.exec("BEGIN");
+  for (let i = 0; i < 1_000; i++) j.tool("S");
+  j.db.exec("COMMIT");
+  j.says("S", "Done");
+  const asked: string[] = [];
+  const { prepare } = DatabaseSync.prototype;
+  t.mock.method(DatabaseSync.prototype, "prepare", function (this: InstanceType<typeof DatabaseSync>, sql: string) {
+    asked.push(sql);
+    return prepare.call(this, sql);
+  });
+  await replies("S", "e");
+  assert.ok(asked.every((sql) => /LIMIT \d+/.test(sql)), asked.join("\n"));
+  asked.length = 0;
+  assert.equal(await lastAsked("S"), 1_000);
+  const plan = prepare.call(j.db, `EXPLAIN QUERY PLAN ${asked[0]}`).all("S", "S").map((r) => String(r.detail));
+  assert.ok(plan.some((line) => line.includes("journal_items_user_message")) && !plan.some((line) => line.includes("visible_position")), plan.join("; "));
+});
+
+test("a chat whose epoch the list learns late is read again", async (t) => {
+  const reader = (await import("../src/background.ts?late-epoch" as string)) as typeof background;
+  const j = journal(t);
+  j.chat("S");
+  let revision = 1;
+  let epoch = "e";
+  const { spoken, run, stop } = listen(reader, {
+    chats: async () => [{ id: "chat:S", epoch, title: "S" }],
+    revisions: async () => new Map([["S", `${revision}`]]),
+  });
+  try {
+    await run(2);
+    // Started over: the revision shows it before the list does.
+    j.person("S", "Again", undefined, "f");
+    j.says("S", "Said after starting over", "f");
+    revision = 2;
+    await run(1);
+    epoch = "f";
+    await run(12);
+    assert.ok(spoken.some((s) => s.includes("Said after starting over")), `${spoken}`);
+  } finally {
+    stop();
+  }
+});
+
+test("a reply found unfinished right before reading is looked at again, its revision unmoved", async (t) => {
+  const reader = (await import("../src/background.ts?unfinished" as string)) as typeof background;
+  const j = journal(t);
+  j.chat("S");
+  let revision = 1;
+  let looks = 0;
+  const { spoken, run, stop } = listen(reader, {
+    chats: async () => [{ id: "chat:S", epoch: "e", title: "S" }],
+    revisions: async () => new Map([["S", `${revision}`]]),
+    chatReplies: async (id: string, e: string, look?: Look) => {
+      const list = await replies(id, e, 30, look);
+      // The second look at the reply is the one made right before it is read.
+      return list.length && ++looks === 2 ? list.map((r) => ({ ...r, ready: false, done: false })) : list;
+    },
+  });
+  try {
+    await run(2);
+    j.person("S", "Go");
+    j.says("S", "Finished after all");
+    j.turn("S", "completed");
+    revision = 2;
+    await run(12);
+    assert.ok(spoken.some((s) => s.includes("Finished after all")), `${spoken}`);
   } finally {
     stop();
   }
