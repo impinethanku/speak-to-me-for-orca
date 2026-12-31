@@ -191,21 +191,19 @@ const earlier = (a: Place, b: Place) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2
 
 /**
  * The message to read a chat from, so that what is read is the end of what a full read gives: the last
- * one at or before everything the look needs, the chat's newest turn item included. Without a look, the
- * one its 3000 newest rows begin under, so both give a long turn's reply the same id. None: read it all.
+ * one at or before everything the look needs, the chat's newest turn item included. None: read it all.
  */
-async function startOf(sessionId: string, epoch: string, look?: Look): Promise<Place | undefined> {
+async function startOf(sessionId: string, epoch: string, look: Look): Promise<Place | undefined> {
   // A reply with no message before it has a made-up id no row holds: only a full read finds it.
-  if (look?.keep?.some((id) => id.endsWith(":head"))) return undefined;
+  if (look.keep?.some((id) => id.endsWith(":head"))) return undefined;
   const db = chatDb();
   const find = async (where: string, params: unknown[], tail = `${BY_PLACE} LIMIT 1`) => {
     const [row] = await query(db, `SELECT sequence, sequence_index, ordinal FROM journal_items WHERE session_id = ? AND epoch = ? AND ${where} ${tail}`, [sessionId, epoch, ...params]);
     return row ? place(row) : undefined;
   };
   const before = (at: Place) => find(`${ASKED} AND (sequence, sequence_index, ordinal) <= (?, ?, ?)`, at);
-  let from = look ? look.from : await find(PARTS, [], `${BY_PLACE} LIMIT 1 OFFSET 2999`);
+  let from = look.from;
   if (!from) {
-    if (!look) return undefined;
     // The first look: from the person's second-to-last message, and from before all that was asked since the start.
     const second = await find(`${ASKED} AND ${byPerson("journal_items")}`, [], `${BY_PLACE} LIMIT 1 OFFSET 1`);
     const old = second && (await find(`${ASKED} AND json_extract(payload_json, '$.observedAt') <= ?`, [look.since]));
@@ -214,29 +212,46 @@ async function startOf(sessionId: string, epoch: string, look?: Look): Promise<P
   }
   const needed = [from, await find(`${COUNTED} AND kind = 'turn'`, [])];
   // By its own key: sorted, SQLite would walk the whole chat to find it.
-  for (const id of look?.keep ?? []) needed.push(await find(`item_id = ?`, [id], ""));
+  for (const id of look.keep ?? []) needed.push(await find(`item_id = ?`, [id], ""));
   const lowest = needed.filter((p): p is Place => !!p).sort(earlier)[0];
   return before(lowest);
 }
 
+/** How many rows a read without a look takes first; each further step takes twice this, so it overshoots little. */
+const STEP = 300;
+
 /**
  * The newest `limit` replies of one chat, oldest first. A reply runs from one of the person's
  * messages to the next; its `turn` item says whether the agent has finished.
+ *
+ * Without a look the chat is read newest first, a step at a time, until it holds `limit` replies and the
+ * newest turn item. It is cut at a message, so a reply has one id however far the read went.
  */
-export async function replies(sessionId: string, epoch: string, limit = 30, look?: Look): Promise<Reply[]> {
-  const start = await startOf(sessionId, epoch, look);
-  // Only rows that matter for reading, from where to start, so a long chat costs the same as a short one.
-  const rows: Row[] = await query(
+export async function replies(sessionId: string, epoch: string, limit = 30, look?: Look, step = STEP, newer: Row[] = []): Promise<Reply[]> {
+  const start = look && (await startOf(sessionId, epoch, look));
+  const below = newer[0] && place(newer[0]);
+  // Only rows that matter for reading, so a long chat costs the same as a short one.
+  const older: Row[] = await query(
     chatDb(),
     // Tool calls only mark where narration ends, so their (large) payloads are not loaded.
     `SELECT item_id, kind, message_role, assistant_prose, lifecycle_state,
             CASE WHEN kind IN ('tool-call', 'diff') THEN NULL ELSE payload_json END AS payload_json,
             sequence, sequence_index, ordinal
        FROM journal_items
-      WHERE session_id = ? AND epoch = ? AND ${PARTS}${start ? " AND (sequence, sequence_index, ordinal) >= (?, ?, ?)" : ""}
-      ORDER BY sequence, sequence_index, ordinal`,
-    [sessionId, epoch, ...(start ?? [])],
+      WHERE session_id = ? AND epoch = ? AND ${PARTS}${start ? " AND (sequence, sequence_index, ordinal) >= (?, ?, ?)" : ""}${below ? " AND (sequence, sequence_index, ordinal) < (?, ?, ?)" : ""}
+      ${BY_PLACE}${look ? "" : ` LIMIT ${step}`}`,
+    [sessionId, epoch, ...(start ?? []), ...(below ?? [])],
   );
+  const read = older.reverse().concat(newer);
+  let rows = read;
+  const more = !look && older.length === step;
+  const further = () => replies(sessionId, epoch, limit, look, 2 * STEP, read);
+  if (more) {
+    // Rows above the first message here belong to a reply whose message is further back.
+    const first = rows.findIndex((r) => r.kind === "message" && r.message_role === "user");
+    if (first < 0 || !rows.some((r) => r.kind === "turn")) return further();
+    rows = rows.slice(first);
+  }
   if (look) {
     // One message of room behind the newest: its last text may still be coming in, a reply before any message included.
     const asked = rows.filter((r) => r.kind === "message" && r.message_role === "user");
@@ -277,9 +292,10 @@ export async function replies(sessionId: string, epoch: string, limit = 30, look
   // the agent is still working at all; auto-read waits for that.
   const newestTurn = rows.findLast((r) => r.kind === "turn");
   const idle = newestTurn ? (parse<Payload>(newestTurn.payload_json)?.body?.state ?? String(newestTurn.lifecycle_state ?? "")) !== "running" : true;
-  return drafts
-    // A turn that is only a question still has something the person must answer.
-    .filter((d) => d.steps.some((s) => s.kind === "text") || d.interrupts.length)
+  // A turn that is only a question still has something the person must answer.
+  const answered = drafts.filter((d) => d.steps.some((s) => s.kind === "text") || d.interrupts.length);
+  if (more && answered.length < limit) return further();
+  return answered
     .slice(-limit)
     .map((d, i, all) => {
       const { answer, full } = summarize(d.steps);

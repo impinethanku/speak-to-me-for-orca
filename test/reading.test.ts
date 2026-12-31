@@ -146,8 +146,9 @@ test("a turn longer than 3000 rows keeps the message it answers", async (t) => {
     assert.deepEqual([last.id, last.answer], [`chat:S:${long}`, "Still going"]);
     assert.ok(last.at > 0);
   }
-  // Without a look the older reply is left out, so a long chat is not read whole.
-  assert.equal((await replies("S", "e")).length, 1);
+  // Without a look the older reply is read only when the panel has room for it.
+  assert.equal((await replies("S", "e", 1)).length, 1);
+  assert.equal((await replies("S", "e")).length, 2);
   // A message sent while it works joins the running turn: its item stays above, 3000 rows and more away.
   j.person("S", "And this");
   j.db.exec("BEGIN");
@@ -158,6 +159,15 @@ test("a turn longer than 3000 rows keeps the message it answers", async (t) => {
     const last = (await replies("S", "e", 30, l)).at(-1)!;
     assert.deepEqual([last.answer, last.idle, last.ready], ["Progress note", false, false]);
   }
+});
+
+test("the panel looks further back until it has its replies", async (t) => {
+  const j = journal(t);
+  j.chat("S");
+  for (const n of [1, 2, 3]) (j.person("S", `Question ${n}`), j.says("S", `Answer ${n}`), j.turn("S", "completed"));
+  // Messages with no reply do not count.
+  for (const n of [4, 5, 6, 7]) (j.person("S", `Question ${n}`), j.turn("S", "interrupted"));
+  assert.deepEqual(answers(await replies("S", "e", 2)), ["Answer 2", "Answer 3"]);
 });
 
 test("a reply the reader still holds is read however far back it is", async (t) => {
