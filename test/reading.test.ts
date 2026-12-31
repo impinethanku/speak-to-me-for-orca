@@ -146,6 +146,18 @@ test("a turn longer than 3000 rows keeps the message it answers", async (t) => {
     assert.deepEqual([last.id, last.answer], [`chat:S:${long}`, "Still going"]);
     assert.ok(last.at > 0);
   }
+  // Without a look the older reply is left out, so a long chat is not read whole.
+  assert.equal((await replies("S", "e")).length, 1);
+  // A message sent while it works joins the running turn: its item stays above, 3000 rows and more away.
+  j.person("S", "And this");
+  j.db.exec("BEGIN");
+  for (let i = 0; i < 3_100; i++) j.tool("S");
+  j.db.exec("COMMIT");
+  j.says("S", "Progress note");
+  for (const l of [undefined, { since: look.since, from: look.next } as Look]) {
+    const last = (await replies("S", "e", 30, l)).at(-1)!;
+    assert.deepEqual([last.answer, last.idle, last.ready], ["Progress note", false, false]);
+  }
 });
 
 test("a reply the reader still holds is read however far back it is", async (t) => {

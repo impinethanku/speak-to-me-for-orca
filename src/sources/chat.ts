@@ -198,12 +198,9 @@ async function startOf(sessionId: string, epoch: string, look?: Look): Promise<P
     return row ? place(row) : undefined;
   };
   const before = (at: Place) => find(`${ASKED} AND (sequence, sequence_index, ordinal) <= (?, ?, ?)`, at);
-  if (!look) {
-    const oldest = await find(PARTS, [], `${BY_PLACE} LIMIT 1 OFFSET 2999`);
-    return oldest && before(oldest);
-  }
-  let from = look.from;
+  let from = look ? look.from : await find(PARTS, [], `${BY_PLACE} LIMIT 1 OFFSET 2999`);
   if (!from) {
+    if (!look) return undefined;
     // The first look: from the person's second-to-last message, and from before all that was asked since the start.
     const second = await find(`${ASKED} AND ${byPerson("journal_items")}`, [], `${BY_PLACE} LIMIT 1 OFFSET 1`);
     const old = second && (await find(`${ASKED} AND json_extract(payload_json, '$.observedAt') <= ?`, [look.since]));
@@ -212,7 +209,7 @@ async function startOf(sessionId: string, epoch: string, look?: Look): Promise<P
   }
   const needed = [from, await find(`${COUNTED} AND kind = 'turn'`, [])];
   // By its own key: sorted, SQLite would walk the whole chat to find it.
-  for (const id of look.keep ?? []) needed.push(await find(`item_id = ?`, [id], ""));
+  for (const id of look?.keep ?? []) needed.push(await find(`item_id = ?`, [id], ""));
   const lowest = needed.filter((p): p is Place => !!p).sort(earlier)[0];
   return before(lowest);
 }
