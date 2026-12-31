@@ -438,12 +438,12 @@ test("a long chat is read newest first: the panel by steps, the last asked time 
     asked.push(sql);
     return prepare.call(this, sql);
   });
-  await replies("S", "e");
-  assert.ok(asked.every((sql) => /LIMIT \d+/.test(sql)), asked.join("\n"));
-  asked.length = 0;
   assert.equal(await lastAsked("S"), 1_000);
   const plan = prepare.call(j.db, `EXPLAIN QUERY PLAN ${asked[0]}`).all("S", "S").map((r) => String(r.detail));
   assert.ok(plan.some((line) => line.includes("journal_items_user_message")) && !plan.some((line) => line.includes("visible_position")), plan.join("; "));
+  asked.length = 0;
+  await replies("S", "e");
+  assert.ok(asked.every((sql) => /LIMIT \d+/.test(sql)), asked.join("\n"));
 });
 
 test("a chat whose epoch the list learns late is read again", async (t) => {
