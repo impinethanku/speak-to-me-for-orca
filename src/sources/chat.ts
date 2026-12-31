@@ -235,9 +235,9 @@ export async function replies(sessionId: string, epoch: string, limit = 30, look
     [sessionId, epoch, ...(start ?? [])],
   );
   if (look) {
-    // One message of room behind the newest: its last text may still be coming in.
+    // One message of room behind the newest: its last text may still be coming in, a reply before any message included.
     const asked = rows.filter((r) => r.kind === "message" && r.message_role === "user");
-    const next = asked.at(-2) ?? asked[0];
+    const next = asked.at(-2) ?? (rows[0] === asked[0] ? asked[0] : undefined);
     look.next = next ? place(next) : look.from;
     if (start && !look.from && asked[0]) look.skipped = parse<Payload>(asked[0].payload_json)?.observedAt;
   }

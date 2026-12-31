@@ -292,8 +292,8 @@ test("the answer to a turn longer than 3000 rows is read aloud", async (t) => {
   }
 });
 
-test("an answer with no message before it is still read after mail comes in while it waits", async (t) => {
-  const reader = (await import(`../src/background.ts?head` as string)) as typeof background;
+for (const late of [false, true]) test(`an answer with no message before it is still read after mail comes in ${late ? "before its text" : "while it waits"}`, async (t) => {
+  const reader = (await import(`../src/background.ts?head${late}` as string)) as typeof background;
   const j = journal(t);
   j.chat("S");
   let revision = 1;
@@ -303,9 +303,13 @@ test("an answer with no message before it is still read after mail comes in whil
   });
   try {
     await run(2);
-    (j.says("S", "Hello first"), j.turn("S", "completed"), (revision = 2));
+    const item = j.says("S", "Hello first");
+    if (late) j.db.exec(`UPDATE journal_items SET assistant_prose = 0 WHERE item_id = '${item}'`);
+    (j.turn("S", late ? "running" : "completed"), (revision = 2));
     await run(1);
     (j.mail("S", "From another agent"), j.turn("S", "running"), (revision = 3));
+    await run(1);
+    if (late) (j.db.exec(`UPDATE journal_items SET assistant_prose = 1 WHERE item_id = '${item}'`), (revision = 4));
     await run(8);
     assert.ok(spoken.some((s) => s.includes("Hello first")), `${spoken}`);
   } finally {
