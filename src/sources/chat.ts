@@ -10,7 +10,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { query, type Row } from "../sqlite.ts";
+import { query, together, type Row } from "../sqlite.ts";
 import { BACKGROUND_RUN_OPENINGS, isBackgroundRun, isSilent, oneLine, pathOf, placeOf, summarize, type Conversation, type Reply, type Step } from "../replies.ts";
 
 /** Orca's data folder. On Windows it is %APPDATA%\\orca and on a Mac ~/Library/Application Support/orca, not ~/.config/orca. */
@@ -227,7 +227,10 @@ const STEP = 300;
  * Without a look the chat is read newest first, a step at a time, until it holds `limit` replies and the
  * newest turn item. It is cut at a message, so a reply has one id however far the read went.
  */
-export async function replies(sessionId: string, epoch: string, limit = 30, look?: Look, step = STEP, newer: Row[] = []): Promise<Reply[]> {
+export const replies = (sessionId: string, epoch: string, limit = 30, look?: Look): Promise<Reply[]> =>
+  together(chatDb(), () => readReplies(sessionId, epoch, limit, look));
+
+async function readReplies(sessionId: string, epoch: string, limit: number, look?: Look, step = STEP, newer: Row[] = []): Promise<Reply[]> {
   const start = look && (await startOf(sessionId, epoch, look));
   const below = newer[0] && place(newer[0]);
   // Only rows that matter for reading, so a long chat costs the same as a short one.
@@ -245,7 +248,7 @@ export async function replies(sessionId: string, epoch: string, limit = 30, look
   const read = older.reverse().concat(newer);
   let rows = read;
   const more = !look && older.length === step;
-  const further = () => replies(sessionId, epoch, limit, look, 2 * STEP, read);
+  const further = () => readReplies(sessionId, epoch, limit, look, 2 * STEP, read);
   if (more) {
     // Rows above the first message here belong to a reply whose message is further back.
     const first = rows.findIndex((r) => r.kind === "message" && r.message_role === "user");

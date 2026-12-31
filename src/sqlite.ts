@@ -48,14 +48,40 @@ const RETRY_MS = 60;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function open(path: string, DatabaseSync: DatabaseSyncCtor): Database {
+  const db = new DatabaseSync(path, { readOnly: true });
+  db.exec("PRAGMA busy_timeout = 2000");
+  return db;
+}
+
+/** The connections `together` holds, by file. */
+const shared = new Map<string, Database>();
+
+/**
+ * Runs `work` with one connection for all its queries of this file: each new one reads the schema again. It is
+ * closed when `work` ends, since on Windows an open one keeps Orca from replacing or removing the file.
+ */
+export async function together<T>(path: string, work: () => Promise<T>): Promise<T> {
+  const DatabaseSync = await nodeSqlite();
+  if (!DatabaseSync || shared.has(path)) return work();
+  const db = open(path, DatabaseSync);
+  shared.set(path, db);
+  try {
+    return await work();
+  } finally {
+    shared.delete(path);
+    db.close();
+  }
+}
+
 async function attempt(path: string, sql: string, params: unknown[], DatabaseSync: DatabaseSyncCtor | null): Promise<Row[]> {
   if (DatabaseSync) {
-    const db = new DatabaseSync!(path, { readOnly: true });
+    const held = shared.get(path);
+    const db = held ?? open(path, DatabaseSync);
     try {
-      db.exec("PRAGMA busy_timeout = 2000");
       return db.prepare(sql).all(...params);
     } finally {
-      db.close();
+      if (!held) db.close();
     }
   }
   let i = 0;
