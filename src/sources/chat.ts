@@ -172,8 +172,10 @@ type Payload = {
     role?: string;
     state?: string;
     blocks?: { type?: string; text?: string }[];
-    from?: unknown;
+    from?: { orchestration?: { messages?: { ownerSourced?: boolean }[] } };
     typedBy?: unknown;
+    origin?: string;
+    automationRun?: { trigger?: string; wait?: unknown };
     question?: string;
     questions?: { question?: string }[];
   };
@@ -197,6 +199,19 @@ const CLOSED_QUESTION = new Set(["resolved", "cancelled"]);
 
 const textOf = (payload: Payload | undefined) =>
   (payload?.body?.blocks ?? []).flatMap((b) => (b.type === "text" && b.text ? [b.text] : [])).join("\n");
+
+/** How Orca words a group turn that another member asked for, not the person. */
+const CALLED_BY_MEMBER = /\n<\/quoted_room_history>\n\n[^\n]* mentioned you with @/;
+
+/** Whether the answer to a message stays unread: see `Reply.quiet`. */
+function isQuiet(text: string, body: Payload["body"]): boolean {
+  // Orca's item mail says when the change it tells of was the person's own.
+  if (body?.from != null) return !body.from.orchestration?.messages?.some((m) => m.ownerSourced);
+  if (body?.typedBy != null) return false;
+  // A wait ("tell me at three", "check again later") runs once, and Run now is the person's: both are read.
+  const run = body?.automationRun;
+  return isBackgroundRun(text) || body?.origin === "connector" || (!!run && !run.wait && run.trigger !== "manual") || CALLED_BY_MEMBER.test(text);
+}
 
 /** A row's place in its chat's journal: sequence, index within it, ordinal. */
 export type Place = [number, number, number];
@@ -307,7 +322,7 @@ async function readReplies(sessionId: string, epoch: string, limit: number, look
     if (start && !look.from && asked[0]) look.skipped = parse<Payload>(asked[0].payload_json)?.observedAt;
   }
 
-  type Draft = { id: string; at: number; prompt: string; fromAgent: boolean; background: boolean; steps: Step[]; turnState?: string; interrupts: string[]; interruptIds: string[] };
+  type Draft = { id: string; at: number; prompt: string; fromAgent: boolean; background: boolean; quiet: boolean; steps: Step[]; turnState?: string; interrupts: string[]; interruptIds: string[] };
   const drafts: Draft[] = [];
   let draft: Draft | undefined;
   for (const row of rows) {
@@ -315,13 +330,13 @@ async function readReplies(sessionId: string, epoch: string, limit: number, look
     if (row.kind === "message" && row.message_role === "user") {
       const text = textOf(payload);
       const fromAgent = payload?.body?.from != null;
-      draft = { id: String(row.item_id), at: payload?.observedAt ?? 0, prompt: oneLine(text), fromAgent, background: isBackgroundRun(text, payload?.body?.typedBy), steps: [], interrupts: [], interruptIds: [] };
+      draft = { id: String(row.item_id), at: payload?.observedAt ?? 0, prompt: oneLine(text), fromAgent, background: isBackgroundRun(text, payload?.body?.typedBy), quiet: isQuiet(text, payload?.body), steps: [], interrupts: [], interruptIds: [] };
       drafts.push(draft);
       continue;
     }
     if (!draft) {
       // The window starts mid-turn: keep its replies under an unnamed prompt.
-      draft = { id: `${sessionId}:head`, at: payload?.observedAt ?? 0, prompt: "", fromAgent: false, background: false, steps: [], interrupts: [], interruptIds: [] };
+      draft = { id: `${sessionId}:head`, at: payload?.observedAt ?? 0, prompt: "", fromAgent: false, background: false, quiet: false, steps: [], interrupts: [], interruptIds: [] };
       drafts.push(draft);
     }
     if (row.kind === "turn") draft.turnState = payload?.body?.state ?? String(row.lifecycle_state ?? "");
@@ -355,7 +370,7 @@ async function readReplies(sessionId: string, epoch: string, limit: number, look
       // Notes written while working: text that a tool call came after, so it won't grow any more.
       const lastTool = d.steps.findLastIndex((s) => s.kind === "tool");
       const notes = d.steps.slice(0, Math.max(0, lastTool)).flatMap((s) => (s.kind === "text" && s.text.trim() ? [s.text.trim()] : []));
-      return { id: `chat:${sessionId}:${d.id}`, conversationId: `chat:${sessionId}`, at: d.at, prompt: d.prompt, fromAgent: d.fromAgent, ...(d.background ? { background: true } : {}), answer, full, done, idle, ready, notes, interrupts: d.interrupts.length ? d.interrupts : undefined, interruptIds: d.interrupts.length ? d.interruptIds : undefined };
+      return { id: `chat:${sessionId}:${d.id}`, conversationId: `chat:${sessionId}`, at: d.at, prompt: d.prompt, fromAgent: d.fromAgent, ...(d.background ? { background: true } : {}), ...(d.quiet ? { quiet: true } : {}), answer, full, done, idle, ready, notes, interrupts: d.interrupts.length ? d.interrupts : undefined, interruptIds: d.interrupts.length ? d.interruptIds : undefined };
     })
     .filter((r) => !isSilent(r.answer));
 }

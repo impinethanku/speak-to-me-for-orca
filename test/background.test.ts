@@ -1870,7 +1870,7 @@ async function pairedChat(now: number, during: (at: {
   run: (seconds: number) => Promise<void>;
   servers: (names: string[]) => void;
   tell: (rev: string, ...answers: string[]) => void;
-  state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; fail?: (why?: string) => void };
+  state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; title?: string; fail?: (why?: string) => void };
   spoken: string[];
   logs: string[];
 }) => Promise<void>) {
@@ -1882,7 +1882,7 @@ async function pairedChat(now: number, during: (at: {
     }
   };
   const id = `remote:${encodeURIComponent("My Server: 1")}:kept-${now}`;
-  const state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; fail?: (why?: string) => void } = { listed: true, ready: true, unreadable: false, voice: true, epoch: 1 };
+  const state: { listed: boolean; ready: boolean; unreadable: boolean; voice: boolean; epoch: number; title?: string; fail?: (why?: string) => void } = { listed: true, ready: true, unreadable: false, voice: true, epoch: 1 };
   const spoken: string[] = [];
   const logs: string[] = [];
   let rev = "1";
@@ -1893,7 +1893,7 @@ async function pairedChat(now: number, during: (at: {
   };
   tell("1", "Old.");
   background.start({
-    chats: async () => (state.listed ? [{ id, epoch: `remote:${state.epoch}`, title: "Paired" }] : []),
+    chats: async () => (state.listed ? [{ id, epoch: `remote:${state.epoch}`, title: state.title ?? "Paired" }] : []),
     revisions: async () => new Map(state.listed ? [[id, rev]] : []),
     chatReplies: async () => {
       if (state.unreadable) throw new Error("no answer");
@@ -2134,17 +2134,20 @@ test("a reply still being written is read when it is done after a listing that f
     assert.deepEqual(spoken.slice(1), ["From Paired. Next."]);
   }));
 
-test("the person's reply, note and question are read; an agent's and a run Orca started itself are not", async () => {
+test("the person's reply, note and question are read; of a quiet reply only the question, and nothing of a run Orca started itself", async () => {
   const working = { ready: false, done: false, idle: false, answer: "", full: "" };
   const turns: [kind: string, turn: Partial<Reply>, heard: RegExp][] = [
     ["answer", { answer: "The answer." }, /The answer\./],
     ["note", { ...working, notes: ["Halfway there."] }, /Halfway there\./],
     ["question", { ...working, interrupts: ["Shall I go on?"] }, /Shall I go on\?/],
+    ["question in the answer", { answer: "Done. Shall I go on?", interrupts: ["Shall I go on?"] }, /Shall I go on\?/],
   ];
-  const senders: [name: string, from: Partial<Reply>, read: boolean][] = [
-    ["the person", {}, true],
-    ["another agent", { fromAgent: true }, false],
-    ["Orca itself", { background: true }, false],
+  const all = ["answer", "note", "question", "question in the answer"];
+  const senders: [name: string, from: Partial<Reply>, read: string[]][] = [
+    ["the person", {}, all],
+    // Not read by itself, so a question its answer repeats is heard nowhere else.
+    ["another agent", { fromAgent: true, quiet: true }, ["question", "question in the answer"]],
+    ["Orca itself", { background: true, quiet: true }, []],
   ];
   let n = 0;
   for (const [name, from, read] of senders) {
@@ -2155,13 +2158,22 @@ test("the person's reply, note and question are read; an agent's and a run Orca 
         await run(2);
         answer({ ...reply(id, "1"), ...turn, ...from });
         await run(9);
-        if (!read) return assert.deepEqual(spoken, [], `${name}, ${kind}`);
+        if (!read.includes(kind)) return assert.deepEqual(spoken, [], `${name}, ${kind}`);
         assert.equal(spoken.length, 1, `${name}, ${kind}`);
         assert.match(spoken[0], heard);
       });
     }
   }
 });
+
+test("a Look around chat on a paired server stays unread: nothing tells whether the person wrote in it", () =>
+  pairedChat(339_000_000, async ({ run, tell, state, spoken }) => {
+    state.title = "Look around";
+    await run(6);
+    tell("2", "Old.", "Three suggestions.");
+    await run(9);
+    assert.deepEqual(spoken, []);
+  }));
 
 test("the shortcut reads the person's latest reply past a run's, and a run's when the chat holds nothing else", async () => {
   const mine = { ...reply("LR", "1"), answer: "Mine.", full: "Mine." };

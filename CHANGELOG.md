@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- What is read by itself now follows who the answer is for. No longer read, progress notes included: answers to automations that run on a schedule or from a webhook or GitHub, answers to what you send from Telegram, and what a bot says in a group chat because another bot called it.
+- Now read: a question an agent asks you after another agent's mail, the answer to what you wrote or changed on an item, and the answer to what you write in a "Look around" chat on this computer.
+- On paired servers, answers to mail between agents are no longer read. When an agent worked very long after such a mail, its answer may still be.
+
 ## 1.6.3
 
 - Speak to Me reads far less while it waits for replies. With about 2,300 chats it went from 47 MB a second to between 0.3 and 1.3 with the panel closed, depending on how many chats are being written, measured on Windows.

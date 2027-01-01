@@ -1103,9 +1103,24 @@ test("a paired server's tidy-up and look around are marked as runs, and keep the
   const entries = sent.flatMap((text) => [{ kind: "message", role: "user", text }, { kind: "message", role: "assistant", text: "Done." }]);
   const replies = toReplies(chat, read(entries));
   assert.deepEqual(replies.map((r) => r.background === true), [true, true, false]);
+  assert.deepEqual(replies.map((r) => r.quiet === true), [true, true, false]);
   assert.deepEqual(
     replies.map((r) => r.id),
     sent.map((text) => `${chat.id}:${createHash("sha256").update(`${text}\0Done.`).digest("hex").slice(0, 16)}`),
   );
   assert.equal(latestReplies(chat, read(entries.slice(0, 2)))[0].background, true);
+});
+
+test("reading table 13: a paired server's bot mail is an agent's and not read by itself; an item the person wrote on is", () => {
+  const cases: [text: string, mail: boolean][] = [
+    ["──── From: BOT:JUN (bot:jun) (status) ────\nSubject: Booked", true],
+    ["[Orca: 2 messages, oldest first; a later message from the same sender may supersede an earlier one.]\n\n──── From: BOT:JUN (bot:jun) (status) ────", true],
+    ["You have 1 orchestration message (msg_1). Run `orca orchestration check`.", true],
+    ["You are working inside Orca, a multi-agent IDE.", true],
+    ['──── From: ORCA:ITEMS (orca:items) (status) ────\nSubject: Orca checked back (item 7 "Trip")', true],
+    ['──── From: ORCA:ITEMS (orca:items) (status) ────\nSubject: Your owner commented (item 7 "Trip")', false],
+    ["What does ──── From: mean?", false],
+  ];
+  const replies = toReplies(chat, read(cases.flatMap(([text]) => [{ kind: "message", role: "user", text }, { kind: "message", role: "assistant", text: "Done." }])));
+  assert.deepEqual(replies.map((r) => [r.fromAgent, r.quiet === true]), cases.map(([, mail]) => [mail, mail]));
 });

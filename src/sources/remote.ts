@@ -123,6 +123,12 @@ export function conversations(environment: string, agents: RemoteAgent[]): Remot
 const hashOf = (...parts: string[]) => createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 16);
 const isPrompt = (entry: RemoteEntry) => entry.kind === "message" && entry.role === "user";
 
+/**
+ * How Orca words what another agent sends: mail, several at once, a notice of mail, a worker's task. The CLI does not
+ * say who wrote a message, so only the words tell. Mail about what the person did to an item is theirs.
+ */
+const AGENT_MAIL = /^(?:──── From: (?!ORCA:ITEMS [^\n]*\nSubject: Your owner )|\[Orca: \d+ messages, |You have \d+ orchestration message|You are working inside Orca, )/;
+
 type Turn = { prompt: string; steps: Step[]; answer: string; full: string; hash: string; turn: number; finished: boolean };
 
 /**
@@ -177,8 +183,9 @@ export function toReplies(conversation: RemoteConversation, read: RemoteRead): R
         conversationId: conversation.id,
         at: conversation.updatedAt,
         prompt: oneLine(t.prompt),
-        fromAgent: false,
+        fromAgent: AGENT_MAIL.test(t.prompt),
         ...(isBackgroundRun(t.prompt) ? { background: true } : {}),
+        ...(AGENT_MAIL.test(t.prompt) || isBackgroundRun(t.prompt) ? { quiet: true } : {}),
         answer: t.answer,
         full: t.full,
         done: t.finished,

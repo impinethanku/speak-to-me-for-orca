@@ -35,6 +35,8 @@ export type Reply = {
   fromAgent: boolean;
   /** Orca chats, here or on a paired server: a run Orca started itself, such as a memory tidy-up, not the person. */
   background?: boolean;
+  /** Orca chats, here or on a paired server: what it answers was not said by the person here, so only its questions are read by themselves. */
+  quiet?: boolean;
   /** The answer: the agent's text after its last tool call. */
   answer: string;
   /** Everything the agent wrote in the turn, progress notes between tool calls included. */
