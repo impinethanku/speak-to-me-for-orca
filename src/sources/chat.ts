@@ -378,9 +378,12 @@ async function readReplies(sessionId: string, epoch: string, limit: number, look
     .filter((r) => !isSilent(r.answer));
 }
 
-/** When the person last wrote in a chat (agent mail and what Orca sends by itself excluded), in ms; 0 if never. */
+/**
+ * When the person last wrote in a chat (agent mail and what Orca sends by itself excluded), in ms; 0 if never. From
+ * Telegram does not count: that answer is not read, so it must not cost the person the one that is.
+ */
 export async function lastAsked(sessionId: string): Promise<number> {
-  const mine = `u.hidden = 0 AND u.kind = 'message' AND u.message_role = 'user' AND ${byPerson("u")}`;
+  const mine = `u.hidden = 0 AND u.kind = 'message' AND u.message_role = 'user' AND ${byPerson("u")} AND json_extract(u.payload_json, '$.body.origin') IS NOT 'connector'`;
   const at = "json_extract(u.payload_json, '$.observedAt') AS at";
   // Newest first through the index of the person's messages, so a long chat's older ones stay closed.
   const [row] = await query(

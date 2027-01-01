@@ -1144,3 +1144,71 @@ test("on a paired server mail, a member's call and a run of Orca's are not the p
   const third = follow(chat, slid, second);
   assert.deepEqual([slid.before, third.told], [2, second.told + 1]);
 });
+
+const remoteMail = "──── From: BOT:JUN (bot:jun) (status) ────\nSubject: Booked";
+const quietLater: [name: string, text: string, seconds: number][] = [
+  ["mail 1 s after it", remoteMail, 1],
+  ["mail 9 s after it", remoteMail, 9],
+  ["mail 25 s after it", remoteMail, 25],
+  ["another member's call 5 s after it", memberCall, 5],
+];
+for (const [i, [name, text, seconds]] of quietLater.entries())
+  test(`a paired server's answer to the person is read once and to its end: ${name}`, () => {
+    const id = `later-${i}`;
+    const server = servers({ A: [remoteAgent(id)] });
+    let entries: RemoteRead["entries"] = turn("Hi", "Old.");
+    let rev = 1;
+    const write = (more: RemoteRead["entries"], state: string) => {
+      entries = [...entries, ...more];
+      server.reads[id] = read(entries, state);
+      server.listed.A = [{ ...remoteAgent(id, ++rev), state }];
+    };
+    server.reads[id] = read(entries);
+    return reader(server, 400_000_000 + i * 1_000_000, async ({ run, spoken }) => {
+      await run(25);
+      write([ask("How many?")], "working");
+      await run(15);
+      write([say("Three are left.")], "done");
+      await run(seconds);
+      write([{ kind: "message", role: "user", text }], "working");
+      // It does not wait for the other's turn to end.
+      await run(40);
+      assert.deepEqual(spoken, ["From Remote bot. Three are left."]);
+      write([say("Noted.")], "done");
+      await run(25);
+      assert.equal(spoken.length, 1);
+      assert.equal(background.readingNow(), true);
+      // The person's message slides out of the read while the agent works on for the other: nothing is read again.
+      background.stopReading();
+      entries = entries.slice(3);
+      write([tool()], "working");
+      await run(25);
+      assert.equal(spoken.length, 1);
+    });
+  });
+
+test("a paired server's turn that mail joins is still answered aloud, and its progress note is not read as the answer", () => {
+  const server = servers({ A: [remoteAgent("joined")] });
+  const asked = [...turn("Hi", "Old."), ask("How many?"), say("Let me look."), tool()];
+  const mailed = [...asked, ask(remoteMail)];
+  server.reads.joined = read(turn("Hi", "Old."));
+  return reader(server, 410_000_000, async ({ run, spoken }) => {
+    await run(25);
+    for (const [i, entries] of [asked, mailed].entries()) {
+      server.reads.joined = read(entries, "working");
+      server.listed.A = [{ ...remoteAgent("joined", i + 2), state: "working" }];
+      await run(20);
+    }
+    assert.deepEqual(spoken, []);
+    server.reads.joined = read([...mailed, say("Three are left.")]);
+    server.listed.A = [remoteAgent("joined", 4)];
+    await run(25);
+    assert.deepEqual(spoken, ["From Remote bot. Three are left."]);
+  });
+});
+
+test("a paired server's memory tidy-up stays quiet after a turn that was cut short, and so does mail after a bot's", () => {
+  const entries = [ask("How many?"), tool(), ...turn("Tidy-up: tidy your memory", "Done.")];
+  assert.equal(toReplies(chat, read(entries))[0].quiet, true);
+  assert.equal(toReplies(chat, read([ask(remoteMail), tool(), ...turn(remoteMail, "Done.")]))[0].quiet, true);
+});

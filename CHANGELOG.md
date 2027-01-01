@@ -4,7 +4,8 @@
 
 - What is read by itself now follows who the answer is for. No longer read, progress notes included: answers to automations that run on a schedule or from a webhook or GitHub, answers to what you send from Telegram, and what a bot says in a group chat because another bot called it.
 - Now read: a question an agent asks you after another agent's mail, the answer to what you wrote or changed on an item, and the answer to what you write in a "Look around" chat on this computer.
-- On paired servers, answers to mail between agents, and what a bot says because another bot called it in a group chat, are no longer read. When an agent worked very long after such a mail, its answer may still be.
+- On paired servers, answers to mail between agents, and what a bot says because another bot called it in a group chat, are no longer read. When an agent worked very long after such a mail, or the mail came while it was still working for you, its answer may still be.
+- Fixed: the answer to you was dropped or cut off when another bot called that bot in a group chat, or mail came in a chat on a paired server, before it was read to its end. A message you send from Telegram no longer does that either.
 
 ## 1.6.3
 

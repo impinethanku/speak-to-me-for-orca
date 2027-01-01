@@ -246,9 +246,10 @@ async function writing(id: string, during: (at: { ask: (sent: Sent, turn?: strin
 }
 
 const called = room(`Jun mentioned you with @Mina in its reply, asking you to take a turn.\n\n${original}`, said);
-for (const seconds of [1, 2, 3, 4, 5, 6, 7, 8])
-  test(`the answer to the person is read to its end when another member calls the bot ${seconds} s after it`, async (t) => {
-    const id = `CALL${seconds}`;
+const quietLater = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((seconds) => [["another member's call", called, seconds], ["a Telegram message", { text: "And from here?", origin: "connector" }, seconds]] as [string, Sent, number][]);
+for (const [by, sent, seconds] of quietLater)
+  test(`the answer to the person is read to its end with ${by} ${seconds} s after it`, async (t) => {
+    const id = `${by}${seconds}`;
     await orcaData(t, [{ id, sent: [{ text: "Hi", answer: "" }] }]);
     const { readingNow } = await import("../src/background.ts");
     await listening(id, ({ run, spoken }) =>
@@ -257,7 +258,7 @@ for (const seconds of [1, 2, 3, 4, 5, 6, 7, 8])
         ask(room(original));
         finish(begin(), "The noodle place.");
         await run(seconds);
-        ask(called);
+        ask(sent);
         const turn = begin();
         await run(4);
         finish(turn, "I agree with Jun.");
@@ -380,14 +381,14 @@ test("without a folder from Orca, a Mac's data folder is the one in Application 
 });
 
 // The reader stops when the person has written since it began: `lastAsked` is what it goes by.
-test("a message arriving while a reply is read stops it only when the person sent it", async (t) => {
+test("a message arriving while a reply is read stops it only when the person sent it from Orca", async (t) => {
   const cases: [name: string, sent: Sent, stops: boolean][] = [
     ["an automation", { text: "Check the board", origin: "automation-run" }, false],
     ["carrying on after a restart", { text: "Continue where you left off", origin: "restart-continuation" }, false],
     ["another bot's mail", { text: "Here is the report.", from: { id: "bot:helper" } }, false],
     ["the person at the computer", { text: "Stop, do this", typedBy: { by: "host" } }, true],
     ["the person on the phone", { text: "Stop, do this", typedBy: { by: "device" } }, true],
-    ["the person on Telegram", { text: "Stop, do this", origin: "connector" }, true],
+    ["the person on Telegram, whose answer is not read", { text: "Stop, do this", origin: "connector" }, false],
     ["a message with no mark at all, as in a group room", { text: "Stop, do this" }, true],
   ];
   await orcaData(t, cases.map(([name, sent]) => ({ id: name, sent: [{ text: "Go", typedBy: { by: "host" } }, sent] })));

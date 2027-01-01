@@ -132,32 +132,40 @@ const isMail = (text: string) => AGENT_MAIL.test(text) && !OWNER_ITEM.test(text)
 /** `Reply.quiet`, as far as the words tell. */
 const isQuiet = (text: string) => isMail(text) || isBackgroundRun(text) || CALLED_BY_MEMBER.test(text);
 
-type Turn = { prompt: string; steps: Step[]; answer: string; full: string; hash: string; turn: number; finished: boolean };
+/** `at`: where it starts in the entries. */
+type Draft = { prompt: string; steps: Step[]; turn: number; quiet: boolean; at: number };
+type Turn = Draft & { answer: string; full: string; hash: string; finished: boolean };
 
 /**
- * The CLI's entries as turns. They come in conversation order, oldest first, and are split at each
- * user message, the way `sources/chat.ts` splits a journal. `turn` counts the person's messages
- * in the chat, also those before the read.
+ * The CLI's entries split at each user message, the way `sources/chat.ts` splits a journal. They come in
+ * conversation order, oldest first. `turn` counts the person's messages in the chat, also those before the read.
  */
-function turnsOf(conversation: RemoteConversation, read: RemoteRead): Turn[] {
-  const ready = (read.state ?? conversation.state) === "done";
-  type Draft = { prompt: string; steps: Step[]; turn: number };
+function draftsOf(read: RemoteRead): Draft[] {
   const drafts: Draft[] = [];
   let draft: Draft | undefined;
   let asked = read.before ?? 0;
-  for (const entry of read.entries ?? []) {
+  for (const [at, entry] of (read.entries ?? []).entries()) {
     if (isPrompt(entry)) {
-      draft = { prompt: entry.text ?? "", steps: [], turn: ++asked };
+      const prompt = entry.text ?? "";
+      // The agent was not done answering the person: mail that comes then joins that turn, and its answer is the person's too.
+      const joins: boolean = draft?.quiet === false && draft.steps.at(-1)?.kind !== "text" && !isBackgroundRun(prompt);
+      draft = { prompt, steps: [], turn: ++asked, quiet: !joins && isQuiet(prompt), at };
       drafts.push(draft);
     } else if (entry.kind === "message" && entry.role === "assistant") {
-      if (!draft) drafts.push((draft = { prompt: "", steps: [], turn: asked }));
+      if (!draft) drafts.push((draft = { prompt: "", steps: [], turn: asked, quiet: false, at }));
       if (entry.text?.trim()) draft.steps.push({ kind: "text", text: entry.text });
     } else if (entry.kind === "tool") {
-      if (!draft) drafts.push((draft = { prompt: "", steps: [], turn: asked }));
+      if (!draft) drafts.push((draft = { prompt: "", steps: [], turn: asked, quiet: false, at }));
       draft.steps.push({ kind: "tool" });
     }
   }
-  return drafts
+  return drafts;
+}
+
+/** The turns that have an answer. */
+function turnsOf(conversation: RemoteConversation, read: RemoteRead): Turn[] {
+  const ready = (read.state ?? conversation.state) === "done";
+  return draftsOf(read)
     .filter((d) => d.steps.some((s) => s.kind === "text"))
     .map((d, index, all) => {
       const { answer, full } = summarize(d.steps);
@@ -188,7 +196,7 @@ export function toReplies(conversation: RemoteConversation, read: RemoteRead): R
         prompt: oneLine(t.prompt),
         fromAgent: isMail(t.prompt),
         ...(isBackgroundRun(t.prompt) ? { background: true } : {}),
-        ...(isQuiet(t.prompt) ? { quiet: true } : {}),
+        ...(t.quiet ? { quiet: true } : {}),
         answer: t.answer,
         full: t.full,
         done: t.finished,
@@ -198,8 +206,13 @@ export function toReplies(conversation: RemoteConversation, read: RemoteRead): R
   );
 }
 
-/** Auto-read only wants the newest turn; older ones are history for the panel. */
+/** Auto-read only wants the newest turn that is not quiet; older ones are history for the panel. */
 export function latestReplies(conversation: RemoteConversation, read: RemoteRead): Reply[] {
+  const drafts = draftsOf(read);
+  const own = drafts.findLastIndex((d) => !d.quiet);
+  // Quiet turns after it are left out. Not when its message has slid out of the read: the reply would get another id and be read again.
+  const next = drafts[own]?.prompt ? drafts[own + 1] : undefined;
+  if (next) read = { ...read, entries: read.entries.slice(0, next.at), state: "done" };
   const entries = [...(read.entries ?? [])];
   const lastUser = entries.findLastIndex(isPrompt);
   // The person asked again but the agent has not answered yet: the previous answer is old news.
