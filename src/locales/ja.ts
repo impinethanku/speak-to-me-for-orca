@@ -237,7 +237,7 @@ export const ja: Record<MessageKey, string> = {
   "errors.noSound": "音が出ていません、サウンドデバイスを確認してください",
   "errors.afplayMissing": "afplay が見つかりません",
   "errors.ffmpegMissing": "ffplay が見つかりません：この音声を聞くには ffmpeg をインストールして Orca を再起動してください",
-  "errors.playerMissing": "ffplay もシステムのオーディオプレーヤーも見つかりません",
+  "errors.playerMissing": "ffplay もシステムのオーディオプレーヤーも見つかりません：ffmpeg をインストールしてください",
   "errors.serviceNoAnswer": "音声サービスが応答しませんでした",
   "errors.serviceUnreachable": "音声サービスに接続できませんでした",
   "errors.serviceStopped": "音声サービスが応答しなくなりました",

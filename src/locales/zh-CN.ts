@@ -238,7 +238,7 @@ export const zhCN: Record<MessageKey, string> = {
   "errors.noSound": "没有声音，请检查音频设备",
   "errors.afplayMissing": "未找到 afplay",
   "errors.ffmpegMissing": "未找到 ffplay：要听到这个声音，请安装 FFmpeg 并重启 Orca",
-  "errors.playerMissing": "未找到 ffplay 或系统音频播放器",
+  "errors.playerMissing": "未找到 ffplay 或系统音频播放器：请安装 FFmpeg",
   "errors.serviceNoAnswer": "语音服务没有响应",
   "errors.serviceUnreachable": "无法连接语音服务",
   "errors.serviceStopped": "语音服务停止了响应",

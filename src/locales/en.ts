@@ -236,7 +236,7 @@ export const en = {
   "errors.noSound": "no sound came out, check the sound device",
   "errors.afplayMissing": "afplay was not found",
   "errors.ffmpegMissing": "ffplay was not found: install ffmpeg and restart Orca to hear this voice",
-  "errors.playerMissing": "ffplay or a system audio player was not found",
+  "errors.playerMissing": "ffplay or a system audio player was not found: install ffmpeg",
   "errors.serviceNoAnswer": "Speech service did not answer",
   "errors.serviceUnreachable": "Could not reach the speech service",
   "errors.serviceStopped": "Speech service stopped answering",

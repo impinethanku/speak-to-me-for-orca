@@ -237,7 +237,7 @@ export const es: Record<MessageKey, string> = {
   "errors.noSound": "no salió ningún sonido, revisa el dispositivo de audio",
   "errors.afplayMissing": "no se encontró afplay",
   "errors.ffmpegMissing": "no se encontró ffplay: instala ffmpeg y reinicia Orca para oír esta voz",
-  "errors.playerMissing": "no se encontró ffplay ni un reproductor de audio del sistema",
+  "errors.playerMissing": "no se encontró ffplay ni un reproductor de audio del sistema: instala ffmpeg",
   "errors.serviceNoAnswer": "El servicio de voz no respondió",
   "errors.serviceUnreachable": "No se pudo conectar con el servicio de voz",
   "errors.serviceStopped": "El servicio de voz dejó de responder",

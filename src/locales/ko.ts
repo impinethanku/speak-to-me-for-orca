@@ -237,7 +237,7 @@ export const ko: Record<MessageKey, string> = {
   "errors.noSound": "소리가 안 납니다. 소리 장치를 확인하세요.",
   "errors.afplayMissing": "afplay를 찾을 수 없습니다.",
   "errors.ffmpegMissing": "ffplay를 찾을 수 없습니다. FFmpeg를 설치하고 Orca를 다시 시작하세요.",
-  "errors.playerMissing": "ffplay나 시스템 재생기를 찾을 수 없습니다.",
+  "errors.playerMissing": "ffplay나 시스템 재생기를 찾을 수 없습니다. FFmpeg를 설치하세요.",
   "errors.serviceNoAnswer": "음성 서비스가 응답하지 않습니다.",
   "errors.serviceUnreachable": "음성 서비스에 연결할 수 없습니다.",
   "errors.serviceStopped": "음성 서비스가 응답을 멈췄습니다.",

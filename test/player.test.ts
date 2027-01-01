@@ -6,6 +6,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { translate } from "../src/i18n.ts";
+import type { MessageKey } from "../src/locales/en.ts";
 import { ko } from "../src/locales/ko.ts";
 import { filePlayer, fixturePlayer, PlayerError, type Player } from "../src/player.ts";
 
@@ -261,6 +263,27 @@ test("on Windows without ffplay, an offline voice's WAV says to install FFmpeg",
   t.after(() => (t.mock.restoreAll(), syncBuiltinESMExports()));
   const { playOnce } = await import("../src/player.ts");
   await assert.rejects(playOnce(Buffer.from("RIFF....WAVE"), undefined, new AbortController().signal, "wav"), { key: "errors.ffmpegMissing" });
+});
+
+test("on Linux without any player, an offline voice's WAV says to install FFmpeg in every language", async (t) => {
+  // The player module looks at the system as it loads, so a copy of its own is loaded as on Linux.
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...platform, value: "linux" });
+  const tried: string[] = [];
+  t.mock.method(childProcess, "spawn", (exe: string) => {
+    tried.push(exe);
+    const child = Object.assign(new EventEmitter(), { kill: () => true });
+    process.nextTick(() => child.emit("error", new Error("ENOENT")));
+    return child;
+  });
+  syncBuiltinESMExports();
+  t.after(() => (Object.defineProperty(process, "platform", platform), t.mock.restoreAll(), syncBuiltinESMExports()));
+  const linux = "../src/player.ts?linux";
+  const { playOnce } = (await import(linux)) as typeof import("../src/player.ts");
+  const error = await playOnce(Buffer.from("RIFF....WAVE"), undefined, new AbortController().signal, "wav").then(() => assert.fail("it played"), (e: { key: MessageKey }) => e);
+  assert.ok(tried.includes("aplay"));
+  const install = { en: /install ffmpeg/, ko: /FFmpeg를 설치/, ja: /ffmpeg をインストール/, "zh-CN": /安装 FFmpeg/, es: /instala ffmpeg/, fr: /installez ffmpeg/, de: /installiere ffmpeg/ } as const;
+  for (const [locale, words] of Object.entries(install)) assert.match(translate(locale as keyof typeof install, error.key), words, locale);
 });
 
 test("on Windows without ffplay, an online voice's streamed MP3 says to install FFmpeg", { skip: process.platform !== "win32" }, async (t) => {
