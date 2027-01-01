@@ -138,7 +138,7 @@ test("the status bar says why a reply was not read with one mark after the reaso
   assert.deepEqual(said, [
     "The last reply was not read: Enter a GPT-SoVITS server URL that starts with http:// or https://. Press the shortcut for the latest reply to try again.",
     "上一条回复未能朗读：请填写以 http:// 或 https:// 开头的 GPT-SoVITS 服务器地址。请按“朗读最新回复”的快捷键重试。",
-    "마지막 답을 읽지 못했습니다: http:// 또는 https://로 시작하는 GPT-SoVITS 서버 주소를 입력하세요. 들으려면 마지막 답 읽기 단축키를 누르세요.",
+    "답을 읽지 못했습니다: http:// 또는 https://로 시작하는 GPT-SoVITS 서버 주소를 입력하세요. 들으려면 그 채팅에서 마지막 답 읽기 단축키를 누르세요.",
     "最後の返信を読み上げられませんでした：http:// または https:// で始まる GPT-SoVITS サーバーの URL を入力してください。もう一度試すには、最新の返信のショートカットを押してください。",
     "La última respuesta no se leyó: Indica una URL del servidor de GPT-SoVITS que empiece por http:// o https://. Pulsa el atajo de la respuesta más reciente para volver a intentarlo.",
     "La dernière réponse n'a pas été lue\u00a0: Indiquez une URL du serveur GPT-SoVITS qui commence par http:// ou https://. Appuyez sur le raccourci de la dernière réponse pour réessayer.",
