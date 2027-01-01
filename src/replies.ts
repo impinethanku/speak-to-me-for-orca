@@ -83,6 +83,11 @@ export const BACKGROUND_RUN_OPENINGS = ["Tidy-up: tidy your memory", "Look aroun
  */
 export const isBackgroundRun = (text: string, typedBy?: unknown) => typedBy == null && BACKGROUND_RUN_OPENINGS.some((opening) => text.startsWith(opening));
 
+/** How Orca words a group turn that another member asked for, not the person. */
+export const CALLED_BY_MEMBER = /\n<\/quoted_room_history>\n\n[^\n]* mentioned you with @/;
+/** How Orca words the mail about what the person did to an item. */
+export const OWNER_ITEM = /^──── From: ORCA:ITEMS [^\n]*\nSubject: Your owner /;
+
 /** The newest finished reply to the person, else their newest; a run's only when the chat holds nothing else. */
 export function latestReply(replies: Reply[], finished: (reply: Reply) => boolean): Reply | undefined {
   const own = replies.filter((r) => !r.background);

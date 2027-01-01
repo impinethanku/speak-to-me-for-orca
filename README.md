@@ -31,7 +31,7 @@ It runs on Windows, Mac and Linux. Microsoft's online voices work on all three p
 - **The first reply too.** A brand-new chat is read from its very first answer, even a quick one.
 - **One at a time.** Replies from other chats wait their turn.
 - **Never twice.** A reply you have already heard, or one you have moved past by sending another message, will not play automatically again. While you play one in the panel, the rest wait.
-- **Not the noise.** Links, commit hashes, IDs, arrows and emoji are left out, and so is a line that only holds links or files. You can turn links and IDs back on. A link's words are still read when they say something; only its address, a file name or words like "open" and "view" are left out. A line that only links to a page on your own computer or home network is skipped too. Code gets a short mention and a path is cut to its file name. What bots say to each other isn't read, and neither are answers to automations that run on a schedule or from a webhook or GitHub, answers to what you send from Telegram, or Orca's own memory tidy-ups and "Look around" suggestions. One-time reminders and your comments on items are answered aloud, and a question for you is read wherever it comes up, except in Orca's own runs.
+- **Not the noise.** Links, commit hashes, IDs, arrows and emoji are left out, and so is a line that only holds links or files. You can turn links and IDs back on. A link's words are still read when they say something; only its address, a file name or words like "open" and "view" are left out. A line that only links to a page on your own computer or home network is skipped too. Code gets a short mention and a path is cut to its file name. What bots say to each other isn't read, and neither are answers to automations that run on a schedule or from a webhook or GitHub, answers to what you send from Telegram, or Orca's own memory tidy-ups and "Look around" suggestions. One-time reminders and your comments on items are answered aloud, and a question for you is read in any chat on this computer, except in Orca's own runs.
 
 ## Know who's talking
 
@@ -176,7 +176,7 @@ Speak to Me can also read chats on a paired Orca server, such as one you reach w
 3. Replies from those chats are read like local ones.
 4. Open the **Remote chat** menu at the top of the panel and pick a server chat to see its replies.
 
-The plugin uses the `orca` CLI on this computer to list and read the remote chats. Remote replies can take about ten seconds to arrive, and the CLI does not report who sent a message. Mail between agents is known by how it starts and isn't read, but answers to automations, group chats and Telegram are, and so may mail be after which an agent worked very long.
+The plugin uses the `orca` CLI on this computer to list and read the remote chats. Remote replies can take about ten seconds to arrive, and the CLI does not report who sent a message. Mail between agents, and a bot called by another bot in a group chat, are known by Orca's own words in the message and aren't read. Answers to automations and Telegram are still read, and so may be the answer to a mail after which an agent worked very long. Question cards there are not read.
 
 ### What gets read
 

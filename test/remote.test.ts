@@ -1124,3 +1124,23 @@ test("reading table 13: a paired server's bot mail is an agent's and not read by
   const replies = toReplies(chat, read(cases.flatMap(([text]) => [{ kind: "message", role: "user", text }, { kind: "message", role: "assistant", text: "Done." }])));
   assert.deepEqual(replies.map((r) => [r.fromAgent, r.quiet === true]), cases.map(([, mail]) => [mail, mail]));
 });
+
+const roomTurn = (rest: string) => `You are responding in the shared group "Trip" as "Mina".\n\n<quoted_room_history>\n[]\n</quoted_room_history>\n\n${rest}Original human instruction (room message 1f0c):\nWhere do we eat?`;
+const memberCall = roomTurn("Jun mentioned you with @Mina in its reply, asking you to take a turn.\n\n");
+
+test("a paired server's group turn is quiet when another member asked for it, not for the person's words", () => {
+  const replies = toReplies(chat, read([roomTurn(""), memberCall].flatMap((text) => [{ kind: "message", role: "user", text }, { kind: "message", role: "assistant", text: "Done." }])));
+  assert.deepEqual(replies.map((r) => [r.fromAgent, r.quiet === true]), [[false, false], [false, true]]);
+});
+
+test("on a paired server mail, a member's call and a run of Orca's are not the person writing, but still count as turns", () => {
+  const said = (text: string) => [{ kind: "message", role: "user", text }, { kind: "message", role: "assistant", text: "Done." }];
+  const entries = said("Hi");
+  const first = follow(chat, read(entries));
+  entries.push(...[memberCall, "──── From: BOT:JUN (bot:jun) (status) ────\nSubject: Booked", "Tidy-up: tidy your memory"].flatMap(said));
+  const second = follow(chat, read(entries), first);
+  assert.equal(second.told, first.told);
+  const slid = read([...entries.slice(4), ...said("And then?")]);
+  const third = follow(chat, slid, second);
+  assert.deepEqual([slid.before, third.told], [2, second.told + 1]);
+});

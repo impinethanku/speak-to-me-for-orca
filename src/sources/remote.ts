@@ -6,7 +6,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { isBackgroundRun, oneLine, summarize, type Reply, type Step } from "../replies.ts";
+import { CALLED_BY_MEMBER, OWNER_ITEM, isBackgroundRun, oneLine, summarize, type Reply, type Step } from "../replies.ts";
 import { cli } from "../openchat.ts";
 
 const run = promisify(execFile);
@@ -127,7 +127,10 @@ const isPrompt = (entry: RemoteEntry) => entry.kind === "message" && entry.role 
  * How Orca words what another agent sends: mail, several at once, a notice of mail, a worker's task. The CLI does not
  * say who wrote a message, so only the words tell. Mail about what the person did to an item is theirs.
  */
-const AGENT_MAIL = /^(?:──── From: (?!ORCA:ITEMS [^\n]*\nSubject: Your owner )|\[Orca: \d+ messages, |You have \d+ orchestration message|You are working inside Orca, )/;
+const AGENT_MAIL = /^(?:──── From: |\[Orca: \d+ messages, |You have \d+ orchestration message|You are working inside Orca, )/;
+const isMail = (text: string) => AGENT_MAIL.test(text) && !OWNER_ITEM.test(text);
+/** `Reply.quiet`, as far as the words tell. */
+const isQuiet = (text: string) => isMail(text) || isBackgroundRun(text) || CALLED_BY_MEMBER.test(text);
 
 type Turn = { prompt: string; steps: Step[]; answer: string; full: string; hash: string; turn: number; finished: boolean };
 
@@ -183,9 +186,9 @@ export function toReplies(conversation: RemoteConversation, read: RemoteRead): R
         conversationId: conversation.id,
         at: conversation.updatedAt,
         prompt: oneLine(t.prompt),
-        fromAgent: AGENT_MAIL.test(t.prompt),
+        fromAgent: isMail(t.prompt),
         ...(isBackgroundRun(t.prompt) ? { background: true } : {}),
-        ...(AGENT_MAIL.test(t.prompt) || isBackgroundRun(t.prompt) ? { quiet: true } : {}),
+        ...(isQuiet(t.prompt) ? { quiet: true } : {}),
         answer: t.answer,
         full: t.full,
         done: t.finished,
@@ -205,11 +208,11 @@ export function latestReplies(conversation: RemoteConversation, read: RemoteRead
 }
 
 /**
- * An entry as it is remembered from one read to the next: whether the person wrote it, and a hash
+ * An entry as it is remembered from one read to the next: whether the person wrote it ("u") or another sent it ("m"), and a hash
  * of what it says. Tool states and pending marks change while a turn runs and are left out.
  */
-const markOf = (entry: RemoteEntry) => `${isPrompt(entry) ? "u" : "-"}${hashOf(entry.kind, entry.role ?? "", entry.name ?? "", entry.text ?? "")}`;
-const askedIn = (marks: string[]) => marks.filter((mark) => mark[0] === "u").length;
+const markOf = (entry: RemoteEntry) => `${!isPrompt(entry) ? "-" : isQuiet(entry.text ?? "") ? "m" : "u"}${hashOf(entry.kind, entry.role ?? "", entry.name ?? "", entry.text ?? "")}`;
+const askedIn = (marks: string[]) => marks.filter((mark) => mark[0] !== "-").length;
 /** A hash of the start of a text. */
 const startOf = (text: Buffer) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 /**
@@ -288,7 +291,7 @@ export function follow(conversation: RemoteConversation, read: RemoteRead, last?
     const apart = out > 0 && out === last.marks.length;
     read.before = apart ? top + 1 : last.before + askedIn(last.marks.slice(0, out));
     // The person wrote what comes after the last read's end; with nothing lined up, what that read did not have.
-    told = last.told + (apart ? unseen(marks, last.marks) : read.before + askedIn(marks) - top);
+    told = last.told + (apart ? unseen(marks, last.marks) : marks.slice(last.marks.length - out).filter((mark) => mark[0] === "u").length);
   }
   const turnOf = last?.turnOf ?? new Map<string, number>();
   const turns = turnsOf(conversation, read);

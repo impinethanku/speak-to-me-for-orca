@@ -11,7 +11,7 @@ import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { query, together, type Row } from "../sqlite.ts";
-import { BACKGROUND_RUN_OPENINGS, isBackgroundRun, isSilent, oneLine, pathOf, placeOf, summarize, type Conversation, type Reply, type Step } from "../replies.ts";
+import { BACKGROUND_RUN_OPENINGS, CALLED_BY_MEMBER, OWNER_ITEM, isBackgroundRun, isSilent, oneLine, pathOf, placeOf, summarize, type Conversation, type Reply, type Step } from "../replies.ts";
 
 /** Orca's data folder. On Windows it is %APPDATA%\\orca and on a Mac ~/Library/Application Support/orca, not ~/.config/orca. */
 export const orcaDir = () =>
@@ -52,13 +52,17 @@ const runPrompt = (row: string) => {
   return `(json_extract(${row}.payload_json, '$.body.typedBy') IS NULL AND COALESCE(${opens.join(" OR ")}, 0))`;
 };
 
+/** `CALLED_BY_MEMBER` for a row's JSON, where a line ends in the two characters \n. The words after it tell the call from the person's own text. */
+const CALLED_ROW = String.raw`%</quoted_room_history>\n\n% mentioned you with @%\n\n% (room message %`;
+
 /**
  * A user message's row that someone other than Orca or another agent sent. Orca marks in `origin` what it sends by
- * itself: an automation, or carrying on after a restart. `connector` (Telegram and the like) is the person.
+ * itself: an automation, or carrying on after a restart. A bot calling another in a group chat has no mark. `connector` (Telegram and the like) is the person.
  */
 const fromOutside = (row: string) => `json_extract(${row}.payload_json, '$.body.from') IS NULL AND NOT ${runPrompt(row)}`;
 const byPerson = (row: string) =>
-  `${fromOutside(row)} AND COALESCE(json_extract(${row}.payload_json, '$.body.origin'), '') NOT IN ('automation-run', 'restart-continuation')`;
+  `${fromOutside(row)} AND COALESCE(json_extract(${row}.payload_json, '$.body.origin'), '') NOT IN ('automation-run', 'restart-continuation')
+    AND NOT (json_extract(${row}.payload_json, '$.body.typedBy') IS NULL AND ${row}.payload_json LIKE '${CALLED_ROW}')`;
 
 /** What a chat's journal says about it, kept until its revision (`epoch:last_sequence`) changes. */
 const facts = new Map<string, Row>();
@@ -200,13 +204,10 @@ const CLOSED_QUESTION = new Set(["resolved", "cancelled"]);
 const textOf = (payload: Payload | undefined) =>
   (payload?.body?.blocks ?? []).flatMap((b) => (b.type === "text" && b.text ? [b.text] : [])).join("\n");
 
-/** How Orca words a group turn that another member asked for, not the person. */
-const CALLED_BY_MEMBER = /\n<\/quoted_room_history>\n\n[^\n]* mentioned you with @/;
-
 /** Whether the answer to a message stays unread: see `Reply.quiet`. */
 function isQuiet(text: string, body: Payload["body"]): boolean {
-  // Orca's item mail says when the change it tells of was the person's own.
-  if (body?.from != null) return !body.from.orchestration?.messages?.some((m) => m.ownerSourced);
+  // Orca's item mail says when the change it tells of was the person's own; an older Orca says so only in words.
+  if (body?.from != null) return !body.from.orchestration?.messages?.some((m) => m.ownerSourced) && !OWNER_ITEM.test(text);
   if (body?.typedBy != null) return false;
   // A wait ("tell me at three", "check again later") runs once, and Run now is the person's: both are read.
   const run = body?.automationRun;
@@ -330,7 +331,9 @@ async function readReplies(sessionId: string, epoch: string, limit: number, look
     if (row.kind === "message" && row.message_role === "user") {
       const text = textOf(payload);
       const fromAgent = payload?.body?.from != null;
-      draft = { id: String(row.item_id), at: payload?.observedAt ?? 0, prompt: oneLine(text), fromAgent, background: isBackgroundRun(text, payload?.body?.typedBy), quiet: isQuiet(text, payload?.body), steps: [], interrupts: [], interruptIds: [] };
+      // What joined a running turn (only then it names one) shares the answer with what the turn was working on.
+      const joins: boolean = !fromAgent && !!payload?.turnScope?.turnItemId && draft?.quiet === false;
+      draft = { id: String(row.item_id), at: payload?.observedAt ?? 0, prompt: oneLine(text), fromAgent, background: isBackgroundRun(text, payload?.body?.typedBy), quiet: !joins && isQuiet(text, payload?.body), steps: [], interrupts: [], interruptIds: [] };
       drafts.push(draft);
       continue;
     }

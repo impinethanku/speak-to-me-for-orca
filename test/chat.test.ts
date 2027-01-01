@@ -90,7 +90,7 @@ async function orcaData(t: TestContext, chats: { id: string; folder?: string; ti
       db.prepare("INSERT INTO journal_chat_state VALUES (?, 'e', 1, ?)").run(chat.id, 1_000_000 - i);
       const row = (kind: string, role: string | null, prose: number, payload: object, prompt = 0) => add.run(chat.id, `i${++n}`, kind, role, prose, JSON.stringify(payload), n, prompt);
       for (const { text, from, typedBy, origin, automationRun, question, answer = "Here it is." } of chat.sent) {
-        row("message", "user", 0, { observedAt: 10_000 + n, body: { blocks: [{ type: "text", text }], from, typedBy, origin, automationRun } }, 1);
+        row("message", "user", 0, { observedAt: 2_000 + n, body: { blocks: [{ type: "text", text }], from, typedBy, origin, automationRun } }, 1);
         row("message", "assistant", 1, { body: { blocks: [{ type: "text", text: answer }] } });
         if (question) row("question", null, 0, { body: { question } });
         row("turn", null, 0, { body: { state: "completed" } });
@@ -155,6 +155,8 @@ const READ = ["Here it is."];
 const table: [row: string, sent: Sent, heard: string[], title?: string][] = [
   ["1: a question after a bot's mail", { ...report, question: "Shall I go on?" }, ["Shall I go on?"]],
   ["2: what the person wrote on an item", mail("orca:items", "status", 'Subject: Your owner commented (item 7 "Trip")\nGo ahead.', true), READ],
+  ["2: the same in an older Orca, which marks it only in words", mail("orca:items", "status", 'Subject: Your owner updated (item 7 "Trip")\nGo ahead.'), READ],
+  ["2: several mails at once, one about what the person did", { ...mail("orca:items", "status", "", true), text: "[Orca: 2 messages, oldest first; a later message from the same sender may supersede an earlier one.]" }, READ],
   ["2: any other item mail", mail("orca:items", "status", 'Subject: Orca checked back (item 7 "Trip")'), []],
   ["3: the person writing in a Look around chat", { text: "The second one first.", typedBy: { by: "host" } }, READ, "Look around"],
   ["3: the look around itself", { text: look }, [], "Look around"],
@@ -174,38 +176,145 @@ const table: [row: string, sent: Sent, heard: string[], title?: string][] = [
   ["11: the person pasting a group turn", { ...room("Jun mentioned you with @Mina in its reply."), typedBy: { by: "device" } }, READ],
   ["12: a message without any mark", { text: "Run this and tell me." }, READ],
 ];
+
+/** The reader on Orca's own files, from before the chat's message on: `run` lets seconds pass, `spoken` is what was made into speech. */
+async function listening(id: string, during: (at: { run: (seconds: number) => Promise<void>; spoken: string[] }) => Promise<void>) {
+  const chat = await import("../src/sources/chat.ts");
+  const background = await import("../src/background.ts");
+  const spoken: string[] = [];
+  mock.timers.enable({ apis: ["setInterval", "Date"], now: 1 });
+  try {
+    background.start({
+      chats: () => chat.conversations(),
+      revisions: () => chat.revisions(),
+      chatReplies: (session, epoch, look) => chat.replies(session, epoch, 30, look),
+      lastAsked: (session) => chat.lastAsked(session),
+      pulse: async () => ({ conversationId: `chat:${id}`, fingerprint: "" }),
+      replies: async () => [],
+      speak: () => new Promise(() => {}),
+      synth: (text) => (spoken.push(text), new Promise(() => {})),
+      log: () => {},
+    });
+    background.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", notes: true, rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never);
+    await during({
+      run: async (seconds) => {
+        for (let s = 0; s < seconds; s++) {
+          mock.timers.tick(1_000);
+          for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
+        }
+      },
+      spoken,
+    });
+  } finally {
+    background.stop();
+    mock.timers.reset();
+  }
+}
+
 for (const [i, [row, sent, heard, title]] of table.entries())
   test(`reading table ${row}`, async (t) => {
-    const id = `T${i}`;
-    await orcaData(t, [{ id, title, sent: [sent] }]);
-    const chat = await import("../src/sources/chat.ts");
-    const background = await import("../src/background.ts");
-    const spoken: string[] = [];
-    // The reader starts before the message was sent, so its answer is new.
-    mock.timers.enable({ apis: ["setInterval", "Date"], now: 1 });
-    try {
-      background.start({
-        chats: () => chat.conversations(),
-        revisions: () => chat.revisions(),
-        chatReplies: (session, epoch, look) => chat.replies(session, epoch, 30, look),
-        lastAsked: async () => 0,
-        pulse: async () => ({ conversationId: `chat:${id}`, fingerprint: "" }),
-        replies: async () => [],
-        speak: () => new Promise(() => {}),
-        synth: (text) => (spoken.push(text), new Promise(() => {})),
-        log: () => {},
-      });
-      background.panelPulse(false, { autoRead: true, wanted: "current", include: "answer", notes: true, rules: {}, voice: "en-US-AvaNeural", rate: "+0%", pitch: "+0Hz", volume: "+0%" } as never);
-      for (let s = 0; s < 15; s++) {
-        mock.timers.tick(1_000);
-        for (let k = 0; k < 50; k++) await new Promise((resolve) => setImmediate(resolve));
-      }
+    await orcaData(t, [{ id: `T${i}`, title, sent: [sent] }]);
+    await listening(`T${i}`, async ({ run, spoken }) => {
+      await run(15);
       assert.deepEqual(spoken, heard);
-    } finally {
-      background.stop();
-      mock.timers.reset();
-    }
+    });
   });
+
+/** Writes on in a chat of `orcaData` while the reader runs: a message (`turn`: the running turn it joins), the agent's work and the turn's start and end. */
+async function writing(id: string, during: (at: { ask: (sent: Sent, turn?: string) => void; work: () => void; begin: () => string; finish: (turn: string, answer: string) => void }) => Promise<void>) {
+  const { DatabaseSync } = (await import("node:sqlite" as string)) as typeof import("node:sqlite");
+  const db = new DatabaseSync(join(process.env.ORCA_USER_DATA_PATH!, "agent-session-domain.db"));
+  let n = 100;
+  const row = (kind: string, role: string | null, payload: object) => {
+    db.prepare("INSERT INTO journal_items VALUES (?, 'e', ?, ?, ?, ?, NULL, ?, 0, 1, ?, 0, ?, ?)").run(id, `w${++n}`, kind, role, Number(role === "assistant"), JSON.stringify(payload), n, n, Number(role === "user"));
+    db.prepare("UPDATE journal_chat_state SET last_sequence = ? WHERE session_id = ?").run(n, id);
+    return `w${n}`;
+  };
+  try {
+    await during({
+      ask: ({ text, ...body }, turn) => void row("message", "user", { observedAt: Date.now(), turnScope: turn ? { kind: "turn", turnItemId: turn } : { kind: "thread" }, body: { blocks: [{ type: "text", text }], ...body } }),
+      work: () => void row("tool-call", null, {}),
+      begin: () => row("turn", null, { body: { state: "running" } }),
+      finish: (turn, answer) => {
+        row("message", "assistant", { body: { blocks: [{ type: "text", text: answer }] } });
+        db.prepare("UPDATE journal_items SET payload_json = ? WHERE item_id = ?").run(JSON.stringify({ body: { state: "completed" } }), turn);
+      },
+    });
+  } finally {
+    db.close();
+  }
+}
+
+const called = room(`Jun mentioned you with @Mina in its reply, asking you to take a turn.\n\n${original}`, said);
+for (const seconds of [1, 2, 3, 4, 5, 6, 7, 8])
+  test(`the answer to the person is read to its end when another member calls the bot ${seconds} s after it`, async (t) => {
+    const id = `CALL${seconds}`;
+    await orcaData(t, [{ id, sent: [{ text: "Hi", answer: "" }] }]);
+    const { readingNow } = await import("../src/background.ts");
+    await listening(id, ({ run, spoken }) =>
+      writing(id, async ({ ask, begin, finish }) => {
+        await run(6);
+        ask(room(original));
+        finish(begin(), "The noodle place.");
+        await run(seconds);
+        ask(called);
+        const turn = begin();
+        await run(4);
+        finish(turn, "I agree with Jun.");
+        await run(12);
+        assert.deepEqual(spoken, ["The noodle place."]);
+        // The voice never ends here: only a message of the person's would have stopped it.
+        assert.equal(readingNow(), true);
+        ask(room("Original human instruction (room message 2a):\nAnd then?\n\nJun mentioned you with @Mina."));
+        await run(2);
+        assert.equal(readingNow(), false);
+      }),
+    );
+  });
+
+test("a member's call is not the person writing; the person's own words are, also about such a call", async (t) => {
+  const told = JSON.stringify([{ author: { kind: "bot", id: "b", name: "Jun" }, text: "Mina mentioned you with @Jun." }]);
+  await orcaData(t, [
+    { id: "ASK1", sent: [called] },
+    { id: "ASK2", sent: [room(original, told)] },
+    { id: "ASK3", sent: [{ ...called, typedBy: { by: "host" } }] },
+  ]);
+  const { conversations, lastAsked } = await import("../src/sources/chat.ts");
+  assert.deepEqual((await conversations()).map((c) => c.askedAt > 0), [false, true, true]);
+  assert.deepEqual(await Promise.all(["ASK1", "ASK2", "ASK3"].map(async (id) => (await lastAsked(id)) > 0)), [false, true, true]);
+});
+
+const typed: Sent = { text: "How many are left?", typedBy: { by: "host" } };
+const joining: [name: string, first: Sent, then: Sent[], heard: string[]][] = [
+  ["the person's, which an automation joins", typed, [automation("scheduled")], ["Three are left."]],
+  ["the person's, which two automations join", typed, [automation("scheduled"), automation("scheduled")], ["Three are left."]],
+  ["the person's, which a bot's mail joins", typed, [report], []],
+  ["a bot's, which an automation joins", report, [automation("scheduled")], []],
+];
+for (const [i, [name, first, then, heard]] of joining.entries())
+  test(`the answer of a turn is ${heard.length ? "read" : "not read"}: ${name}`, async (t) => {
+    const id = `JOIN${i}`;
+    await orcaData(t, [{ id, sent: [{ text: "Hi", answer: "" }] }]);
+    await listening(id, ({ run, spoken }) =>
+      writing(id, async ({ ask, work, begin, finish }) => {
+        await run(6);
+        ask(first);
+        const turn = begin();
+        work();
+        await run(2);
+        for (const sent of then) ask(sent, turn), work(), await run(2);
+        finish(turn, "Three are left.");
+        await run(12);
+        assert.deepEqual(spoken, heard);
+      }),
+    );
+  });
+
+test("an automation with a turn of its own after the person's is not read", async (t) => {
+  await orcaData(t, [{ id: "OWN", sent: [typed, automation("scheduled")].map((sent, i) => ({ ...sent, answer: `Answer ${i + 1}.` })) }]);
+  const { replies } = await import("../src/sources/chat.ts");
+  assert.deepEqual((await replies("OWN", "e")).map((r) => r.quiet === true), [false, true]);
+});
 
 test("the shortcut does not guess a chat only Orca's own runs wrote in", async (t) => {
   const run = { id: "R", folder: "/bot", sent: [{ text: tidy }] };
