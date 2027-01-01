@@ -1,13 +1,44 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
 
-- What is read by itself now follows who the answer is for. No longer read, progress notes included: answers to automations that run on a schedule or from a webhook or GitHub, answers to what you send from Telegram, and what a bot says in a group chat because another bot called it.
+Speak to Me now reads an answer aloud by itself when it is meant for you, and mostly leaves out answers to other agents and to scheduled automations.
+
 - Now read: a question an agent asks you after another agent's mail, the answer to what you wrote or changed on an item, and the answer to what you write in a "Look around" chat on this computer.
-- On paired servers, answers to mail between agents, and what a bot says because another bot called it in a group chat, are no longer read. When an agent worked very long after such a mail, or the mail came while it was still working for you or right after a one-line answer, its answer may still be.
-- Fixed: the answer to you was dropped or cut off when another bot called that bot in a group chat, or mail came in a chat on a paired server, before it was read to its end. On this computer, a message you send from Telegram no longer does that either. On paired servers, "NO_REPLY", which agents answer each other with, is no longer read aloud, and the chats in use are no longer missed when there are more than 40.
+- No longer read: answers to automations that run on a schedule or from a webhook or GitHub, answers to what you send from Telegram, and what a bot says in a group chat because another bot called it. On paired servers, most answers to mail between agents and to another bot's call are no longer read either (see the limits below).
+- As before, it reads the agent's answers to one-time reminders, to automations you run by hand, to messages from your phone and to what you write in a group chat.
+- Fixed: the answer to you was dropped or cut off when another bot called that bot in a group chat, or when agent mail came in on a paired server. On this computer, a message you send from Telegram no longer stops it either.
+- Fixed: on paired servers with more than 40 chats, the ones in use could be missed, and "NO_REPLY", which agents answer each other with, was read aloud.
 - Fixed: a voice with no gender or language to show had empty brackets after its name in the list, and a lone "·" in favorites.
-- When ffplay is missing on Windows, the message now says to install FFmpeg, and on Windows and Linux to restart Orca after that. On Linux with no audio player at all, it says to install FFmpeg too.
+- When sound cannot be played, the message now says what to do. With an online voice, or on Windows, it says to install FFmpeg and restart Orca. With an offline voice on Linux, when no audio player is found, it says to install FFmpeg.
+
+**Known limits**
+
+On this computer:
+
+- If agent mail comes in while the agent is still working on your message, that answer is not read, as before.
+- The answer to a message you sent before the plugin started is not read, as before.
+- In a group chat, every bot's answer to your message is read, as before.
+- There is no setting to have a schedule, such as a morning briefing, or answers to Telegram read again.
+- Writing from Telegram does not stop the answer being read.
+- Before an answer from a chat you are not looking at, Speak to Me says the bot's or the chat's name. For a chat outside a bot that has no name yet, that is the start of your last message, as before.
+- Answers of agents in terminal tabs are not read by themselves, as before.
+
+Sound and voices, all but the Linux restart as before:
+
+- Windows has no sound until FFmpeg is installed and Orca restarted, and an answer that failed for lack of ffplay is not read again afterwards.
+- On Linux, FFmpeg works as soon as it is installed, though the message for online voices asks for a restart.
+- A failed reading shows only as ⚠ in the status bar: its message appears when you point at it, and does not say which chat it was.
+- Some offline voices, such as sherpa's, show no language or gender in the list.
+
+On paired servers:
+
+- Answers to automations and Telegram are still read, a Telegram message still stops the answer being read, and question cards are not read, all as before.
+- A "Look around" chat stays silent even after you write in it, as before.
+- An answer is read about ten seconds after it appears. It is missed when the agent starts working again by itself within seconds, or, with more than 40 chats, when it comes within seconds in a chat left idle for long. All as before.
+- The answer to agent mail may be read when the mail comes while the agent works for you or within about ten seconds of a one-line answer, or when the agent worked on it for more than 100 entries.
+- A progress note written right before agent mail may be read before your answer. If the note has several lines, it can be taken for the answer and the real one missed.
+- Your answer can also be missed when several mails come within seconds of a one-line answer, or when mail comes right after an answer that took more than 100 entries.
 
 ## 1.6.3
 
