@@ -180,3 +180,8 @@ test("the voice preview is said in a Korean, Japanese, Spanish, French or German
   // A voice in another language still says the English sentence.
   assert.equal(sampleFor("pt-BR", "Francisca"), "Hi, I'm Francisca. This is how I'll sound reading your replies.");
 });
+
+test("the missing FFmpeg message is shown for offline voices too, so no language names online voices in it", () => {
+  const online = { en: /online/i, ko: /온라인/, ja: /オンライン/, "zh-CN": /在线/, es: /en línea/, fr: /en ligne/, de: /online/i } as const;
+  for (const [locale, word] of Object.entries(online)) assert.doesNotMatch(translate(locale as keyof typeof online, "errors.ffmpegMissing"), word, locale);
+});

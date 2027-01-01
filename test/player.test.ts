@@ -262,3 +262,16 @@ test("on Windows without ffplay, an offline voice's WAV says to install FFmpeg",
   const { playOnce } = await import("../src/player.ts");
   await assert.rejects(playOnce(Buffer.from("RIFF....WAVE"), undefined, new AbortController().signal, "wav"), { key: "errors.ffmpegMissing" });
 });
+
+test("on Windows without ffplay, an online voice's streamed MP3 says to install FFmpeg", { skip: process.platform !== "win32" }, async (t) => {
+  t.mock.method(childProcess, "spawn", () => {
+    const child = Object.assign(new EventEmitter(), { kill: () => true });
+    process.nextTick(() => child.emit("error", new Error("ENOENT")));
+    return child;
+  });
+  syncBuiltinESMExports();
+  t.after(() => (t.mock.restoreAll(), syncBuiltinESMExports()));
+  const { createPlayer } = await import("../src/player.ts");
+  const player = createPlayer("mp3", new AbortController().signal, "win32");
+  await assert.rejects(player.end(), { key: "errors.ffmpegMissing" });
+});

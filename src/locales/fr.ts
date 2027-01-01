@@ -237,7 +237,7 @@ export const fr: Record<MessageKey, string> = {
   "errors.noSound": "aucun son n'est sorti, vérifiez le périphérique audio",
   "errors.ffplayMissing": "ffplay est introuvable",
   "errors.afplayMissing": "afplay est introuvable",
-  "errors.ffmpegMissing": "ffplay est introuvable : installez ffmpeg pour entendre les voix en ligne",
+  "errors.ffmpegMissing": "ffplay est introuvable : installez ffmpeg pour entendre cette voix",
   "errors.playerMissing": "ni ffplay ni un lecteur audio du système n'a été trouvé",
   "errors.serviceNoAnswer": "Le service vocal n'a pas répondu",
   "errors.serviceUnreachable": "Impossible de joindre le service vocal",

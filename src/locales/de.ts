@@ -237,7 +237,7 @@ export const de: Record<MessageKey, string> = {
   "errors.noSound": "es kam kein Ton, prüfe das Audiogerät",
   "errors.ffplayMissing": "ffplay wurde nicht gefunden",
   "errors.afplayMissing": "afplay wurde nicht gefunden",
-  "errors.ffmpegMissing": "ffplay wurde nicht gefunden: installiere ffmpeg, um die Online-Stimmen zu hören",
+  "errors.ffmpegMissing": "ffplay wurde nicht gefunden: installiere ffmpeg, um diese Stimme zu hören",
   "errors.playerMissing": "weder ffplay noch ein Audio-Player des Systems wurde gefunden",
   "errors.serviceNoAnswer": "Der Sprachdienst hat nicht geantwortet",
   "errors.serviceUnreachable": "Der Sprachdienst war nicht erreichbar",

@@ -238,7 +238,7 @@ export const zhCN: Record<MessageKey, string> = {
   "errors.noSound": "没有声音，请检查音频设备",
   "errors.ffplayMissing": "未找到 ffplay，请安装 FFmpeg",
   "errors.afplayMissing": "未找到 afplay",
-  "errors.ffmpegMissing": "未找到 ffplay：请安装 FFmpeg 才能听在线语音",
+  "errors.ffmpegMissing": "未找到 ffplay：请安装 FFmpeg 才能听这个语音",
   "errors.playerMissing": "未找到 ffplay 或系统音频播放器",
   "errors.serviceNoAnswer": "语音服务没有响应",
   "errors.serviceUnreachable": "无法连接语音服务",

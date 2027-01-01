@@ -236,7 +236,7 @@ export const en = {
   "errors.noSound": "no sound came out, check the sound device",
   "errors.ffplayMissing": "ffplay was not found",
   "errors.afplayMissing": "afplay was not found",
-  "errors.ffmpegMissing": "ffplay was not found: install ffmpeg to hear the online voices",
+  "errors.ffmpegMissing": "ffplay was not found: install ffmpeg to hear this voice",
   "errors.playerMissing": "ffplay or a system audio player was not found",
   "errors.serviceNoAnswer": "Speech service did not answer",
   "errors.serviceUnreachable": "Could not reach the speech service",

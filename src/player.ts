@@ -105,7 +105,7 @@ function pipePlayer(format: AudioFormat, signal: AbortSignal): Player {
     child.on("error", () => {
       if (child.pid !== undefined) return; // it did start
       if (signal.aborted) return finished();
-      if (++exe >= FFPLAY.length) return failed(new PlayerError("errors.ffplayMissing", false, true));
+      if (++exe >= FFPLAY.length) return failed(new PlayerError(process.platform === "win32" ? "errors.ffmpegMissing" : "errors.ffplayMissing", false, true));
       // "ffplay" not on PATH: try the full path once, with what was written so far.
       start();
       for (const b of pending) p.stdin?.write(b);
