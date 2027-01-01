@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.3
+
+- Speak to Me reads far less while it waits for replies. With about 2,300 chats it went from 47 MB a second to between 0.3 and 1.3 with the panel closed, depending on how many chats are being written, measured on Windows.
+
 ## 1.6.2
 
 - A dot on the settings button tells you when a newer version is in Orca's marketplace. What changed and **Update** are at the top of the settings.
