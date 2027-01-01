@@ -195,7 +195,7 @@ export async function playOnce(audio: Buffer, seconds: number | undefined, signa
       if (ok) return;
     }
 
-    if (LINUX && format !== "wav") throw new PlayerError("errors.ffmpegMissing", heardBefore, true);
+    if (process.platform === "win32" || (LINUX && format !== "wav")) throw new PlayerError("errors.ffmpegMissing", heardBefore, true);
     throw new PlayerError(MAC ? "errors.afplayMissing" : "errors.playerMissing", heardBefore, true);
 
   } finally {

@@ -48,9 +48,9 @@ export function shownVoiceName(v: { ShortName: string; Locale: string }, offline
   return offline ? localName(v.ShortName).replace(/^Microsoft /, "").replace(/ Desktop$/, "") : voiceName(v.ShortName, v.Locale);
 }
 
-/** A voice's line in the list: its name, then `detail` (gender or language) in brackets; a server voice has none to give. */
+/** A voice's line in the list: its name, then `detail` (gender or language) in brackets; a server voice and some offline ones have none to give. */
 export const listedVoice = (v: { ShortName: string; Locale: string }, offline: boolean, detail: string) =>
-  isApiVoice(v.ShortName) ? shownVoiceName(v, offline) : `${shownVoiceName(v, offline)} (${detail})`;
+  isApiVoice(v.ShortName) || !detail ? shownVoiceName(v, offline) : `${shownVoiceName(v, offline)} (${detail})`;
 
 /** Where text goes when read with a voice: Microsoft, this computer, or the person's own server. */
 export type VoiceClass = "edge" | "offline" | "server" | "gpt";
