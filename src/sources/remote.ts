@@ -153,7 +153,7 @@ function draftsOf(read: RemoteRead): Draft[] {
       // was made in between, one line right before it may be a note or the answer. A command such as /compact has no answer.
       const last = draft?.steps.at(-1);
       const working = read.working?.get(++asked) ?? (last?.kind !== "text" || !last.text.trim().includes("\n"));
-      const joins: boolean = draft?.quiet === false && working && !(!last && draft.prompt.startsWith("/")) && isQuiet(prompt) && !isBackgroundRun(prompt);
+      const joins: boolean = draft?.quiet === false && working && !(!last && draft.prompt.startsWith("/")) && isMail(prompt);
       draft = { prompt, steps: [], turn: asked, quiet: !joins && isQuiet(prompt), joins, at };
       drafts.push(draft);
     } else if (entry.kind === "message" && entry.role === "assistant") {

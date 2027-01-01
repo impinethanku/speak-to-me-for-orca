@@ -118,3 +118,12 @@ for (const [when, wait] of [["with the old list of chats still in use", 0], ["wi
       await run(20);
       assert.deepEqual(spoken, [`From Remote bot. Next ${round}.`]);
     });
+
+test("what the panel lists and the shortcut reads of a paired server's chat leaves NO_REPLY out", async () => {
+  await servers(["A"]);
+  say(1_000, ["Real answer.", "NO_REPLY"]);
+  await untilNewList();
+  await run(12);
+  const replies = (await ask("replies", { conversationId: "remote:A:s" })) as { answer: string }[];
+  assert.deepEqual(replies.map((r) => r.answer), ["Real answer."]);
+});

@@ -1146,13 +1146,14 @@ test("on a paired server mail, a member's call and a run of Orca's are not the p
 });
 
 const remoteMail = "──── From: BOT:JUN (bot:jun) (status) ────\nSubject: Booked";
-const quietLater: [name: string, text: string, seconds: number][] = [
-  ["mail 1 s after it", remoteMail, 1],
+const quietLater: [name: string, text: string, seconds: number, heard?: string][] = [
+  ["mail 1 s after it", remoteMail, 1, "Noted."],
   ["mail 9 s after it", remoteMail, 9],
   ["mail 25 s after it", remoteMail, 25],
+  ["another member's call 1 s after it", memberCall, 1],
   ["another member's call 5 s after it", memberCall, 5],
 ];
-for (const [i, [name, text, seconds]] of quietLater.entries())
+for (const [i, [name, text, seconds, heard]] of quietLater.entries())
   test(`a paired server's answer to the person is read once and to its end: ${name}`, () => {
     const id = `later-${i}`;
     const server = servers({ A: [remoteAgent(id)] });
@@ -1178,12 +1179,16 @@ for (const [i, [name, text, seconds]] of quietLater.entries())
       await run(25);
       assert.equal(spoken.length, 1);
       assert.equal(background.readingNow(), true);
-      // The person's message slides out of the read while the agent works on for the other: nothing is read again.
+      // That one over, the other's is heard only when it is mail that may have joined the turn.
       background.stopReading();
+      await run(25);
+      assert.deepEqual(spoken.slice(1), heard ? [`From Remote bot. ${heard}`] : []);
+      background.stopReading();
+      // The person's message slides out of the read while the agent works on for the other: nothing is read again.
       entries = entries.slice(3);
       write([tool()], "working");
       await run(25);
-      assert.equal(spoken.length, 1);
+      assert.equal(spoken.length, heard ? 2 : 1);
     });
   });
 

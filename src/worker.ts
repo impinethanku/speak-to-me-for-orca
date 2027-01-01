@@ -17,7 +17,7 @@ import * as chat from "./sources/chat.ts";
 import { openChat } from "./openchat.ts";
 import * as terminal from "./sources/transcripts.ts";
 import * as remote from "./sources/remote.ts";
-import type { Conversation, Reply } from "./replies.ts";
+import { isSilent, type Conversation, type Reply } from "./replies.ts";
 import { engine } from "./sqlite.ts";
 import { focus } from "./sources/focus.ts";
 import * as bg from "./background.ts";
@@ -249,7 +249,7 @@ export async function replies(input: unknown): Promise<Reply[]> {
   if (conversationId.startsWith("remote:")) {
     const conversation = remoteConversation(conversationId);
     if (!conversation) throw Object.assign(new Error(translate(bg.currentLocale(), "errors.conversationGone")), { code: "action_failed" });
-    return remote.toReplies(conversation, await remotes.read(conversation)).slice(-limit);
+    return remote.toReplies(conversation, await remotes.read(conversation)).filter((r) => !isSilent(r.answer)).slice(-limit);
   }
   const c = await find(conversationId);
   const list = c.source === "chat"
