@@ -190,7 +190,7 @@ export const ko: Record<MessageKey, string> = {
   "shortcuts.title": "단축키",
   "shortcuts.toggle": "읽기 켜기/끄기",
   "shortcuts.skip": "다음 답으로 건너뛰기",
-  "shortcuts.latest": "마지막 답 다시 읽기/중지",
+  "shortcuts.latest": "마지막 답 읽기/중지",
   "shortcuts.anywhere": "Orca 밖에서도",
   "shortcuts.help": "바꾼 단축키는 Orca를 다시 시작하면 적용됩니다.\n바로 쓰려면 Orca 설정 → 단축키의 ‘Orca에서 파일 편집’ 옆 메뉴에서 ‘디스크에서 다시 로드’를 고르세요.",
   "shortcuts.saved": "단축키를 저장했습니다.",
@@ -215,7 +215,7 @@ export const ko: Record<MessageKey, string> = {
   "status.stop": "이 답을 멈추고 기다리는 다음 답으로 넘어가기",
   "status.paused": "읽기 꺼짐: 답을 소리 내어 읽지 않습니다. 누르면 켭니다",
   "status.notReady": "답을 소리 내어 읽으려면 Speak to Me 패널을 한 번 여세요.",
-  "status.problem": "마지막 답을 읽지 못했습니다: {problem}. 들으려면 마지막 답 다시 읽기 단축키를 누르세요.",
+  "status.problem": "마지막 답을 읽지 못했습니다: {problem}. 들으려면 마지막 답 읽기 단축키를 누르세요.",
   "status.readingNew": "새 답이 오면 소리 내어 읽습니다. 누르면 끕니다",
   "status.next": "다음 차례: {list}.",
 
