@@ -103,6 +103,7 @@ export function remoteParts(id: string): { environment: string; sessionId: strin
 export function conversations(environment: string, agents: RemoteAgent[]): RemoteConversation[] {
   return agents
     .filter((a) => a.kind === "chat")
+    .sort((a, b) => b.updatedAt - a.updatedAt) // the CLI lists them by workspace
     .map((a) => ({
       id: remoteId(environment, a.orcaSessionId),
       source: "chat" as const,

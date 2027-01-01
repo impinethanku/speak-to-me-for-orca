@@ -482,6 +482,19 @@ const settle = async () => {
 const clock = (now: number) => mock.timers.enable({ apis: ["Date"], now });
 const remoteAgent = (id: string, updatedAt = 1) => ({ ...agent, orcaSessionId: id, updatedAt });
 
+test("the chat in use on a paired server with more than forty is read wherever it is listed", () => {
+  const rest = Array.from({ length: 44 }, (_, i) => remoteAgent(`rest-${i}`, i + 1));
+  const server = servers({ A: [...rest, remoteAgent("used", 100)] });
+  for (const { orcaSessionId } of [...rest, remoteAgent("used")]) server.reads[orcaSessionId] = read(turn("Hi", "Old."));
+  return reader(server, 440_000_000, async ({ run, spoken }) => {
+    await run(40);
+    server.reads.used = read([...turn("Hi", "Old."), ...turn("How many?", "Three are left.")]);
+    server.listed.A = [...rest, remoteAgent("used", 101)];
+    await run(25);
+    assert.deepEqual(spoken, ["From Remote bot. Three are left."]);
+  });
+});
+
 test("a remote chat is read beside the caller, and only as read at the revision it is listed with", async () => {
   clock(5_000_000);
   try {
@@ -558,8 +571,8 @@ test("a chat that appears after its server was first listed is new; the ones lis
     assert.deepEqual(await listing(), ["made-later new", "old-1", "old-2"]);
     // A session the first listing left out shows up later with nothing changed since: it is not new, nor when it is listed again.
     server.listed.A = [remoteAgent("made-later", 2), remoteAgent("old-1"), remoteAgent("old-2"), remoteAgent("old-0", 0), remoteAgent("old-same", 1)];
-    assert.deepEqual(await listing(), ["made-later new", "old-1", "old-2", "old-0", "old-same"]);
-    assert.deepEqual(await listing(), ["made-later new", "old-1", "old-2", "old-0", "old-same"]);
+    assert.deepEqual(await listing(), ["made-later new", "old-1", "old-2", "old-same", "old-0"]);
+    assert.deepEqual(await listing(), ["made-later new", "old-1", "old-2", "old-same", "old-0"]);
   } finally {
     mock.timers.reset();
   }
