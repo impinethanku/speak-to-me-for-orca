@@ -37,6 +37,8 @@ export type Reply = {
   background?: boolean;
   /** Orca chats, here or on a paired server: what it answers was not said by the person here, so only its questions are read by themselves. */
   quiet?: boolean;
+  /** Chats on a paired server: mail that may have joined the turn before it, so it does not take the place of that one's answer. */
+  joins?: boolean;
   /** The answer: the agent's text after its last tool call. */
   answer: string;
   /** Everything the agent wrote in the turn, progress notes between tool calls included. */

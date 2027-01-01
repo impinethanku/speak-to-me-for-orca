@@ -1129,7 +1129,7 @@ const roomTurn = (rest: string) => `You are responding in the shared group "Trip
 const memberCall = roomTurn("Jun mentioned you with @Mina in its reply, asking you to take a turn.\n\n");
 
 test("a paired server's group turn is quiet when another member asked for it, not for the person's words", () => {
-  const replies = toReplies(chat, read([roomTurn(""), memberCall].flatMap((text) => [{ kind: "message", role: "user", text }, { kind: "message", role: "assistant", text: "Done." }])));
+  const replies = [roomTurn(""), memberCall].map((text) => toReplies(chat, read(turn(text, "Done.")))[0]);
   assert.deepEqual(replies.map((r) => [r.fromAgent, r.quiet === true]), [[false, false], [false, true]]);
 });
 
@@ -1204,6 +1204,63 @@ test("a paired server's turn that mail joins is still answered aloud, and its pr
     server.listed.A = [remoteAgent("joined", 4)];
     await run(25);
     assert.deepEqual(spoken, ["From Remote bot. Three are left."]);
+  });
+});
+
+type Write = [more: RemoteRead["entries"], state: string, seconds: number, slid?: number];
+const mailed = ask(remoteMail);
+const asked: Write = [[ask("How many?")], "working", 15];
+const mailJoins: [name: string, writes: Write[], heard: string[]][] = [
+  ["a note read before the mail came", [asked, [[say("Let me look.")], "working", 15], [[mailed], "working", 25], [[tool(), say("Three are left.")], "done", 25]], ["Let me look.", "Three are left."]],
+  ["a note not read before the mail came", [asked, [[say("Let me look.")], "working", 1], [[mailed], "working", 25], [[tool(), say("Three are left.")], "done", 25]], ["Let me look.", "Three are left."]],
+  ["an answer of many lines not read before the mail came", [asked, [[say("Three are left.\n\nAll red.")], "done", 1], [[mailed], "working", 25], [[tool(), say("Noted.")], "done", 25]], ["Three are left. All red."]],
+  ["an answer read before the server said it was done", [asked, [[say("Three are left.\n\nAll red.")], "working", 15], [[mailed], "working", 25]], ["Three are left. All red."]],
+  ["mail answered with silence at once", [asked, [[say("Three are left.")], "working", 1], [[mailed, say("NO_REPLY")], "done", 25]], ["Three are left."]],
+  ["the person's message slides out while the agent works on", [asked, [[say("Let me look.")], "working", 15], [[mailed], "working", 25], [[tool()], "working", 25, 3]], ["Let me look."]],
+  ["a one-line answer, and mail answered before it is read", [asked, [[say("Three are left.")], "working", 1], [[mailed, say("Noted.")], "done", 25], [[], "done", 25]], ["Three are left.", "Noted."]],
+  ["a command seen to end", [[[ask("/compact")], "working", 15], [[], "done", 15], [[mailed], "working", 15], [[tool(), say("Noted.")], "done", 25]], []],
+  ["a command not seen to end", [[[ask("/compact")], "working", 15], [[mailed], "working", 15], [[tool(), say("Noted.")], "done", 25]], []],
+  ["a turn the person stopped", [[[ask("How many?"), tool()], "working", 15], [[], "done", 15], [[mailed], "working", 15], [[tool(), say("Noted.")], "done", 25]], []],
+];
+for (const [i, [name, writes, heard]] of mailJoins.entries())
+  test(`a paired server's mail after the person's message: ${name}`, () => {
+    const id = `joins-${i}`;
+    const server = servers({ A: [remoteAgent(id)] });
+    let entries: RemoteRead["entries"] = turn("Hi", "Old.");
+    server.reads[id] = read(entries);
+    return reader(server, 420_000_000 + i * 1_000_000, async ({ run, spoken }) => {
+      await run(25);
+      for (const [n, [more, state, seconds, slid = 0]] of writes.entries()) {
+        entries = [...entries, ...more].slice(slid);
+        server.reads[id] = read(entries, state);
+        server.listed.A = [{ ...remoteAgent(id, n + 2), state }];
+        await run(seconds);
+        background.stopReading();
+      }
+      // The person's message slides out of the read: what was read is not read again.
+      server.reads[id] = read(entries.slice(3));
+      server.listed.A = [remoteAgent(id, 99)];
+      await run(25);
+      assert.deepEqual(spoken, heard.map((text) => `From Remote bot. ${text}`));
+    });
+  });
+
+test("a paired server's mail that grows while the answer before it is read is read once", () => {
+  const server = servers({ A: [remoteAgent("grows")] });
+  server.reads.grows = read(turn("Hi", "Old."));
+  return reader(server, 430_000_000, async ({ run, spoken }) => {
+    await run(25);
+    const one = [...turn("Hi", "Old."), ask("How many?"), say("Three are left."), mailed, say("Noted.")];
+    for (const [i, entries] of [one, [...one, say("All good.")]].entries()) {
+      server.reads.grows = read(entries);
+      server.listed.A = [remoteAgent("grows", i + 2)];
+      await run(25);
+    }
+    background.stopReading();
+    await run(5);
+    background.stopReading();
+    await run(5);
+    assert.deepEqual(spoken, ["From Remote bot. Three are left.", "From Remote bot. Noted. All good."]);
   });
 });
 

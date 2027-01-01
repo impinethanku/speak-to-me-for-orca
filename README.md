@@ -176,7 +176,7 @@ Speak to Me can also read chats on a paired Orca server, such as one you reach w
 3. Replies from those chats are read like local ones.
 4. Open the **Remote chat** menu at the top of the panel and pick a server chat to see its replies.
 
-The plugin uses the `orca` CLI on this computer to list and read the remote chats. Remote replies can take about ten seconds to arrive, and the CLI does not report who sent a message. Mail between agents, and a bot called by another bot in a group chat, are known by Orca's own words in the message and aren't read. Answers to automations and Telegram are still read, and so may be the answer to a mail after which an agent worked very long. Question cards there are not read.
+The plugin uses the `orca` CLI on this computer to list and read the remote chats. Remote replies can take about ten seconds to arrive, and the CLI does not report who sent a message. Mail between agents, and a bot called by another bot in a group chat, are known by Orca's own words in the message and aren't read. Answers to automations and Telegram are still read, and so may be the answer to a mail after which an agent worked very long, or that came while it was working for you or right after a one-line answer. Question cards there are not read.
 
 ### What gets read
 

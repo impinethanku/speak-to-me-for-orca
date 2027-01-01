@@ -6,7 +6,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { CALLED_BY_MEMBER, OWNER_ITEM, isBackgroundRun, oneLine, summarize, type Reply, type Step } from "../replies.ts";
+import { CALLED_BY_MEMBER, OWNER_ITEM, isBackgroundRun, isSilent, oneLine, summarize, type Reply, type Step } from "../replies.ts";
 import { cli } from "../openchat.ts";
 
 const run = promisify(execFile);
@@ -31,6 +31,8 @@ export type RemoteRead = {
   before?: number;
   /** Set by `follow`, one for each reply in `entries`: the chat gave the same answer to the same question before. */
   again?: boolean[];
+  /** Set by `follow`: turn -> whether the agent was still working right before it was asked, as the read before showed. */
+  working?: Map<number, boolean>;
 };
 
 export type RemoteConversation = {
@@ -132,8 +134,8 @@ const isMail = (text: string) => AGENT_MAIL.test(text) && !OWNER_ITEM.test(text)
 /** `Reply.quiet`, as far as the words tell. */
 const isQuiet = (text: string) => isMail(text) || isBackgroundRun(text) || CALLED_BY_MEMBER.test(text);
 
-/** `at`: where it starts in the entries. */
-type Draft = { prompt: string; steps: Step[]; turn: number; quiet: boolean; at: number };
+/** `at`: where it starts in the entries. `joins`: mail that came while the agent was, or may have been, working for the person. */
+type Draft = { prompt: string; steps: Step[]; turn: number; quiet: boolean; joins: boolean; at: number };
 type Turn = Draft & { answer: string; full: string; hash: string; finished: boolean };
 
 /**
@@ -147,15 +149,18 @@ function draftsOf(read: RemoteRead): Draft[] {
   for (const [at, entry] of (read.entries ?? []).entries()) {
     if (isPrompt(entry)) {
       const prompt = entry.text ?? "";
-      // The agent was not done answering the person: mail that comes then joins that turn, and its answer is the person's too.
-      const joins: boolean = draft?.quiet === false && draft.steps.at(-1)?.kind !== "text" && !isBackgroundRun(prompt);
-      draft = { prompt, steps: [], turn: ++asked, quiet: !joins && isQuiet(prompt), at };
+      // Mail that comes while the agent works for the person joins that turn, and its answer is the person's too. When no read
+      // was made in between, one line right before it may be a note or the answer. A command such as /compact has no answer.
+      const last = draft?.steps.at(-1);
+      const working = read.working?.get(++asked) ?? (last?.kind !== "text" || !last.text.trim().includes("\n"));
+      const joins: boolean = draft?.quiet === false && working && !(!last && draft.prompt.startsWith("/")) && isQuiet(prompt) && !isBackgroundRun(prompt);
+      draft = { prompt, steps: [], turn: asked, quiet: !joins && isQuiet(prompt), joins, at };
       drafts.push(draft);
     } else if (entry.kind === "message" && entry.role === "assistant") {
-      if (!draft) drafts.push((draft = { prompt: "", steps: [], turn: asked, quiet: false, at }));
+      if (!draft) drafts.push((draft = { prompt: "", steps: [], turn: asked, quiet: false, joins: false, at }));
       if (entry.text?.trim()) draft.steps.push({ kind: "text", text: entry.text });
     } else if (entry.kind === "tool") {
-      if (!draft) drafts.push((draft = { prompt: "", steps: [], turn: asked, quiet: false, at }));
+      if (!draft) drafts.push((draft = { prompt: "", steps: [], turn: asked, quiet: false, joins: false, at }));
       draft.steps.push({ kind: "tool" });
     }
   }
@@ -197,6 +202,7 @@ export function toReplies(conversation: RemoteConversation, read: RemoteRead): R
         fromAgent: isMail(t.prompt),
         ...(isBackgroundRun(t.prompt) ? { background: true } : {}),
         ...(t.quiet ? { quiet: true } : {}),
+        ...(t.joins ? { joins: true } : {}),
         answer: t.answer,
         full: t.full,
         done: t.finished,
@@ -209,7 +215,11 @@ export function toReplies(conversation: RemoteConversation, read: RemoteRead): R
 /** Auto-read only wants the newest turn that is not quiet; older ones are history for the panel. */
 export function latestReplies(conversation: RemoteConversation, read: RemoteRead): Reply[] {
   const drafts = draftsOf(read);
-  const own = drafts.findLastIndex((d) => !d.quiet);
+  let own = drafts.findLastIndex((d) => !d.quiet);
+  // Mail joined right after a text, which may have been the answer already: both are read.
+  const before = drafts[own]?.joins && drafts[own - 1].prompt && drafts[own - 1].steps.at(-1)?.kind === "text";
+  const both = before && drafts[own].steps.some((s) => s.kind === "text");
+  if (before && !both) own--;
   // Quiet turns after it are left out. Not when its message has slid out of the read: the reply would get another id and be read again.
   const next = drafts[own]?.prompt ? drafts[own + 1] : undefined;
   if (next) read = { ...read, entries: read.entries.slice(0, next.at), state: "done" };
@@ -217,7 +227,7 @@ export function latestReplies(conversation: RemoteConversation, read: RemoteRead
   const lastUser = entries.findLastIndex(isPrompt);
   // The person asked again but the agent has not answered yet: the previous answer is old news.
   if (lastUser >= 0 && !entries.slice(lastUser + 1).some((entry) => entry.kind === "message" && entry.role === "assistant" && entry.text?.trim())) return [];
-  return toReplies(conversation, read).slice(-1);
+  return toReplies(conversation, read).slice(both ? -2 : -1).filter((r) => !isSilent(r.answer));
 }
 
 /**
@@ -258,6 +268,9 @@ export type Followed = {
   told: number;
   /** Question and answer -> the turn that first had them. Only grows. A read lined up in the wrong place still gives a reply's id to another. */
   turnOf: Map<string, number>;
+  /** Whether the agent was working, and `RemoteRead.working`. */
+  busy: boolean;
+  working: Map<number, boolean>;
 };
 
 /**
@@ -295,6 +308,7 @@ export function follow(conversation: RemoteConversation, read: RemoteRead, last?
   const marks = entries.map((entry) => markOf(entry));
   let told = askedIn(marks);
   read.before = 0;
+  read.working = new Map(last?.working);
   if (last) {
     const top = last.before + askedIn(last.marks);
     const out = slidOut(last, entries, marks);
@@ -304,6 +318,8 @@ export function follow(conversation: RemoteConversation, read: RemoteRead, last?
     const apart = out > 0 && out === last.marks.length;
     read.before = apart ? top + 1 : last.before + askedIn(last.marks.slice(0, out));
     // The person wrote what comes after the last read's end; with nothing lined up, what that read did not have.
+    const next = last.marks.length - out;
+    if (marks[next]?.[0] === "m") read.working.set(read.before + askedIn(marks.slice(0, next + 1)), last.busy);
     told = last.told + (apart ? unseen(marks, last.marks) : marks.slice(last.marks.length - out).filter((mark) => mark[0] === "u").length);
   }
   const turnOf = last?.turnOf ?? new Map<string, number>();
@@ -313,7 +329,7 @@ export function follow(conversation: RemoteConversation, read: RemoteRead, last?
   read.again = turns.map((t) => (turnOf.get(t.hash) ?? t.turn) !== t.turn);
   const end = entries.at(-1);
   const text = end?.kind === "message" && end.role === "assistant" ? Buffer.from(end.text ?? "") : undefined;
-  return { marks, size: text?.length ?? 0, starts: text ? startsOf(text) : [], before: read.before, told, turnOf };
+  return { marks, size: text?.length ?? 0, starts: text ? startsOf(text) : [], before: read.before, told, turnOf, busy: (read.state ?? conversation.state) !== "done", working: read.working };
 }
 
 /** The listing is asked for again after this long. */

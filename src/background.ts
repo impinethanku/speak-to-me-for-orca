@@ -501,7 +501,7 @@ let chatsAt = 0;
 /** When the first check ran; what was asked before it counts as heard in a chat seen for the first time. */
 let startedAt = 0;
 const CHATS_MS = 5_000;
-/** Replies waiting to be read, oldest first; one per chat (a newer one replaces it). */
+/** Replies waiting to be read, oldest first; one per chat (a newer one replaces it, unless it `joins`). */
 type Queued = {
   reply: Reply;
   chat: Chat;
@@ -745,7 +745,7 @@ async function tick() {
         settled.add(r.id);
         // Only replies to the person: a bot answering another agent's mail is not read out, and neither is a run Orca started itself.
         if (old || r.quiet) continue;
-        const at = queue.findIndex((q) => q.chat.id === chat.id && !q.note && !q.interrupt);
+        const at = r.joins ? -1 : queue.findIndex((q) => q.chat.id === chat.id && !q.note && !q.interrupt);
         if (at >= 0) queue.splice(at, 1);
         queue.push({ reply: r, chat, at: Date.now(), since: Date.now(), from: look.from });
       }
