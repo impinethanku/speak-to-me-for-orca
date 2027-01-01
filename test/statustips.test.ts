@@ -87,7 +87,7 @@ test("the status bar says what is read and what is next with one mark after each
   assert.deepEqual(await whileReading("Fix it.", "Ship it."), [
     "Reading Fix it. Click to open the chat. Next: Ship it.",
     "正在朗读 Fix it。点击打开聊天。接下来：Ship it。",
-    "Fix it의 답을 읽는 중입니다. 누르면 채팅을 엽니다. 다음 차례: Ship it",
+    "Fix it의 답을 읽는 중입니다. 누르면 채팅을 엽니다. 다음 차례: Ship it.",
     "Fix it を読み上げ中です。クリックするとチャットを開きます。次：Ship it。",
     "Leyendo Fix it. Haz clic para abrir el chat. Siguiente: Ship it.",
     "Lecture à voix haute\u00a0: Fix it. Cliquez pour ouvrir le chat. Ensuite : Ship it.",
@@ -97,13 +97,13 @@ test("the status bar says what is read and what is next with one mark after each
 
 test("the status bar puts one mark between two titles that wait, in every language", async () => {
   const said = await whileReading("Fix it", "Ship it.", "Really?", "Done:");
-  assert.deepEqual(said.map((tip) => tip!.slice(tip!.indexOf("Ship it"))), ["Ship it; Really?; Done.", "Ship it；Really?；Done。", "Ship it; Really?; Done", "Ship it；Really?；Done。", "Ship it; Really?; Done.", "Ship it\u00a0; Really?\u00a0; Done.", "Ship it; Really?; Done."]);
+  assert.deepEqual(said.map((tip) => tip!.slice(tip!.indexOf("Ship it"))), ["Ship it; Really?; Done.", "Ship it；Really?；Done。", "Ship it; Really?; Done.", "Ship it；Really?；Done。", "Ship it; Really?; Done.", "Ship it\u00a0; Really?\u00a0; Done.", "Ship it; Really?; Done."]);
 });
 
 test("a star in one waiting title does not pair with a star in the next, in every language", async () => {
   const said = await whileReading("Fix it", "Fix *args", "**Ship it.**", "Delete a.*");
   const lists = ["Fix *args; **Ship it**; Delete a.*.", "Fix *args；**Ship it**；Delete a.*。"];
-  assert.deepEqual(said.map((tip) => tip!.slice(tip!.indexOf("Fix *args"))), [lists[0], lists[1], lists[0]!.slice(0, -1), lists[1], lists[0], lists[0]!.replaceAll("; ", "\u00a0; "), lists[0]]);
+  assert.deepEqual(said.map((tip) => tip!.slice(tip!.indexOf("Fix *args"))), [lists[0], lists[1], lists[0], lists[1], lists[0], lists[0]!.replaceAll("; ", "\u00a0; "), lists[0]]);
 });
 
 test("the status bar puts nothing after the \"…\" of a title cut short, in every language", async () => {
