@@ -84,7 +84,7 @@ export const ko: Record<MessageKey, string> = {
   "voice.botsTitle": "봇별 목소리",
   "voice.botsGroup": "따로 목소리를 지정한 봇",
   "voice.botPicker": "봇 선택",
-  "voice.botsHelp": "그 밖의 답은 기본 목소리로 읽습니다. 높낮이는 온라인, 음량은 온라인과 Windows 목소리만 바뀝니다.",
+  "voice.botsHelp": "그 밖의 답은 기본 목소리로 읽습니다. 높낮이는 온라인, 음량은 온라인과 Windows 기본만 바뀝니다.",
   "voice.online": "온라인 목소리",
   "voice.offline": "이 컴퓨터 (오프라인)",
   "voice.female": "여성",
