@@ -68,9 +68,9 @@ test("the words English changed are changed in every language", () => {
     // English breaks the help into two lines.
     assert.equal(dictionary["shortcuts.help"].split("\n").length, 2, name);
   }
-  assert.equal(ko["quiet.addWords"], "단어나 구 추가…");
-  assert.equal(ko["shortcuts.group.altLetter"], "Alt와 글자 키 (한글 입력을 켰을 때는 안 됨)");
-  assert.equal(ko["shortcuts.group.controlLetter"], "Control과 글자 키 (한글 입력을 켰을 때는 안 됨)");
+  assert.equal(ko["quiet.addWords"], "단어나 문구 추가…");
+  assert.equal(ko["shortcuts.group.altLetter"], "Alt + 글자 키 (한글 입력을 켰을 때는 사용할 수 없음)");
+  assert.equal(ko["shortcuts.group.controlLetter"], "Control + 글자 키 (한글 입력을 켰을 때는 사용할 수 없음)");
   for (const dictionary of [ja, es, fr, de]) {
     assert.doesNotMatch(dictionary["shortcuts.group.altLetter"], /IME/);
     assert.doesNotMatch(dictionary["shortcuts.group.controlLetter"], /IME/);
@@ -170,7 +170,7 @@ test("the voice preview is said in one language, also for a voice with no name t
 });
 
 test("the voice preview is said in a Korean, Japanese, Spanish, French or German voice's own language", () => {
-  assert.equal(sampleFor("ko-KR", "SunHi"), "안녕하세요, 저는 SunHi입니다. 제가 답을 읽을 때 이렇게 들립니다.");
+  assert.equal(sampleFor("ko-KR", "SunHi"), "안녕하세요. 저는 SunHi입니다. 답을 읽을 때 제 목소리는 이렇게 들립니다.");
   assert.equal(sampleFor("ja-JP", "Nanami"), "こんにちは、Nanami です。返信を読み上げるときはこんな声です。");
   assert.equal(sampleFor("es-MX", "Dalia"), "Hola, soy Dalia. Así sonaré al leer tus respuestas.");
   assert.equal(sampleFor("fr-CA", "Sylvie"), "Bonjour, je suis Sylvie. Voici ma voix quand je lis vos réponses.");

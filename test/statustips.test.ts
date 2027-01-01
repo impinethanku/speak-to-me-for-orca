@@ -87,7 +87,7 @@ test("the status bar says what is read and what is next with one mark after each
   assert.deepEqual(await whileReading("Fix it.", "Ship it."), [
     "Reading Fix it. Click to open the chat. Next: Ship it.",
     "正在朗读 Fix it。点击打开聊天。接下来：Ship it。",
-    "Fix it 읽는 중입니다. 누르면 채팅을 엽니다. 다음 차례: Ship it.",
+    "Fix it의 답을 읽는 중입니다. 누르면 채팅을 엽니다(원격 채팅 제외). 다음 차례: Ship it.",
     "Fix it を読み上げ中です。クリックするとチャットを開きます。次：Ship it。",
     "Leyendo Fix it. Haz clic para abrir el chat. Siguiente: Ship it.",
     "Lecture à voix haute\u00a0: Fix it. Cliquez pour ouvrir le chat. Ensuite : Ship it.",
@@ -110,7 +110,7 @@ test("the status bar puts nothing after the \"…\" of a title cut short, in eve
   assert.deepEqual(await whileReading("Fix the login page of the shop", "Ship the new version today"), [
     "Reading Fix the login page o… Click to open the chat. Next: Ship the new version…",
     "正在朗读 Fix the login page o…点击打开聊天。接下来：Ship the new version…",
-    "Fix the login page o… 읽는 중입니다. 누르면 채팅을 엽니다. 다음 차례: Ship the new version…",
+    "Fix the login page o…의 답을 읽는 중입니다. 누르면 채팅을 엽니다(원격 채팅 제외). 다음 차례: Ship the new version…",
     "Fix the login page o… を読み上げ中です。クリックするとチャットを開きます。次：Ship the new version…",
     "Leyendo Fix the login page o… Haz clic para abrir el chat. Siguiente: Ship the new version…",
     "Lecture à voix haute\u00a0: Fix the login page o… Cliquez pour ouvrir le chat. Ensuite : Ship the new version…",
@@ -138,7 +138,7 @@ test("the status bar says why a reply was not read with one mark after the reaso
   assert.deepEqual(said, [
     "The last reply was not read: Enter a GPT-SoVITS server URL that starts with http:// or https://. Press the shortcut for the latest reply to try again.",
     "上一条回复未能朗读：请填写以 http:// 或 https:// 开头的 GPT-SoVITS 服务器地址。请按“朗读最新回复”的快捷键重试。",
-    "마지막 답을 읽지 못했습니다: http:// 또는 https://로 시작하는 GPT-SoVITS 서버 주소를 넣으세요. 다시 해 보려면 최근 답 단축키를 누르세요.",
+    "답을 읽지 못했습니다: http:// 또는 https://로 시작하는 GPT-SoVITS 서버 주소를 입력하세요. 들으려면 답을 못 읽은 채팅에서 마지막 답 읽기 단축키를 누르세요.",
     "最後の返信を読み上げられませんでした：http:// または https:// で始まる GPT-SoVITS サーバーの URL を入力してください。もう一度試すには、最新の返信のショートカットを押してください。",
     "La última respuesta no se leyó: Indica una URL del servidor de GPT-SoVITS que empiece por http:// o https://. Pulsa el atajo de la respuesta más reciente para volver a intentarlo.",
     "La dernière réponse n'a pas été lue\u00a0: Indiquez une URL du serveur GPT-SoVITS qui commence par http:// ou https://. Appuyez sur le raccourci de la dernière réponse pour réessayer.",
