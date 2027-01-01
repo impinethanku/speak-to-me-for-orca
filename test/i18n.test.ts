@@ -185,3 +185,8 @@ test("the missing FFmpeg message is shown for offline voices too, so no language
   const online = { en: /online/i, ko: /온라인/, ja: /オンライン/, "zh-CN": /在线/, es: /en línea/, fr: /en ligne/, de: /online/i } as const;
   for (const [locale, word] of Object.entries(online)) assert.doesNotMatch(translate(locale as keyof typeof online, "errors.ffmpegMissing"), word, locale);
 });
+
+test("the missing FFmpeg message says to restart Orca in every language", () => {
+  const restart = { en: /restart Orca/, ko: /Orca를 다시 시작/, ja: /Orca を再起動/, "zh-CN": /重启 Orca/, es: /reinicia Orca/, fr: /redémarrez Orca/, de: /starte Orca neu/ } as const;
+  for (const [locale, words] of Object.entries(restart)) assert.match(translate(locale as keyof typeof restart, "errors.ffmpegMissing"), words, locale);
+});

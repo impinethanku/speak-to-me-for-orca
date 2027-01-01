@@ -1369,7 +1369,7 @@ function renderFavourites() {
     const sub = document.createElement("span");
     sub.className = "fav-sub";
 
-    sub.textContent = !v ? t("voice.notInList") : isGptSovitsVoice(short) ? "" : `${localeName(v.Locale)} · ${genderName(locale, v.Gender)}`;
+    sub.textContent = !v ? t("voice.notInList") : isGptSovitsVoice(short) ? "" : [v.Locale && localeName(v.Locale), genderName(locale, v.Gender)].filter(Boolean).join(" · ");
     // aria-pressed already says so to a screen reader.
 
     const inUse = document.createElement("span");
