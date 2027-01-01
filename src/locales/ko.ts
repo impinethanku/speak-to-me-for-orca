@@ -151,7 +151,7 @@ export const ko: Record<MessageKey, string> = {
   "reading.statusHelp": "답을 읽는 동안 표시됩니다. 0으로 두면 숨깁니다.",
   "reading.codeLinksTables": "코드, 링크, 표",
   "reading.code": "코드",
-  "reading.codeMention": "코드가 있다고만 말하기",
+  "reading.codeMention": "있다는 말만 하기",
   "reading.codeRead": "전부 읽기",
   "reading.codeSkip": "건너뛰기",
   "reading.oneLine": "한 줄 명령 읽기",
