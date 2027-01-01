@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -245,4 +248,30 @@ test("filePlayer passes OGG and AAC through to the player", async () => {
     await player.end();
     assert.deepEqual(seen, [format]);
   }
+});
+
+test("on Windows without ffplay, an offline voice's WAV says to install FFmpeg", { skip: process.platform !== "win32" }, async (t) => {
+  // C:\\ffmpeg may hold a real ffplay, so every spawn is made to fail as a missing program does.
+  t.mock.method(childProcess, "spawn", () => {
+    const child = Object.assign(new EventEmitter(), { kill: () => true });
+    process.nextTick(() => child.emit("error", new Error("ENOENT")));
+    return child;
+  });
+  syncBuiltinESMExports();
+  t.after(() => (t.mock.restoreAll(), syncBuiltinESMExports()));
+  const { playOnce } = await import("../src/player.ts");
+  await assert.rejects(playOnce(Buffer.from("RIFF....WAVE"), undefined, new AbortController().signal, "wav"), { key: "errors.ffmpegMissing" });
+});
+
+test("on Windows without ffplay, an online voice's streamed MP3 says to install FFmpeg", { skip: process.platform !== "win32" }, async (t) => {
+  t.mock.method(childProcess, "spawn", () => {
+    const child = Object.assign(new EventEmitter(), { kill: () => true });
+    process.nextTick(() => child.emit("error", new Error("ENOENT")));
+    return child;
+  });
+  syncBuiltinESMExports();
+  t.after(() => (t.mock.restoreAll(), syncBuiltinESMExports()));
+  const { createPlayer } = await import("../src/player.ts");
+  const player = createPlayer("mp3", new AbortController().signal, "win32");
+  await assert.rejects(player.end(), { key: "errors.ffmpegMissing" });
 });

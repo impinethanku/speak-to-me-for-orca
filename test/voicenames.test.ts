@@ -12,3 +12,7 @@ test("a server voice is named by what follows api:, with no empty brackets", () 
   assert.equal(shownVoiceName({ ShortName: "win:Microsoft Zira Desktop", Locale: "en-US" }, true), "Zira");
   assert.equal(listedVoice({ ShortName: "say:Alex", Locale: "en-US" }, true, "English (US)"), "Alex (English (US))");
 });
+
+test("a voice with no gender or language to give shows its name without empty brackets", () => {
+  assert.equal(listedVoice({ ShortName: "say:Alex", Locale: "" }, true, ""), "Alex");
+});

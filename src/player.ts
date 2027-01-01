@@ -105,7 +105,7 @@ function pipePlayer(format: AudioFormat, signal: AbortSignal): Player {
     child.on("error", () => {
       if (child.pid !== undefined) return; // it did start
       if (signal.aborted) return finished();
-      if (++exe >= FFPLAY.length) return failed(new PlayerError("errors.ffplayMissing", false, true));
+      if (++exe >= FFPLAY.length) return failed(new PlayerError("errors.ffmpegMissing", false, true));
       // "ffplay" not on PATH: try the full path once, with what was written so far.
       start();
       for (const b of pending) p.stdin?.write(b);
@@ -195,7 +195,7 @@ export async function playOnce(audio: Buffer, seconds: number | undefined, signa
       if (ok) return;
     }
 
-    if (LINUX && format !== "wav") throw new PlayerError("errors.ffmpegMissing", heardBefore, true);
+    if (process.platform === "win32" || (LINUX && format !== "wav")) throw new PlayerError("errors.ffmpegMissing", heardBefore, true);
     throw new PlayerError(MAC ? "errors.afplayMissing" : "errors.playerMissing", heardBefore, true);
 
   } finally {

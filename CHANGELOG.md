@@ -6,6 +6,8 @@
 - Now read: a question an agent asks you after another agent's mail, the answer to what you wrote or changed on an item, and the answer to what you write in a "Look around" chat on this computer.
 - On paired servers, answers to mail between agents, and what a bot says because another bot called it in a group chat, are no longer read. When an agent worked very long after such a mail, or the mail came while it was still working for you or right after a one-line answer, its answer may still be.
 - Fixed: the answer to you was dropped or cut off when another bot called that bot in a group chat, or mail came in a chat on a paired server, before it was read to its end. On this computer, a message you send from Telegram no longer does that either. On paired servers, "NO_REPLY", which agents answer each other with, is no longer read aloud, and the chats in use are no longer missed when there are more than 40.
+- Fixed: a voice with no gender or language to show had empty brackets after its name in the list, and a lone "·" in favorites.
+- When ffplay is missing on Windows, the message now says to install FFmpeg, and on every system to restart Orca after that.
 
 ## 1.6.3
 
