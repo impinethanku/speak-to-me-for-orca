@@ -225,8 +225,10 @@ summary,
 }
 
 /* The Korean "Detect" choice is a hair wider than the other controls may be, and would end in an ellipsis. */
-.row > .select:has(> #lang):lang(ko) {
-  max-width: 260px;
+@media (min-width: 301px) {
+  .row > .select:has(> #lang):lang(ko) {
+    max-width: 260px;
+  }
 }
 
 /* In the narrowest panels a control on its own line reaches the right edge, like the lines around it. */
