@@ -386,8 +386,8 @@ const activate: Activate = (orca) => {
   bg.start({
     chats: async () => [...(chat.available() ? await chat.conversations() : []), ...remotes.list().conversations],
     revisions,
-    chatReplies: async (sessionId, epoch) => {
-      if (!sessionId.startsWith("remote:")) return chat.replies(sessionId, epoch);
+    chatReplies: async (sessionId, epoch, look) => {
+      if (!sessionId.startsWith("remote:")) return chat.replies(sessionId, epoch, 30, look);
       const conversation = remoteConversation(sessionId);
       // Listed from an earlier adding of the server: nothing of it is read, and the next listing sees the chat for the first time.
       if (!conversation || conversation.epoch !== epoch) return [];

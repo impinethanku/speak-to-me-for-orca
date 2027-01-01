@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { readFileSync, appendFileSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -52,4 +52,53 @@ test("a terminal conversation is listed behind many transcripts that belong to c
   for (let n = 101; n < 131; n++) writeFileSync(join(projects, `${uuid(n)}.jsonl`), transcript("sdk-cli"));
   const listed = (await conversations(new Set())).filter((c) => c.kind === "claude");
   assert.deepEqual(listed.map((c) => c.id), [`claude:${uuid(100)}`]);
+});
+
+test("a transcript is opened again only after it was written", async () => {
+  const file = join(projects, `${uuid(200)}.jsonl`);
+  const write = (title: string, at: Date) => {
+    writeFileSync(file, lines({ type: "ai-title", aiTitle: title }, { type: "assistant", entrypoint: "cli", message: { content: [{ type: "text", text: "Hi." }] } }));
+    utimesSync(file, at, at);
+  };
+  const title = async () => (await conversations(new Set())).find((c) => c.file === file)?.title;
+  const now = new Date();
+  write("First", now);
+  assert.equal(await title(), "First");
+  write("Other", now); // the same time and size: nothing tells it apart, so the file was not opened
+  assert.equal(await title(), "First");
+  write("Longer", now); // a coarse clock can give a later write the same time
+  assert.equal(await title(), "Longer");
+  write("Second", new Date(now.getTime() + 1000));
+  assert.equal(await title(), "Second");
+});
+
+test("a transcript that grew keeps what its earlier lines said", async () => {
+  const file = join(projects, `${uuid(300)}.jsonl`);
+  const at = "2026-12-14T00:00:01.000Z";
+  writeFileSync(file, lines({ type: "user", cwd: "C:\\work\\app", timestamp: at, message: { content: "Go" } }));
+  const listed = async () => (await conversations(new Set())).find((c) => c.file === file);
+  assert.equal(await listed(), undefined);
+  appendFileSync(file, lines({ type: "assistant", message: { content: [{ type: "text", text: "Hi." }] } }));
+  assert.deepEqual([(await listed())?.title, (await listed())?.askedAt], ["Go", Date.parse(at)]);
+  // Only what was added is read: an earlier line changed in place is not looked at again.
+  writeFileSync(file, readFileSync(file, "utf8").replace('"Go"', '"No"') + lines({ type: "assistant", message: { content: [{ type: "text", text: "Done." }] } }));
+  assert.equal((await listed())?.title, "Go");
+});
+
+test("a transcript whose last reply fell out of what is read is not listed", async () => {
+  const file = join(projects, `${uuid(301)}.jsonl`);
+  writeFileSync(file, lines({ type: "user", message: { content: "Go" } }, { type: "assistant", message: { content: [{ type: "text", text: "Hi." }] } }));
+  const find = async () => (await conversations(new Set())).find((c) => c.file === file);
+  const listed = async () => !!(await find());
+  const c = await find();
+  assert.ok(c);
+  // Six megabytes of tool output with no reply in it: a reading of the file finds nothing to say any more.
+  appendFileSync(file, lines({ type: "user", message: { content: [{ type: "tool_result", content: "x".repeat(7 * 1024 * 1024) }] } }, { type: "user", message: { content: "And now" } }));
+  assert.equal((await replies(c)).length, 0);
+  assert.equal(await listed(), false);
+  // A line that only calls a tool is no reply.
+  appendFileSync(file, lines({ type: "assistant", message: { content: [{ type: "tool_use", name: "x" }] } }));
+  assert.equal(await listed(), false);
+  appendFileSync(file, lines({ type: "assistant", message: { content: [{ type: "text", text: "Back." }] } }));
+  assert.equal(await listed(), true);
 });
