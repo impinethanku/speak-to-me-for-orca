@@ -90,7 +90,7 @@ test("addPullRequest writes the Korean lead-in with the same title and leaves la
   const out = addPullRequest(text, entry(P14), KO);
   assert.equal(
     out,
-    `## 만든 사람들\n\nWhalesong을 바탕으로 만들었습니다.\n\n풀 리퀘스트를 보내 주신 분들께도 감사드립니다:\n\n${readmeLine(P14)}\n\n## 다음\n\n그대로.\n`,
+    `## 만든 사람들\n\nWhalesong을 바탕으로 만들었습니다.\n\n풀 리퀘스트를 보내 주신 분들께도 감사합니다.\n\n${readmeLine(P14)}\n\n## 다음\n\n그대로.\n`,
   );
   assert.equal(addPullRequest(out, entry(P14), KO), out);
 });

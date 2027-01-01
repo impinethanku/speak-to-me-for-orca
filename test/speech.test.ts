@@ -110,7 +110,7 @@ test("Chinese code and table insertions are spoken in Chinese", () => {
 
 test("code insertions are spoken in Korean, Japanese, Spanish, French or German when asked", () => {
   const code = "Code:\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n";
-  assert.match(speakable(code, defaultRules, true, "ko"), /코드는 채팅에서 확인하세요\./);
+  assert.match(speakable(code, defaultRules, true, "ko"), /여기에 코드가 있습니다\. 채팅에서 확인하세요\./);
   assert.match(speakable(code, defaultRules, true, "ja"), /コードはチャットで確認してください。/);
   for (const lang of ["es", "fr", "de"] as const) assert.doesNotMatch(speakable(code, defaultRules, true, lang), /See the code snippet/, lang);
 });

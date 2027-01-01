@@ -1730,8 +1730,8 @@ test("the spoken on/off note is said in Korean, Japanese, Spanish, French or Ger
   };
   const english = "Speak to Me off. Speak to Me on.";
   try {
-    assert.equal(await heard("ko", "ko-KR-SunHiNeural"), "Speak to Me 꺼짐. Speak to Me 켜짐.");
-    assert.equal(await heard("ko-KR", "en-US-AvaMultilingualNeural"), "Speak to Me 꺼짐. Speak to Me 켜짐.");
+    assert.equal(await heard("ko", "ko-KR-SunHiNeural"), "Speak to Me가 꺼졌습니다. Speak to Me가 켜졌습니다.");
+    assert.equal(await heard("ko-KR", "en-US-AvaMultilingualNeural"), "Speak to Me가 꺼졌습니다. Speak to Me가 켜졌습니다.");
     assert.equal(await heard("ja", "ja-JP-NanamiNeural"), "Speak to Me オフ。 Speak to Me オン。");
     assert.equal(await heard("es-419", "es-MX-DaliaNeural"), "Speak to Me desactivado. Speak to Me activado.");
     assert.equal(await heard("fr-CA", "fr-CA-SylvieNeural"), "Speak to Me désactivé. Speak to Me activé.");
@@ -1743,7 +1743,7 @@ test("the spoken on/off note is said in Korean, Japanese, Spanish, French or Ger
     assert.equal(await heard("de", "api:alloy"), english);
     // So does a voice told to read another language.
     assert.equal(await heard("ko", "en-US-AvaMultilingualNeural", "ja-JP"), english);
-    assert.equal(await heard("ko", "en-US-AvaMultilingualNeural", "ko-KR"), "Speak to Me 꺼짐. Speak to Me 켜짐.");
+    assert.equal(await heard("ko", "en-US-AvaMultilingualNeural", "ko-KR"), "Speak to Me가 꺼졌습니다. Speak to Me가 켜졌습니다.");
   } finally {
     background.stop();
   }

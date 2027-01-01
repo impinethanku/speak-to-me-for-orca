@@ -20,7 +20,7 @@ import { parseArgs } from 'node:util'
 // The only list of the READMEs that get credits; credits.yml commits README*.md.
 export const READMES = {
   'README.md': { heading: '## Credits', lead: 'Thanks also to everyone who sent a pull request:' },
-  'README.ko.md': { heading: '## 만든 사람들', lead: '풀 리퀘스트를 보내 주신 분들께도 감사드립니다:' },
+  'README.ko.md': { heading: '## 만든 사람들', lead: '풀 리퀘스트를 보내 주신 분들께도 감사합니다.' },
   'README.zh-CN.md': { heading: '## 致谢', lead: '也感谢每一位提交 pull request 的人：' },
 }
 
